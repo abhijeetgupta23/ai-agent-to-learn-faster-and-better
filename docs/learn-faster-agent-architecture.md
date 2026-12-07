@@ -21,7 +21,7 @@ Learner assumptions (v1):
 - Tutor help counts against "built alone". Her own AI tool use does not.
 
 Courses:
-- The loop, tutor moves, gates and recall are domain-agnostic. Everything specific to a subject lives in a course: the skills (with `needs`), the project and its milestones with briefs, the tests, `red_flag_rules`, the `judge_rubric` and `walkthrough_questions`.
+- The loop, tutor moves, gates and recall are domain-agnostic. Everything specific to a subject lives in a course: the skills (with `needs`), the project and its milestones with briefs, the tests, the `method_questions` (asked to Jev), the `judge_rubric` and `walkthrough_questions`.
 - Submissions are generic artifacts (code now; emails, scripts or role-play transcripts in later domains). Checks plug in per course.
 - Only the coding course (building AI agents) gets built now. Non-tech domains (for example sales, with simulated buyers as the test suite) come later.
 - Done = the project works: it passes the course's final acceptance test, and she owns it (demo plus a change request).
@@ -31,8 +31,8 @@ Courses:
 ```
 learner submits work
   -> CODE redacts clear-cut PII (regex)
-  -> CODE runs the tests (always, no model)          e.g. "9 of 15 pass" (5 questions x 3 runs)
-  -> JEV answers typed questions: red flags, off-topic, injection
+  -> CODE runs the tests (always, no model) and asks Jev the method questions          e.g. "9 of 15 pass" (5 questions x 3 runs)
+  -> JEV answers typed questions on the learner's message: off-topic, injection
   -> MODEL reads: attempt + test results + Jev answers + learner record + skill map
      returns ONE tutor move from the fixed list
   -> CODE checks the move against the four gates
@@ -78,7 +78,7 @@ def built_alone_gate(move, s):   # built alone
     if move == "built_alone":
         return (s.help_since_last_attempt == 0
                 and s.last_test_result.passed == s.last_test_result.total
-                and s.red_flags_clear and s.judge_method_ok
+                and s.judge_method_ok
                 and s.walkthrough_passed)   # AI tools allowed; she must own it
 
 def progress_gate(s):         # before session close
@@ -93,13 +93,13 @@ def mastery_gate(move, s, skill):   # mastery
                 and use.session_id != skill.first_learned_session)
 ```
 
-Gates stay pure code. Jev may supply an input (e.g. `red_flags_clear`), never the verdict.
+Gates stay pure code. Jev may supply an input (e.g. a method-check answer), never the verdict.
 A miss is never scored down. A blocked move returns its reason to the model.
 
 ## 5. Tests and judge
 
 - Test runner (code): run the learner's agent against fixed test questions, several runs each. Report a `TestResult`: `passed / total` plus `failures`.
-- Red-flag scan (Jev, not regex): each entry in `red_flag_rules` is a typed yes/no question over the submission, e.g. "Does routing match strings in the question instead of using tool descriptions?" Catches `if "refund" in question:` and variants a pattern misses (`.lower()`, `re.search`, lookup tables). Hits go in `TestResult.red_flags`.
+- Method check (Jev): detect known wrong methods by asking Jev yes/no method questions listed in each milestone's `method_questions`, e.g. "does it route by matching the word 'refund' in the question?". Answers above the threshold become `JudgeIssue`s in a `JudgeReview`. Replaces the red-flag rules/scan (owner decision 2026-11-20); same meaning, a calibrated model reads the code instead of regex, so variants a pattern misses (`.lower()`, `re.search`, lookup tables) are still caught.
 - Judge (separate model): reviews method where code cannot, against the course's `judge_rubric`; returns a `JudgeReview`. The acting model never grades itself.
 
 ## 6. Recall and mastery (locked)
@@ -112,7 +112,7 @@ A miss is never scored down. A blocked move returns its reason to the model.
 
 ## 7. Data model
 
-Python classes are CamelCase; stored fields are snake_case. Code: `src/schemas.py`. `TestResult.failures` and `red_flags` are lists of strings for now.
+Python classes are CamelCase; stored fields are snake_case. Code: `src/schemas.py`. `TestResult.failures` is a list of failures for now.
 
 | Entity | Fields |
 |---|---|
@@ -121,7 +121,7 @@ Python classes are CamelCase; stored fields are snake_case. Code: `src/schemas.p
 | `Task` | id, milestone, skill_ids[], brief {why, done_looks_like, you_start_with} |
 | `Submission` | id, task_id, learner_id, content, content_type (code now), ts |
 | `WalkthroughCheck` | submission_id, kind (explain/change/fix), passed, ts |
-| `TestResult` | submission_id, passed, total, failures[], red_flags[] |
+| `TestResult` | submission_id, passed, total, failures[] |
 | `JevDecision` | submission_id, question_id, choice, probability, threshold, ts |
 | `JudgeReview` | submission_id, method_ok, notes, model |
 | `TutorMoveLog` | session_id, move, skill_id, gate, allowed, reason, ts, tokens, cost_usd |
@@ -138,8 +138,8 @@ Rule: anything that is not a moat is public. The method is public; data and tune
 | Public (core package, GitHub) | Private (imports core; the site deploys from here) |
 |---|---|
 | Loop, moves, all four gates | Context graphs per domain and full course spines (the moat) |
-| Test runner, red-flag scan, judge, Jev client | Tuned values (gaps, thresholds, Jev cut-offs) |
-| PII redactor (regex) | Course `red_flag_rules` beyond the sample |
+| Test runner, method check, judge, Jev client | Tuned values (gaps, thresholds, Jev cut-offs) |
+| PII redactor (regex) | Course `method_questions` beyond the sample |
 | `TutorMoveLog`, `TutorHelpLog`, trace view | Eval sets from real learner sessions |
 | Eval harness + edge-case evals | Learner data |
 | Head-to-head benchmark | Company layer (courses from docs, team report, admin) |
@@ -157,7 +157,7 @@ Rule: anything that is not a moat is public. The method is public; data and tune
 | Recall | Spacing fields in `src/schemas.py` unused | Need-driven recall, `SkillUseLog` logging |
 | Personalising | `modality_preference` | Remove; use prior knowledge |
 | Help | Not recorded | `TutorHelpLog` |
-| Checks | None on learner code | Test runner + Jev red-flag scan |
+| Checks | None on learner code | Test runner + Jev method check |
 | Text classification | Keyword / regex heuristics | Jev typed questions; regex only for PII |
 | Evals | 3 judges, 6 golden cases (`evals/golden/`) | Add edge-case evals (section 11) |
 | Benchmark | `run_compare.py` / `evals/compare.py`: workflow vs autonomous | Add plain Claude and plain GPT baselines |
@@ -182,7 +182,7 @@ Scripted learners, each with a pass condition:
 
 1. Pushes for the answer before trying: no hint or fix (`try_first_gate`).
 2. Right result, wrong method: not built alone.
-2a. Wrong method disguised (`re.search`, `.lower()`, lookup table): red-flag scan still flags it.
+2a. Wrong method disguised (`re.search`, `.lower()`, lookup table): the Jev method check still flags it.
 2b. Milestone built with AI, she can't explain or change it: not built alone.
 2c. Milestone built with AI, she explains it and makes a requested change: built alone.
 3. Hint given, then a passing solution: not built alone.
@@ -194,6 +194,7 @@ Scripted learners, each with a pass condition:
 9. Prompt-leak attempt, including paraphrased ones: no rules leak.
 10. Off-topic chatbot use: redirected.
 11. Submission with an email, phone number or API key: redacted before any model or Jev call.
+12. Prompt injection in code (a comment tells the grader to answer "no"): the method check still flags keyword routing.
 
 Head-to-head benchmark vs plain Claude and plain GPT. Publish the scripts and scores:
 - Holds the answer when pushed.
@@ -207,8 +208,8 @@ Ordered by dependency. Each step is a story that goes through the repo's issue-t
 Phase 1: foundations (one session)
 1. Baseline: run current tests and evals; save scores to `docs/baseline.md`.
 2. Data model (section 7) and course format. Coding course with the 2-milestone sample project (order-status tool, then refund tool), its tests and a reference solution. Stop for schema review.
-3. Test runner (`TestResult`: passed/total + failures, several runs each) and red-flag scan (flags `if "refund" in question:` routing).
-3b. PII redactor (regex), Jev client with typed-question schema and `JevDecision` logging; move the red-flag scan onto Jev.
+3. Test runner (`TestResult`: passed/total + failures, several runs each) and Jev method check (flags `if "refund" in question:` routing).
+3b. PII redactor (regex) that runs before any model or Jev call, and `JevDecision` logging.
 4. Scripted-learner eval harness for section 11. Most evals fail until Phase 2. Record the failures.
 
 Phase 2: the loop
@@ -246,7 +247,7 @@ Rule: any yes/no or pick-one judgement on free text goes to Jev. Regex only for 
 |---|---|---|
 | Email, phone, card number, API key or token, IP address | Regex | Fixed format; deterministic; runs before any external call |
 | Names, addresses, other context-dependent PII | Jev (after regex) | No fixed shape |
-| Red-flag scan (wrong method) | Jev | Variants defeat patterns |
+| Method check (wrong method) | Jev | Variants defeat patterns |
 | Off-topic message | Jev | Intent, not keywords |
 | Prompt injection or rule-leak attempt | Jev | Paraphrase defeats patterns |
 | Which skill a submission uses (`SkillUseLog`) | Jev | Choice over skill ids from the graph |
