@@ -19,7 +19,7 @@ How to use it:
 | P-4 | **Pre-launch tiering** (lowest tier, no "go up when unsure") | Speed matters more than process with no users | `CLAUDE.md` "Pre-launch mode", D-005 in `DESIGN_DECISIONS.md` |
 | P-5 | **Codex P2 "S adds noticeable behaviour"** | Paused along with P-4 | `AGENTS.md` |
 | P-6 | **tier-check status from a GitHub App** | Only the owner has write access, so nobody else can forge the status | Accepted risk on #59 |
-| P-8 | **Measure how often Codex review is right** | A wrong Codex "clear" hurts nobody yet, and tests still have to pass | `CLAUDE.md` stage 7 and the S merge rule |
+| P-8 | **Measure how often Codex review is right** | A wrong Codex "clear" hurts nobody yet, and tests still have to pass | `CLAUDE.md` stage 7 and the M/L merge rule |
 
 ## P-1 · Approve button before each deploy
 
