@@ -40,6 +40,8 @@ Today `main` ships itself after CI passes (#72). Once there are users, add a pau
 
 Run the paid eval suite on the commit about to ship, and stop the deploy if scores drop. Done when: a failing eval blocks the deploy.
 
+12 Dec 2026: a cheaper form is queued in `docs/learn-faster-handoff.md` (one eval case on each agent PR, the full suite once a day). That leaves a known gap, accepted by the owner while there are no users: the full suite runs after the merge and `main` deploys itself, so a regression that only the full suite can see may be live for up to a day. This entry stays parked until the full suite runs before the change ships.
+
 ## P-3 · Staging site
 
 A second Fly app that updates on every merge with no approval. The live site stays behind P-1. About 15 lines in `deploy.yml`, plus a second app's cost. Done when: every merge is visible on staging before you approve live.

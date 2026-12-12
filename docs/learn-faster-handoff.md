@@ -22,13 +22,21 @@ Process: `CLAUDE.md` and `docs/SDLC.md`. If this page and those disagree, they w
 
 Decided in a claude.ai chat on 11 to 12 Dec 2026. Read `docs/notes/2026-12-11_to_12_chat-session.md` before picking one up. Each is its own small story through the normal flow, and none blocks a rebuild step.
 
-1. Smoke test after each deploy, plus an uptime ping and an error alert on the live site.
-2. Secret scanning in CI.
-3. Run Codex only after `test` and `tier-check` are green.
-4. Let the weekly cleanup subagent prune stale rules in `CLAUDE.md`, not only code.
-5. Track human touches per PR.
+Done on 12 Dec 2026: smoke test, screenshots, uptime and error alert on the live site (#114 to #116, #118, #120); secret scanning (#117); Codex only after green gates (#117); cleanup prunes stale rules (#119). Parked: human touches per PR (P-10).
 
-Owner-only, not a story: add `tier-check` to the required checks in the `main` ruleset.
+Queued next, in order. Together they answer two questions: is the agent alive, and is it still good.
+
+1. **Agent alive, every 6 hours.** The uptime job also sends "hi" to the real model through a guarded deep-health route on the server, so it uses the server's own key and the exact model IDs production uses. Cap the reply at a token or two. Pass is a 200 and a non-empty reply. Retry once after a minute before failing, so a provider blip doesn't page the owner. A free or substitute model is not acceptable here: the point is to catch an expired key, spent credit, a retired model ID or a provider outage.
+2. **Answer evals gate.** A required check on every PR. When the diff touches agent files (prompts, model calls, tools, schemas, eval cases) it runs **one** eval case, rotating through the set so each case still gets a pre-merge run over time. CI runs the case and compares the numbers itself; it never trusts a hand-edited table. On any other PR it reports "not applicable" and passes.
+3. **Full suite once a day.** A scheduled run of the whole eval set against `main`, skipped when no agent file has changed since the last passing run. A red run opens an issue, blocks the next agent PR until it is fixed, and lists the commits it covered so the culprit can be found.
+4. **Eval budget gate.** Evals may not burn tokens without limit:
+   - One result per agent version: hash the agent files and the eval set, and reuse a passing result for the same hash.
+   - Fail fast: the single case runs before anything wider.
+   - A dollar ceiling per run, enforced in `src/harness/`, and a cap on eval runs per day.
+   - **Only the owner can lift the cap.** Claude never overrides it, re-runs around it or raises the limit on its own. It asks, and waits.
+   - **Every ask to lift it states the day's spend first:** runs so far today, input and output tokens, and dollars. Every eval run records those three numbers so the total can be read off at any time, and the owner can ask for "eval spend today" whenever they like.
+
+Owner-only, not a story: give CI its own API key with a spend limit set at the provider, as a backstop if the gate above has a bug.
 
 ## Expected tiers
 
