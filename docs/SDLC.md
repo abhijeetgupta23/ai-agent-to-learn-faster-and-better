@@ -35,7 +35,7 @@ Merge mechanics:
 - The PR carries the same `tier:*` label as its issue. If tier-check raises it, relabel both.
 - S: Claude turns on GitHub auto-merge as soon as the PR is open; if checks are already green, it merges directly. S does not wait for Codex: the required checks (tests and `tier-check`) decide. If Codex comments on an S PR, before or after merge, a real miss becomes a code gate.
 - If an S PR waiting on auto-merge is promoted to M or L, tier-check fails it and Claude turns auto-merge off.
-- M and L: Claude checks CI and Codex, then merges only when you say "merge" (L also needs your approved plan).
+- M and L: Claude asks `@codex review` only once CI and tier-check are green (gates first, Codex second), then merges only when you say "merge" (L also needs your approved plan).
 
 ```mermaid
 flowchart TD
