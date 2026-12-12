@@ -446,3 +446,47 @@ def test_fetcher_does_not_retry_permanent_http_errors(monkeypatch, status):
     assert len(calls) == 1
     assert ei.value.transient is False
     assert isinstance(ei.value.cause, httpx.HTTPStatusError)
+
+
+# --- provider filtering -----------------------------------------------------
+
+def _sonnet(scope, provider, price):
+    return dict(row(f"sonnet-{scope}-{provider}", r"^claude-sonnet-4-6$", price, price),
+                scope=scope, provider=provider)
+
+
+def test_workspace_row_for_another_provider_does_not_override(tmp_path, monkeypatch):
+    rows = [_sonnet("BUILTIN", "anthropic", 3e-6), _sonnet("WORKSPACE", "bedrock", 9e-6)]
+    b = book(tmp_path, Fetcher(rows))
+    assert b.price_for("claude-sonnet-4-6") == (3e-6, 3e-6)
+    monkeypatch.setattr(cost, "PRICES", b)
+    assert cost.usd_for({"input_tokens": 1_000_000}, "claude-sonnet-4-6") == pytest.approx(3.0)
+
+
+def test_workspace_row_for_the_right_provider_overrides(tmp_path):
+    rows = [_sonnet("BUILTIN", "anthropic", 3e-6), _sonnet("WORKSPACE", "anthropic", 2e-6)]
+    assert book(tmp_path, Fetcher(rows)).price_for("claude-sonnet-4-6") == (2e-6, 2e-6)
+
+
+def test_null_provider_row_applies_to_any_call(tmp_path):
+    rows = [_sonnet("BUILTIN", None, 3e-6),
+            dict(row("ds", r"^deepseek-chat$", 2.7e-7, 1.1e-6), provider=None)]
+    b = book(tmp_path, Fetcher(rows))
+    assert b.price_for("claude-sonnet-4-6") == (3e-6, 3e-6)
+    assert b.price_for("deepseek-chat") == (2.7e-7, 1.1e-6)
+
+
+def test_deepseek_calls_use_deepseek_provider_rows(tmp_path):
+    rows = [dict(row("ds-x", r"^deepseek-chat$", 9e-6, 9e-6), scope="WORKSPACE", provider="other"),
+            dict(row("ds", r"^deepseek-chat$", 2.7e-7, 1.1e-6), provider="deepseek")]
+    assert book(tmp_path, Fetcher(rows)).price_for("deepseek-chat") == (2.7e-7, 1.1e-6)
+
+
+@pytest.mark.parametrize("provider", ["typesafe", "anything", None])
+def test_jev_row_prices_jev_with_any_provider(tmp_path, monkeypatch, provider):
+    rows = [dict(row("typesafe_jev", r"^jev(-latest|-preview|-\d+(\.\d+)*)?$", 4.2e-08, 0),
+                 provider=provider)]
+    b = book(tmp_path, Fetcher(rows))
+    assert b.price_for("jev-latest") == (4.2e-08, 0)
+    monkeypatch.setattr(cost, "PRICES", b)
+    assert cost.usd_for({"input_tokens": 1_000_000}, "jev-latest") == pytest.approx(0.042)
