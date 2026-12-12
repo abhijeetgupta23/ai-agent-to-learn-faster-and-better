@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ import typesafe_sdk
 from src import llm
 from src.checks import run_tests
 from src.harness import cost
+from src.harness.prices import PriceBook
 from src.schemas import MethodQuestion
 
 REFUND = Path(__file__).resolve().parent.parent / "courses/support_bot/milestones/02_refund"
@@ -32,11 +34,17 @@ def test_skipped_tests_are_not_counted_as_passed():
 
 def test_jev_spend_goes_to_the_active_meter_and_daily_counter(tmp_path, monkeypatch):
     monkeypatch.setattr(cost, "DAILY", cost.DailySpend(tmp_path / "daily.json"))
+    jev_row = {"name": "typesafe_jev", "match_pattern": r"^jev(-latest|-preview|-\d+(\.\d+)*)?$",
+               "prompt_cost": 4.2e-08, "completion_cost": 0}
+    monkeypatch.setattr(cost, "PRICES", PriceBook(
+        fetcher=lambda: [jev_row], store_dir=tmp_path / "prices",
+        now=lambda: datetime(2026, 12, 10, tzinfo=timezone.utc)))
+    monkeypatch.setattr(cost, "CALLS", cost.CallLog(tmp_path / "calls.jsonl"))
 
     class FakeClient:
         def system_one(self, state, questions, model):
             return SimpleNamespace(
-                model="jev-test",
+                model="jev-latest",
                 nouls={qid: SimpleNamespace(noul=0.2) for qid in questions},
                 usage=SimpleNamespace(input_tokens=1_000_000, output_tokens=10),
             )
