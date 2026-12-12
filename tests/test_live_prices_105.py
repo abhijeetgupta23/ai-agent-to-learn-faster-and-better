@@ -254,3 +254,59 @@ def test_jev_is_charged_its_own_price_not_opus(wired):
     usage = {"input_tokens": 1_000_000}
     assert cost.usd_for(usage, "jev-latest") == pytest.approx(0.042)
     assert cost.usd_for(usage, "jev-latest") != cost.usd_for(usage, "claude-opus-4-8")
+
+
+# --- refused before the model is called (public entry points of src/llm.py) --
+
+@pytest.fixture
+def unpriced_llm(tmp_path, monkeypatch):
+    from src import llm
+
+    monkeypatch.setattr(cost, "PRICES", book(tmp_path, Fetcher([])))  # no matching row
+    monkeypatch.setattr(cost, "DAILY", cost.DailySpend(tmp_path / "daily.json"))
+    monkeypatch.setattr(cost, "CALLS", cost.CallLog(tmp_path / "calls.jsonl"))
+    touched = []
+
+    class Fake:
+        def __getattr__(self, name):
+            touched.append(name)
+            raise AssertionError("model client was called")
+
+    fake = Fake()
+    monkeypatch.setattr(llm, "get_client", lambda *a, **k: touched.append("get_client") or fake)
+    monkeypatch.setattr(llm, "get_deepseek_client", lambda *a, **k: touched.append("deepseek") or fake)
+    monkeypatch.setattr(llm, "_client", fake)
+    return llm, touched
+
+
+def test_complete_json_refuses_unpriced_model_before_calling(unpriced_llm):
+    from pydantic import BaseModel
+
+    llm, touched = unpriced_llm
+
+    class Out(BaseModel):
+        x: int = 0
+
+    with pytest.raises(ModelNotPriced, match="mystery-model-9"):
+        llm.complete_json(system="s", user="u", schema=Out, model="mystery-model-9")
+    assert touched == []
+
+
+def test_complete_text_refuses_unpriced_model_before_calling(unpriced_llm):
+    llm, touched = unpriced_llm
+    with pytest.raises(ModelNotPriced, match="mystery-model-9"):
+        llm.complete_text(system="s", user="u", model="mystery-model-9")
+    assert touched == []
+
+
+def test_ask_jev_refuses_unpriced_model_before_calling(unpriced_llm, monkeypatch):
+    llm, touched = unpriced_llm
+    import sys
+    import types
+
+    sdk = types.ModuleType("typesafe_sdk")
+    sdk.TypeSafeClient = lambda *a, **k: touched.append("jev_client")
+    monkeypatch.setitem(sys.modules, "typesafe_sdk", sdk)
+    with pytest.raises(ModelNotPriced, match="mystery-jev"):
+        llm.ask_jev("code", [], model="mystery-jev")
+    assert touched == []

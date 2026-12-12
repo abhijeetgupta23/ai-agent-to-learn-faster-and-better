@@ -5,11 +5,33 @@ src/harness/cost.py). No API key, no network.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
+import pytest
+
 from src.harness import cost
+from src.harness.prices import ModelNotPriced, PriceBook
 from src.server.guards import RateLimiter
 
 
 # --- cost accounting -------------------------------------------------------
+
+_ROWS = [
+    {"name": "claude-opus-4-8", "match_pattern": r"^claude-opus-4-8$",
+     "prompt_cost": 5e-6, "completion_cost": 25e-6},
+    {"name": "claude-haiku-4-5", "match_pattern": r"^claude-haiku-4-5(-\d+)?$",
+     "prompt_cost": 1e-6, "completion_cost": 5e-6},
+]
+
+
+@pytest.fixture(autouse=True)
+def _priced(tmp_path, monkeypatch):
+    """Fake price book + call log under tmp_path: no network, nothing under data/store."""
+    store = tmp_path / "prices"
+    book = PriceBook(fetcher=lambda: _ROWS, store_dir=store,
+                     now=lambda: datetime(2026, 12, 10, tzinfo=timezone.utc))
+    monkeypatch.setattr(cost, "PRICES", book)
+    monkeypatch.setattr(cost, "CALLS", cost.CallLog(tmp_path / "calls.jsonl"))
 
 def test_usd_for_uses_pricing_and_cache_discount():
     usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "cache_read_input_tokens": 0}
@@ -20,9 +42,13 @@ def test_usd_for_uses_pricing_and_cache_discount():
     assert abs(cost.usd_for(cached, "claude-opus-4-8") - 0.5) < 1e-9
 
 
-def test_unknown_model_falls_back_to_opus_pricing():
-    usage = {"input_tokens": 1_000_000, "output_tokens": 0}
-    assert cost.usd_for(usage, "some-future-model") == cost.usd_for(usage, "claude-opus-4-8")
+def test_unknown_model_is_refused_and_nothing_is_charged(tmp_path, monkeypatch):
+    monkeypatch.setattr(cost, "DAILY", cost.DailySpend(tmp_path / "daily.json"))
+    with cost.meter() as m:
+        with pytest.raises(ModelNotPriced, match="some-future-model"):
+            cost.record("some-future-model", {"input_tokens": 1_000_000})
+    assert m.total_usd == 0
+    assert cost.DAILY.today_usd() == 0
 
 
 def test_meter_accumulates_and_record_fans_out(tmp_path, monkeypatch):
