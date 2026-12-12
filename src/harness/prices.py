@@ -109,6 +109,16 @@ def _num(x) -> float | None:
 _SCOPE_RANK = {"WORKSPACE": 2, "ORGANIZATION": 1}
 
 
+def _provider_of(model: str) -> str | None:
+    """The provider a model name implies, or None when we can't tell."""
+    m = model.lower()
+    if m.startswith("claude-"):
+        return "anthropic"
+    if m.startswith("deepseek-"):
+        return "deepseek"
+    return None
+
+
 class PriceBook:
     def __init__(self, fetcher: Callable[[], list[dict]], store_dir,
                  refresh_seconds: float = 86400, now: Callable[[], datetime] | None = None):
@@ -173,7 +183,12 @@ class PriceBook:
         if when.tzinfo is None:
             when = when.replace(tzinfo=timezone.utc)
         best = None  # (is_org, start, row)
+        provider = _provider_of(model)
         for r in self._rows or []:
+            row_provider = r.get("provider")
+            if (provider and isinstance(row_provider, str) and row_provider
+                    and row_provider.lower() != provider):
+                continue
             pattern = r.get("match_pattern")
             if not isinstance(pattern, str):
                 continue
