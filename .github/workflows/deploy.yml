@@ -102,17 +102,19 @@ jobs:
           }
 
       - name: Install browser for screenshots
+        id: browser
         # Runs even if the HTTP smoke test failed, so a broken deploy still gets screenshots.
         if: ${{ !cancelled() && steps.token.outputs.ok == 'true' }}
         env:
           FLY_API_TOKEN: ""  # only fly deploy needs it; keep it away from these steps and npm packages
         run: |
-          npm install --no-save --no-audit --no-fund playwright@1.59.1
+          npm install --no-save --no-audit --no-fund playwright@1.66.0  # 1.62+ supports ubuntu-latest (26.04)
           npx playwright install --with-deps chromium
 
       - name: Browser check and screenshots (desktop 1280px, phone 390px)
-        # Runs even if the HTTP smoke test failed, so a broken deploy still gets screenshots.
-        if: ${{ !cancelled() && steps.token.outputs.ok == 'true' }}
+        # Runs even if the HTTP smoke test failed, so a broken deploy still gets screenshots,
+        # but only once the browser installed (otherwise that step's own error is the one to read).
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         env:
           SMOKE_OUT: smoke-screens
           FLY_API_TOKEN: ""  # only fly deploy needs it; keep it away from these steps and npm packages
