@@ -22,7 +22,13 @@ in a file not listed in `.github/sensitive-paths.txt`:
 
 Also flag as **P1**, whatever the label:
 
-- Any change under `.github/` (workflows, `scripts/check_tier.py`, `sensitive-paths.txt`). These grade every other PR. A workflow that writes a commit status named `tier-check` is a forged gate.
+- A change under `.github/` (workflows, `scripts/check_tier.py`, `sensitive-paths.txt`) that does any of these. These files grade every other PR.
+  - Writes a commit status named `tier-check`, or named like any other required check: a forged gate.
+  - Loosens `check_tier.py`, `sensitive-paths.txt`, or a required check, or lets a PR skip one.
+  - Gives a secret to a step, action or package that didn't have it before.
+  - Can stop, skip or roll back a deploy.
+
+  Don't flag a `.github/` change only for being one, and don't ask the owner to review it: they sign off with "merge", not by reading diffs. If none of the above applies, say so in one line.
 - A test that calls a real LLM API, or a test deleted or loosened so a failing change can pass.
 - Code that parses free-text model output instead of a Pydantic model from `src/schemas.py`.
 

@@ -32,7 +32,7 @@ This file holds conventions only — never feature details. Keep it under 200 li
 | 4 | Plan | Main session (Opus) | Plan comment, numbered steps | `stage:tests` |
 | 5 | Tests first | `/test <n>` → tester | Red tests, pushed | `stage:code` |
 | 6 | Code each step | `/code <n> <step>` → coder | One commit per step, pushed | `stage:review` |
-| 7 | Review | CI + tier-check + `@codex review`, then merge (see below) | Green PR, `Closes #<n>` | — |
+| 7 | Review | CI + tier-check green, then `@codex review` (M/L), then merge (see below) | Green PR, `Closes #<n>` | — |
 | 8 | Docs and lessons | docs subagent | Docs in same PR, ≤1 CLAUDE.md line | — |
 
 Rules:
@@ -46,6 +46,7 @@ Rules:
 - Coders never edit `tests/`; they log unrelated mess as `tech-debt` issues instead of fixing it.
 - Product/design questions from a coder go back to the planner; the plan comment is updated.
 - Planning stage: "Don't implement yet." Claude never reviews its own PR; Codex does.
+- Gates first, Codex second: on M and L, Claude asks `@codex review` only once CI and tier-check are green, so Codex never reviews a PR the gates already reject. After a fix, ask again only once the gates are green again.
 - After opening a PR, Claude subscribes to its activity without asking and acts whenever something needs it: answers Codex, fixes CI, and turns on auto-merge for S right away (S does not wait for Codex; the required checks, tier-check included, decide), or merges directly if checks are already green.
 - Bloat is handled by the weekly cleanup subagent, not per PR.
 - **Bank a story when work fits the owner's brand.** After a PR merges something on the owner's two content pillars (production agents; evals and feedback loops), propose the story in chat and, only after the owner says yes, add one row to the owner's Notion database "Agent-building stories" (find it with Notion search): Story, Pillar, Problem, Root cause, Fix, Result, Lesson, a hook under 140 characters, one expert question, PR link, date. Status is Ready if every number is measured, else "Waiting for number" with what's missing in Needs. Read the owner's artifacts "B2B brand strategy, explained" and "LinkedIn post playbook, explained" first and pass their checks (no employer IP, no teaching-method internals). Never edit those artifacts and never post or schedule anything; the owner turns rows into posts in claude.ai.
