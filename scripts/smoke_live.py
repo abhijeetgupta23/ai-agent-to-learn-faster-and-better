@@ -5,6 +5,9 @@
 Checks what a visitor gets without calling the model (no API cost): the health
 endpoint, the home page and its fonts, the JSON endpoints the page reads, and
 that the lesson route is mounted (an empty body must come back 422, not 404).
+When DEMO_TOKEN is set on the server, /graphs and the lesson route answer 401
+without it; that also passes, since it proves the route and its guard are live.
+The token is never sent, so the deploy job doesn't need it.
 Exits 1 and prints every failed check. Standard library only.
 """
 
@@ -91,10 +94,10 @@ def run(base: str) -> list[str]:
 
     status, body = get("/graphs")
     try:
-        ok = status == 200 and isinstance(json.loads(body).get("graphs"), list)
+        ok = status == 401 or (status == 200 and isinstance(json.loads(body).get("graphs"), list))
     except ValueError:
         ok = False
-    check("/graphs returns a list", ok, f"status {status}")
+    check("/graphs returns a list (or 401 if token-gated)", ok, f"status {status}")
 
     status, body = get("/evals")
     try:
@@ -104,7 +107,7 @@ def run(base: str) -> list[str]:
     check("/evals returns results", ok, f"status {status}")
 
     status, _ = get("/agent/sessions/start_stream", data=b"{}")
-    check("lesson route is mounted (empty body -> 422)", status == 422, f"status {status}")
+    check("lesson route is mounted (empty body -> 422, or 401 if token-gated)", status in (401, 422), f"status {status}")
 
     return failures
 
