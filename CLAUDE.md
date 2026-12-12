@@ -46,7 +46,7 @@ Rules:
 - Coders never edit `tests/`; they log unrelated mess as `tech-debt` issues instead of fixing it.
 - Product/design questions from a coder go back to the planner; the plan comment is updated.
 - Planning stage: "Don't implement yet." Claude never reviews its own PR; Codex does.
-- After opening a PR, Claude subscribes to its activity without asking and acts whenever something needs it: answers Codex, fixes CI, and turns on auto-merge for S once every thread is resolved, or merges directly if checks are already green.
+- After opening a PR, Claude subscribes to its activity without asking and acts whenever something needs it: answers Codex, fixes CI, and turns on auto-merge for S right away (S does not wait for Codex; the required checks, tier-check included, decide), or merges directly if checks are already green.
 - Bloat is handled by the weekly cleanup subagent, not per PR.
 - **Bank a story when work fits the owner's brand.** After a PR merges something on the owner's two content pillars (production agents; evals and feedback loops), propose the story in chat and, only after the owner says yes, add one row to the owner's Notion database "Agent-building stories" (find it with Notion search): Story, Pillar, Problem, Root cause, Fix, Result, Lesson, a hook under 140 characters, one expert question, PR link, date. Status is Ready if every number is measured, else "Waiting for number" with what's missing in Needs. Read the owner's artifacts "B2B brand strategy, explained" and "LinkedIn post playbook, explained" first and pass their checks (no employer IP, no teaching-method internals). Never edit those artifacts and never post or schedule anything; the owner turns rows into posts in claude.ai.
 - Anything deliberately put off until there are real users goes in `docs/PARKED.md`, so it isn't forgotten at launch. Add the entry in the same PR that parks it.
@@ -62,7 +62,7 @@ Full rules and how tier-check works: `docs/SDLC.md` § Tiers.
 |------|------|------|
 | **L** | Path in `.github/sensitive-paths.txt` · 2+ `src/` packages · new module or data model | Your "merge" + approved plan |
 | **M** | New behaviour a user can notice · new `src/` file | Your "merge" |
-| **S** | None of the above | Claude, once Codex is clear (rule above) |
+| **S** | None of the above | Claude, on green checks; no Codex wait (rule above) |
 
 - tier-check sets the minimum tier from the diff and fails a PR labelled below it. Judgement can raise a tier, never lower it; relabel the issue and PR together.
 - The `hold` label stops any merge. Claude never merges M or L, or turns on auto-merge for them, without your "merge".
