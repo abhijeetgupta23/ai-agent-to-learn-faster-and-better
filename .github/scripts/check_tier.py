@@ -32,6 +32,10 @@ RULES_FILE = Path(__file__).resolve().parents[1] / "sensitive-paths.txt"
 # (the deploy and tier workflows are listed there).
 M_GLOBS = ["requirements.txt", "pyproject.toml", "Procfile", "railway.json", ".github/workflows/**"]
 
+# Code that writes prompts or drives the agent: tier M, so a second agent reviews any change to
+# how the tutor behaves. The offline tests use a fake model and cannot see a prompt change.
+AGENT_GLOBS = ["src/agent/**", "src/tools/**", "src/course.py"]
+
 
 
 # Patterns in added or removed lines of non-test Python that force tier L.
@@ -116,6 +120,11 @@ def floor_for(
     tooling = sorted({p for p, _, _ in changes if p not in sensitive and any(rx.match(p) for rx in m_patterns)})
     if tooling:
         m_reasons.append("touches build, dependency or CI files: " + ", ".join(tooling))
+
+    a_patterns = [glob_to_regex(g) for g in AGENT_GLOBS]
+    agent = sorted({p for p, _, _ in changes if p not in sensitive and any(rx.match(p) for rx in a_patterns)})
+    if agent:
+        m_reasons.append("changes agent or prompt code: " + ", ".join(agent))
 
     areas = sorted({a for p, _, _ in changes if (a := src_area(p))})
     if len(areas) > 1:

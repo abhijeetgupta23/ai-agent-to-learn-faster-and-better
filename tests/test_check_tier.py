@@ -45,7 +45,7 @@ def test_sensitive_path_needs_l(path):
 
 
 def test_small_fix_in_one_area_is_s():
-    assert floor(("src/tools/charts.py", 12, "M"), ("tests/test_retriever.py", 20, "M")) == "S"
+    assert floor(("src/server/errors.py", 12, "M"), ("tests/test_retriever.py", 20, "M")) == "S"
 
 
 def test_docs_only_is_s():
@@ -59,12 +59,18 @@ def test_new_source_file_needs_m():
 def test_diff_size_alone_does_not_raise_tier():
     # Size isn't risk: renaming a variable across 1,000 lines of an existing file
     # stays S. (Renaming the file itself shows up as a new src/ file: still M.)
-    assert floor(("src/tools/generate.py", 1000, "M")) == "S"
+    assert floor(("src/server/errors.py", 1000, "M")) == "S"
+
+
+@pytest.mark.parametrize("path", ["src/tools/generate.py", "src/agent/autonomous.py", "src/course.py"])
+def test_agent_or_prompt_code_needs_m(path):
+    # A one-line prompt edit changes how the tutor behaves, and the offline tests cannot see it.
+    assert floor((path, 1, "M")) == "M"
 
 
 def test_two_src_packages_is_cross_cutting_m():
     # neither file is on the sensitive list, so spread alone makes it M, not L
-    assert floor(("src/tools/generate.py", 5, "M"), ("src/agent/autonomous.py", 5, "M")) == "M"
+    assert floor(("src/server/errors.py", 5, "M"), ("src/harness/retry.py", 5, "M")) == "M"
 
 
 @pytest.mark.parametrize("path", ["pyproject.toml", "requirements.txt", ".github/workflows/ci.yml", ".github/workflows/uptime.yml"])
@@ -146,7 +152,7 @@ def test_sensitive_code_in_unlisted_file_needs_l(path, line):
 @pytest.mark.parametrize(
     ("path", "line"),
     [
-        ("src/tools/charts.py", "colour = '#1F8A6A'"),
+        ("src/server/errors.py", "colour = '#1F8A6A'"),
         ("src/harness/retry.py", "import anthropic"),  # expected home of the client
         ("tests/test_retriever.py", 'monkeypatch.setenv("X", os.environ["Y"])'),  # tests are exempt
         ("docs/HOW_IT_WORKS.md", "set ANTHROPIC_API_KEY in .env"),  # only Python is scanned
