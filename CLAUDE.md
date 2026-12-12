@@ -62,7 +62,7 @@ Full rules and how tier-check works: `docs/SDLC.md` § Tiers.
 | Tier | Any of these | Merge |
 |------|------|------|
 | **L** | Path in `.github/sensitive-paths.txt` (money, secrets, user data, auth, injection defences, deploy, the tier rules) · a risky code pattern tier-check scans for | Your "merge" + approved plan |
-| **M** | Agent or prompt code (`src/agent/`, `src/tools/`, `src/course.py`) · new `src/` file · 2+ `src/` packages · dependency or lint config, a workflow that gates nothing · behaviour a user can notice | Claude, after a clear Codex review (rule below) |
+| **M** | Agent or prompt code (`src/agent/`, `src/tools/`, `src/course.py`) · new `src/` file · 2+ `src/` packages · dependencies, a workflow that gates nothing · behaviour a user can notice | Claude, after a clear Codex review (rule below) |
 | **S** | None of the above | Claude, on green checks; no Codex wait (rule above) |
 
 - tier-check sets the minimum tier from the diff and fails a PR labelled below it. Judgement can raise a tier, never lower it; relabel the issue and PR together.
