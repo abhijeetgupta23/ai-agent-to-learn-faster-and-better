@@ -310,3 +310,139 @@ def test_ask_jev_refuses_unpriced_model_before_calling(unpriced_llm, monkeypatch
     with pytest.raises(ModelNotPriced, match="mystery-jev"):
         llm.ask_jev("code", [], model="mystery-jev")
     assert touched == []
+
+
+# --- review round: real LangSmith row shapes --------------------------------
+
+def test_string_prices_price_the_same_as_float_prices(wired, tmp_path):
+    strs = [row("m", r"^m$", "0.000005", "0.000025")]
+    floats = [row("m", r"^m$", 5e-6, 25e-6)]
+    a = book(tmp_path / "a", Fetcher(strs))
+    b = book(tmp_path / "b", Fetcher(floats))
+    assert a.price_for("m") == pytest.approx(b.price_for("m"))
+    assert a.price_for("m") == pytest.approx((5e-6, 25e-6))
+
+
+@pytest.mark.parametrize("bad", ["abc", "-0.000005", "", "nan"])
+def test_unusable_string_price_makes_row_unusable_not_free(tmp_path, bad):
+    b = book(tmp_path, Fetcher([row("m", r"^m$", bad, "0.000025")]))
+    with pytest.raises(ModelNotPriced, match="m"):
+        b.price_for("m")
+
+
+def test_unusable_row_does_not_shadow_a_good_row(tmp_path):
+    bad = dict(row("m", r"^m$", "abc", "0.1"), scope="WORKSPACE")
+    good = dict(row("m", r"^m$", "0.000001", "0.000002"), scope="BUILTIN")
+    b = book(tmp_path, Fetcher([bad, good]))
+    assert b.price_for("m") == pytest.approx((1e-6, 2e-6))
+
+
+def _long_ctx_rows():
+    return [
+        row("m", r"^m$", "0.000003", "0.000015"),
+        dict(row("m-long", r"^m$", "0.000006", "0.0000225"), prompt_tokens_above=200_000),
+        dict(row("m-null", r"^other$", "0.000001", "0.000001"), prompt_tokens_above=None),
+    ]
+
+
+def test_long_context_row_applies_only_above_its_threshold(wired, tmp_path, monkeypatch):
+    monkeypatch.setattr(cost, "PRICES", book(tmp_path, Fetcher(_long_ctx_rows())))
+    short = cost.usd_for({"input_tokens": 1_000}, "m")
+    long_ = cost.usd_for({"input_tokens": 250_000}, "m")
+    assert short == pytest.approx(1_000 * 3e-6)
+    assert long_ == pytest.approx(250_000 * 6e-6)
+    at_threshold = cost.usd_for({"input_tokens": 200_000}, "m")
+    assert at_threshold == pytest.approx(200_000 * 3e-6)  # "exceeds" means strictly above
+
+
+def test_pre_call_check_ignores_threshold_rows(tmp_path):
+    b = book(tmp_path, Fetcher(_long_ctx_rows()))
+    assert b.price_for("m") == pytest.approx((3e-6, 15e-6))
+    assert b.price_for("m", prompt_tokens=None) == pytest.approx((3e-6, 15e-6))
+    assert b.price_for("m", prompt_tokens=250_000) == pytest.approx((6e-6, 22.5e-6))
+    b.require("m")
+
+
+def test_require_fails_when_only_a_threshold_row_exists(tmp_path):
+    only_long = [dict(row("m", r"^m$", "0.000006", "0.0000225"), prompt_tokens_above=200_000)]
+    b = book(tmp_path, Fetcher(only_long))
+    with pytest.raises(ModelNotPriced, match="m"):
+        b.require("m")
+
+
+def test_workspace_beats_organization_beats_builtin_regardless_of_start_time(tmp_path):
+    rows = [
+        dict(row("builtin", r"^m$", 1e-6, 1e-6, "2026-12-01T00:00:00Z"), scope="BUILTIN"),
+        dict(row("org", r"^m$", 2e-6, 2e-6, "2026-11-01T00:00:00Z"), scope="ORGANIZATION"),
+        dict(row("ws", r"^m$", 3e-6, 3e-6, "2026-01-01T00:00:00Z"), scope="WORKSPACE"),
+    ]
+    b = book(tmp_path, Fetcher(rows))
+    assert b.price_for("m") == (3e-6, 3e-6)
+    no_ws = book(tmp_path / "x", Fetcher(rows[:2]))
+    assert no_ws.price_for("m") == (2e-6, 2e-6)
+
+
+def test_scope_winner_must_still_be_in_effect(tmp_path):
+    rows = [
+        dict(row("org", r"^m$", 2e-6, 2e-6), scope="ORGANIZATION"),
+        dict(row("ws-future", r"^m$", 3e-6, 3e-6, "2027-01-01T00:00:00Z"), scope="WORKSPACE"),
+    ]
+    assert book(tmp_path, Fetcher(rows)).price_for("m") == (2e-6, 2e-6)
+
+
+def test_within_one_scope_latest_start_time_wins(tmp_path):
+    rows = [
+        dict(row("a", r"^m$", 1e-6, 1e-6, "2026-01-01T00:00:00Z"), scope="WORKSPACE"),
+        dict(row("b", r"^m$", 2e-6, 2e-6, "2026-06-01T00:00:00Z"), scope="WORKSPACE"),
+        dict(row("c", r"^m$", 9e-6, 9e-6, "2026-12-30T00:00:00Z"), scope="WORKSPACE"),
+    ]
+    assert book(tmp_path, Fetcher(rows)).price_for("m") == (2e-6, 2e-6)
+
+
+# --- langsmith_fetcher: transient vs permanent HTTP errors -------------------
+
+def _fake_get(monkeypatch, status):
+    import httpx
+
+    from src.harness import retry
+
+    calls = []
+
+    def fake_get(url, **kw):
+        calls.append(url)
+        return httpx.Response(status, json=[], request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setitem(retry.call_with_retries.__kwdefaults__, "sleep", lambda s: None)
+    return calls
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_fetcher_retries_transient_http_errors(monkeypatch, status):
+    import httpx
+
+    from src.harness.prices import langsmith_fetcher
+    from src.harness.retry import ExternalCallError
+
+    calls = _fake_get(monkeypatch, status)
+    with pytest.raises(ExternalCallError) as ei:
+        langsmith_fetcher(api_key="k")()
+    assert len(calls) > 1
+    assert ei.value.transient is True
+    assert isinstance(ei.value.cause, httpx.HTTPStatusError)
+    assert ei.value.cause.response.status_code == status
+
+
+@pytest.mark.parametrize("status", [400, 401, 404])
+def test_fetcher_does_not_retry_permanent_http_errors(monkeypatch, status):
+    import httpx
+
+    from src.harness.prices import langsmith_fetcher
+    from src.harness.retry import ExternalCallError
+
+    calls = _fake_get(monkeypatch, status)
+    with pytest.raises(ExternalCallError) as ei:
+        langsmith_fetcher(api_key="k")()
+    assert len(calls) == 1
+    assert ei.value.transient is False
+    assert isinstance(ei.value.cause, httpx.HTTPStatusError)
