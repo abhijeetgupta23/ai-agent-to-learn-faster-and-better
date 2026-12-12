@@ -76,6 +76,9 @@ After that it smoke-tests the live site, without calling the model:
   route is mounted.
 - `scripts/smoke_screens.mjs`: opens the home page in a real browser at 1280px and 390px, and
   fails on any JS error, missing file, hidden heading or Start button, or sideways scroll.
+  When a check fails, that size's screenshot gets a red banner naming each failure and numbered
+  red boxes around the culprits (element sticking out, broken image, hidden heading or button).
+  Passing screenshots stay clean.
 
 The two screenshots are attached to every deploy run (Actions → Deploy → the run → Artifacts),
 so you can see what visitors saw. Run either check by hand against any URL:
