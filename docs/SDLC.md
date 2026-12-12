@@ -24,7 +24,7 @@ flowchart TD
 | Tier | Any of these makes it this tier | Stages | Merge |
 |------|-----------|--------|-------|
 | L | Touches `.github/sensitive-paths.txt` (money, secrets, user data, auth, injection defences, deploy, the tier rules) · a risky code pattern tier-check scans for | All + you approve the plan before tests | On your instruction, after Claude checks CI + Codex |
-| M | Agent or prompt code (`src/agent/`, `src/tools/`, `src/course.py`) · new `src/` file · more than one `src/` package · dependency, lint or CI config · new behaviour a user can notice | All | Auto-merge after green checks and a clear Codex review; no owner |
+| M | Agent or prompt code (`src/agent/`, `src/tools/`, `src/course.py`) · new `src/` file · more than one `src/` package · dependency or lint config, a workflow that gates nothing · new behaviour a user can notice | All | Auto-merge after green checks and a clear Codex review; no owner |
 | S | None of the above | 5, 6, 7 | Auto-merge on green required checks (tests + tier-check); no Codex wait |
 
 > **Pre-launch mode (0 real users):** "a user can notice" doesn't raise the tier and "when unsure, go up" is off. Label the lowest tier tier-check allows; the L rules still apply. Revisit when real users arrive.
@@ -34,10 +34,10 @@ After launch: pick the **highest** row that matches, and when unsure go one tier
 Merge mechanics:
 - The PR carries the same `tier:*` label as its issue. If tier-check raises it, relabel both.
 - S: Claude turns on GitHub auto-merge as soon as the PR is open; if checks are already green, it merges directly. S does not wait for Codex: the required checks (tests and `tier-check`) decide. If Codex comments on an S PR, before or after merge, a real miss becomes a code gate.
-- M: Claude asks `@codex review` once CI and tier-check are green (gates first, Codex second). When Codex has reviewed the latest commit and every thread is resolved, Claude turns on auto-merge. If Codex raises something, Claude fixes it, adds a gate that would have caught it, and asks again once the gates are green. After two rounds without a clear review, Claude adds `hold` and asks you. Claude never overrules Codex.
+- M: Claude asks `@codex review` once CI and tier-check are green (gates first, Codex second). When Codex has reviewed the latest commit and every thread is resolved, Claude adds the `codex-clear` label and turns on auto-merge; tier-check fails auto-merge on an M PR without that label. Any new push removes the label until Codex has reviewed again. If Codex raises something, Claude fixes it, adds a gate that would have caught it, and asks again once the gates are green. After two rounds without a clear review, Claude adds `hold` and asks you. Claude never overrules Codex.
 - L: gates, then Codex, then Claude merges only when you say "merge", on a plan you approved before tests.
 - If an S or M PR waiting on auto-merge is promoted to L, tier-check fails it and Claude turns auto-merge off.
-- Codex's review on M is enforced by this rule, not yet by GitHub: tier-check allows auto-merge on M but cannot see whether Codex is clear. Making "Codex clear" a required status is queued in `docs/learn-faster-handoff.md`.
+- The `codex-clear` label is set by Claude, so it is a guard against accidents (an S PR promoted to M while queued), not proof: tier-check cannot see Codex's review itself, and a push after the label is only caught by Claude removing it. Replacing the label with a status posted from Codex's actual review is queued in `docs/learn-faster-handoff.md`.
 - Every M and L PR description ends with `Codex findings: N real, N noise`.
 
 ```mermaid

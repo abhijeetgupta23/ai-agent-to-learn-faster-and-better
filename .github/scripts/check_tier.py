@@ -5,7 +5,8 @@ diff M); this check only stops a diff from being labelled *below* its floor.
 
 It also blocks a merge while the PR carries a `hold` label, or while GitHub
 auto-merge is on for a tier L PR (so promoting a queued S or M PR to L can't
-slip it through). S and M may auto-merge; L waits for the owner.
+slip it through). S may auto-merge; M may once it carries the codex-clear label; L waits
+for the owner.
 
 Two kinds of rule set the floor: which files changed (sensitive-paths.txt,
 package spread, new source files) and what the changed lines say (CONTENT_RULES), so a
@@ -35,6 +36,11 @@ M_GLOBS = ["requirements.txt", "pyproject.toml", "Procfile", "railway.json", ".g
 # Code that writes prompts or drives the agent: tier M, so a second agent reviews any change to
 # how the tutor behaves. The offline tests use a fake model and cannot see a prompt change.
 AGENT_GLOBS = ["src/agent/**", "src/tools/**", "src/course.py"]
+
+# Claude adds this label to an M PR once Codex has reviewed the head commit with no open
+# threads, and removes it on any new push. Without it, auto-merge on M fails this check, so
+# an S PR promoted to M while queued cannot slip through unreviewed.
+CODEX_CLEAR = "codex-clear"
 
 
 
@@ -159,6 +165,10 @@ def policy_errors(tier: str, labels: list[str], auto_merge: bool) -> list[str]:
     if auto_merge and tier == "L":
         errors.append("Auto-merge is on for a tier:L PR: only tier S and M may auto-merge. "
                       "Disable auto-merge; L merges on the owner's instruction.")
+    if auto_merge and tier == "M" and CODEX_CLEAR not in labels:
+        errors.append(f"Auto-merge is on for a tier:M PR without the {CODEX_CLEAR} label: M auto-merges only "
+                      "after a clear Codex review of the latest commit. Disable auto-merge, or add the label "
+                      "once Codex has reviewed the head commit and every thread is resolved.")
     return errors
 
 

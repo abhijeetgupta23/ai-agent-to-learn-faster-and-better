@@ -36,6 +36,7 @@ def floor(*changes):
         "Dockerfile",
         "fly.toml",
         ".github/workflows/deploy.yml",
+        ".github/workflows/ci.yml",
         ".github/workflows/tier.yml",
         ".github/sensitive-paths.txt",
     ],
@@ -73,7 +74,7 @@ def test_two_src_packages_is_cross_cutting_m():
     assert floor(("src/server/errors.py", 5, "M"), ("src/harness/retry.py", 5, "M")) == "M"
 
 
-@pytest.mark.parametrize("path", ["pyproject.toml", "requirements.txt", ".github/workflows/ci.yml", ".github/workflows/uptime.yml"])
+@pytest.mark.parametrize("path", ["pyproject.toml", "requirements.txt", ".github/workflows/uptime.yml"])
 def test_build_dependency_and_ci_files_need_m(path):
     # Not hyper-sensitive, so not L; but never S, so Codex reviews them before they merge.
     assert floor((path, 1, "M")) == "M"
@@ -103,7 +104,8 @@ def test_tier_label(labels, tier, has_error):
     [
         ("S", ["tier:S"], True, False),
         ("M", ["tier:M"], False, False),
-        ("M", ["tier:M"], True, False),  # M may auto-merge (after a clear Codex review)
+        ("M", ["tier:M"], True, True),  # S promoted to M while queued: no Codex review yet
+        ("M", ["tier:M", "codex-clear"], True, False),  # M auto-merges once Codex is clear
         ("L", ["tier:L"], False, False),
         ("L", ["tier:L"], True, True),
         ("S", ["tier:S", "hold"], True, True),

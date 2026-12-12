@@ -47,7 +47,7 @@ Rules:
 - Product/design questions from a coder go back to the planner; the plan comment is updated.
 - Planning stage: "Don't implement yet." Claude never reviews its own PR; Codex does.
 - Gates first, Codex second: on M and L, Claude asks `@codex review` only once CI and tier-check are green, so Codex never reviews a PR the gates already reject. After a fix, ask again only once the gates are green again.
-- After opening a PR, Claude subscribes to its activity without asking and acts whenever something needs it: answers Codex, fixes CI, and turns on auto-merge for S right away (S does not wait for Codex; the required checks, tier-check included, decide), or merges directly if checks are already green. For M it turns on auto-merge only after Codex has reviewed the latest commit and every thread is resolved.
+- After opening a PR, Claude subscribes to its activity without asking and acts whenever something needs it: answers Codex, fixes CI, and turns on auto-merge for S right away (S does not wait for Codex; the required checks, tier-check included, decide), or merges directly if checks are already green. For M, once Codex has reviewed the latest commit and every thread is resolved, it adds the `codex-clear` label and turns on auto-merge; it removes the label on any new push.
 - Bloat is handled by the weekly cleanup subagent, not per PR.
 - **Bank a story when work fits the owner's brand.** After a PR merges something on the owner's two content pillars (production agents; evals and feedback loops), propose the story in chat and, only after the owner says yes, add one row to the owner's Notion database "Agent-building stories" (find it with Notion search): Story, Pillar, Problem, Root cause, Fix, Result, Lesson, a hook under 140 characters, one expert question, PR link, date. Status is Ready if every number is measured, else "Waiting for number" with what's missing in Needs. Read the owner's artifacts "B2B brand strategy, explained" and "LinkedIn post playbook, explained" first and pass their checks (no employer IP, no teaching-method internals). Never edit those artifacts and never post or schedule anything; the owner turns rows into posts in claude.ai.
 - Anything deliberately put off until there are real users goes in `docs/PARKED.md`, so it isn't forgotten at launch. Add the entry in the same PR that parks it.
@@ -62,7 +62,7 @@ Full rules and how tier-check works: `docs/SDLC.md` § Tiers.
 | Tier | Any of these | Merge |
 |------|------|------|
 | **L** | Path in `.github/sensitive-paths.txt` (money, secrets, user data, auth, injection defences, deploy, the tier rules) · a risky code pattern tier-check scans for | Your "merge" + approved plan |
-| **M** | Agent or prompt code (`src/agent/`, `src/tools/`, `src/course.py`) · new `src/` file · 2+ `src/` packages · dependency, lint or CI config · behaviour a user can notice | Claude, after a clear Codex review (rule below) |
+| **M** | Agent or prompt code (`src/agent/`, `src/tools/`, `src/course.py`) · new `src/` file · 2+ `src/` packages · dependency or lint config, a workflow that gates nothing · behaviour a user can notice | Claude, after a clear Codex review (rule below) |
 | **S** | None of the above | Claude, on green checks; no Codex wait (rule above) |
 
 - tier-check sets the minimum tier from the diff and fails a PR labelled below it. Judgement can raise a tier, never lower it; relabel the issue and PR together.
