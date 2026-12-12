@@ -40,14 +40,18 @@ class ErrorLog:
                     f.write(line + "\n")
                 lines = self.path.read_text(encoding="utf-8").splitlines()
                 if len(lines) > 2 * KEEP_LINES:
-                    self.path.write_text("\n".join(lines[-KEEP_LINES:]) + "\n", encoding="utf-8")
+                    # Write a copy, then swap it in, so a reader never sees a half-written file.
+                    tmp = self.path.with_suffix(".tmp")
+                    tmp.write_text("\n".join(lines[-KEEP_LINES:]) + "\n", encoding="utf-8")
+                    os.replace(tmp, self.path)
         except OSError:
             pass  # logging an error must never cause one
 
     def count_since(self, hours: float) -> int:
         cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
+            with self._lock:
+                lines = self.path.read_text(encoding="utf-8").splitlines()
         except OSError:
             return 0
         n = 0
