@@ -13,5 +13,6 @@ permissions: {}
 jobs:
   notify:
     runs-on: ubuntu-latest
+    timeout-minutes: 3  # a hung runner fails fast instead of blocking merges for hours
     steps:
       - run: echo "PR ${{ github.event.pull_request.number }} changed; Tier on the default branch will grade it."
