@@ -121,6 +121,10 @@ def meter():
         yield m
 
 
+def _utc_today() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
+
+
 class DailySpend:
     """
     Persistent per-day spend counter. Resets when the UTC date rolls over.
@@ -141,11 +145,11 @@ class DailySpend:
                 return d["date"], float(d["usd"])
             except (json.JSONDecodeError, KeyError, ValueError):
                 pass
-        return date.today().isoformat(), 0.0
+        return _utc_today(), 0.0
 
     def _today_usd_unlocked(self) -> float:
         day, usd = self._load()
-        return usd if day == date.today().isoformat() else 0.0
+        return usd if day == _utc_today() else 0.0
 
     def today_usd(self) -> float:
         with self._lock:
@@ -155,7 +159,7 @@ class DailySpend:
         with self._lock:
             current = self._today_usd_unlocked()
             self.path.write_text(
-                json.dumps({"date": date.today().isoformat(), "usd": current + usd})
+                json.dumps({"date": _utc_today(), "usd": current + usd})
             )
 
 
@@ -218,3 +222,27 @@ def record(model: str, usage: dict, at: datetime | None = None) -> float:
     DAILY.add(usd)
     CALLS.append(model, usage, when)
     return usd
+
+
+def recompute_day(day: date, calls: list[dict] | None = None) -> float:
+    """
+    Re-price one UTC day from the saved call log, each call at its own time.
+
+    Uses the current price book, so it shows what the day cost under today's
+    price list. A call whose model has no price is skipped with a warning.
+    """
+    total = 0.0
+    for c in CALLS.read() if calls is None else calls:
+        try:
+            at = datetime.fromisoformat(str(c["time"]).replace("Z", "+00:00"))
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            at = at.astimezone(timezone.utc)
+            if at.date() != day:
+                continue
+            total += usd_for(c, c["model"], at)
+        except ModelNotPriced:
+            log.warning("recompute_day: no price for %s, skipped", c.get("model"))
+        except (KeyError, ValueError):
+            log.warning("recompute_day: skipping malformed call-log line")
+    return total
