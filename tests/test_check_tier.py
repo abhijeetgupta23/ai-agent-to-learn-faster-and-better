@@ -36,6 +36,7 @@ def floor(*changes):
         "Dockerfile",
         "fly.toml",
         "railway.json",
+        "requirements.txt",
         "Procfile",
         "pyproject.toml",
         ".github/workflows/deploy.yml",
@@ -77,8 +78,8 @@ def test_two_src_packages_is_cross_cutting_m():
     assert floor(("src/server/errors.py", 5, "M"), ("src/harness/retry.py", 5, "M")) == "M"
 
 
-@pytest.mark.parametrize("path", ["requirements.txt", ".github/workflows/uptime.yml"])
-def test_build_dependency_and_ci_files_need_m(path):
+@pytest.mark.parametrize("path", [".github/workflows/uptime.yml"])
+def test_workflow_that_gates_nothing_needs_m(path):
     # Not hyper-sensitive, so not L; but never S, so Codex reviews them before they merge.
     assert floor((path, 1, "M")) == "M"
 

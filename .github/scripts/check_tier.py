@@ -29,9 +29,9 @@ from pathlib import Path
 TIERS = ["S", "M", "L"]
 RULES_FILE = Path(__file__).resolve().parents[1] / "sensitive-paths.txt"
 
-# Build, dependency and CI files: tier M unless sensitive-paths.txt already makes them L
-# (the deploy and tier workflows are listed there).
-M_GLOBS = ["requirements.txt", ".github/workflows/**"]
+# Workflows that gate nothing (uptime): tier M. Every workflow that deploys or runs a
+# required check is on sensitive-paths.txt, which wins, so those stay L.
+M_GLOBS = [".github/workflows/**"]
 
 # Code that writes prompts or drives the agent: tier M, so a second agent reviews any change to
 # how the tutor behaves. The offline tests use a fake model and cannot see a prompt change.
@@ -125,7 +125,7 @@ def floor_for(
     m_patterns = [glob_to_regex(g) for g in M_GLOBS]
     tooling = sorted({p for p, _, _ in changes if p not in sensitive and any(rx.match(p) for rx in m_patterns)})
     if tooling:
-        m_reasons.append("touches build, dependency or CI files: " + ", ".join(tooling))
+        m_reasons.append("touches a workflow that gates nothing: " + ", ".join(tooling))
 
     a_patterns = [glob_to_regex(g) for g in AGENT_GLOBS]
     agent = sorted({p for p, _, _ in changes if p not in sensitive and any(rx.match(p) for rx in a_patterns)})

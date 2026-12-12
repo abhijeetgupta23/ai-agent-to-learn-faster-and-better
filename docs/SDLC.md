@@ -24,7 +24,7 @@ flowchart TD
 | Tier | Any of these makes it this tier | Stages | Merge |
 |------|-----------|--------|-------|
 | L | Touches `.github/sensitive-paths.txt` (money, secrets, user data, auth, injection defences, deploy, the tier rules) · a risky code pattern tier-check scans for | All + you approve the plan before tests | On your instruction, after Claude checks CI + Codex |
-| M | Agent or prompt code (`src/agent/`, `src/tools/`, `src/course.py`) · new `src/` file · more than one `src/` package · dependencies, a workflow that gates nothing · new behaviour a user can notice | All | Auto-merge after green checks and a clear Codex review; no owner |
+| M | Agent or prompt code (`src/agent/`, `src/tools/`, `src/course.py`) · new `src/` file · more than one `src/` package · a workflow that gates nothing · new behaviour a user can notice | All | Auto-merge after green checks and a clear Codex review; no owner |
 | S | None of the above | 5, 6, 7 | Auto-merge on green required checks (tests + tier-check); no Codex wait |
 
 > **Pre-launch mode (0 real users):** "a user can notice" doesn't raise the tier and "when unsure, go up" is off. Label the lowest tier tier-check allows; the L rules still apply. Revisit when real users arrive.
@@ -44,7 +44,7 @@ Merge mechanics:
 flowchart TD
   D[PR diff] --> Q1{Sensitive path?<br/>Risky code pattern?}
   Q1 -- yes --> L[min tier L]
-  Q1 -- no --> Q2{Agent or prompt code?<br/>New src file?<br/>2+ src packages?<br/>Build or CI config?}
+  Q1 -- no --> Q2{Agent or prompt code?<br/>New src file?<br/>2+ src packages?<br/>Non-gating workflow?}
   Q2 -- yes --> M[min tier M]
   Q2 -- no --> S[min tier S]
   L & M & S --> C{label below min?}
@@ -73,7 +73,7 @@ one rule keeps them honest.
 
 ```
               L ┃  money, user data, secrets, auth, deploy, the tier rules
-              M ┃  agent or prompt code, new src/ file, 2+ src/ packages, build or CI config
+              M ┃  agent or prompt code, new src/ file, 2+ src/ packages
 - - - - - - - - ┃ - - - - tier-check's line: nothing goes below it - -
               S ┃  small fix in one area
 ```
