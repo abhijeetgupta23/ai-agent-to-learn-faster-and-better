@@ -1,7 +1,8 @@
 name: Uptime
 
 # Every 6 hours, runs the same HTTP smoke test as the deploy job against the live site
-# (scripts/smoke_live.py: pages, fonts, JSON endpoints, lesson route). It never calls the
+# (scripts/smoke_live.py: pages, fonts, JSON endpoints, lesson route), plus --errors: fails if
+# the app logged any server error in the last 6 hours (src/server/errors.py). It never calls the
 # model, so it costs nothing beyond waking the Fly machine for about a minute. A failed run is
 # the alert: GitHub emails the owner. Run it by hand from the Actions tab too.
 #
@@ -28,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Smoke test the live site
         run: |
-          python3 scripts/smoke_live.py https://adaptive-learning-2.fly.dev || {
-            echo "::error::The live site failed its uptime check. See the log above."
+          python3 scripts/smoke_live.py https://adaptive-learning-2.fly.dev --errors || {
+            echo "::error::The live site failed its uptime check (down, broken, or server errors in the last 6 hours). See the log above."
             exit 1
           }

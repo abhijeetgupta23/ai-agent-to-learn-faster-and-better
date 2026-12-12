@@ -8,7 +8,9 @@ that the lesson route is mounted (an empty body must come back 422, not 404).
 When DEMO_TOKEN is set on the server, /graphs and the lesson route answer 401
 without it; that also passes, since it proves the route and its guard are live.
 The token is never sent, so the deploy job doesn't need it.
-Exits 1 and prints every failed check. Standard library only.
+With --errors (the 6-hourly uptime run), also fails when /health reports server errors in the
+last 6 hours (src/server/errors.py). Deploy runs leave it off, so an old error can't fail a
+fresh deploy. Exits 1 and prints every failed check. Standard library only.
 """
 
 from __future__ import annotations
@@ -49,7 +51,7 @@ def wait_until_up(base: str, tries: int = 6) -> None:
         time.sleep(10)
 
 
-def run(base: str) -> list[str]:
+def run(base: str, errors: bool = False) -> list[str]:
     failures: list[str] = []
     final_path = "/"
 
@@ -76,6 +78,15 @@ def run(base: str) -> list[str]:
 
     status, body = get("/health")
     check("/health says ok", status == 200 and b'"ok"' in body, f"status {status}")
+    if errors:
+        try:
+            n = json.loads(body).get("errors_6h")
+        except ValueError:
+            n = None
+        if n is None:
+            print("SKIP  server errors (this deploy's /health doesn't report them yet)")
+        else:
+            check("no server errors in the last 6 hours", n == 0, f"{n} error(s); see errors.jsonl on the Fly volume")
 
     for path in ("/", "/visual/"):
         status, body = get(path)
@@ -113,10 +124,11 @@ def run(base: str) -> list[str]:
 
 
 def main() -> int:
-    base = (sys.argv[1] if len(sys.argv) > 1 else "https://adaptive-learning-2.fly.dev").rstrip("/")
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    base = (args[0] if args else "https://adaptive-learning-2.fly.dev").rstrip("/")
     print(f"Smoke test: {base}")
     wait_until_up(base)
-    failures = run(base)
+    failures = run(base, errors="--errors" in sys.argv[1:])
     if failures:
         print(f"\n{len(failures)} check(s) failed:")
         for f in failures:

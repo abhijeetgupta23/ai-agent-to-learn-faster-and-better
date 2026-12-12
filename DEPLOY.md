@@ -84,7 +84,9 @@ The two screenshots are attached to every deploy run (Actions → Deploy → the
 so you can see what visitors saw.
 
 Between deploys, `.github/workflows/uptime.yml` runs the same HTTP smoke test every 6 hours
-(no model calls). A failed run is the alert: GitHub emails you. Run either check by hand against any URL:
+(no model calls), plus `--errors`: the app logs every server error (time, path, status and error
+class only) to `errors.jsonl` on the Fly volume, `/health` reports `errors_6h`, and any error in
+the last 6 hours fails the run. A failed run is the alert: GitHub emails you. Run either check by hand against any URL:
 `python3 scripts/smoke_live.py https://adaptive-learning-2.fly.dev`.
 
 The **Run workflow** button on the Deploy
