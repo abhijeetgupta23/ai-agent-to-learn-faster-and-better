@@ -13,48 +13,70 @@ One entry point, `record(model, usage)`, is called once per LLM response from
     counter is JSON on disk so a process restart doesn't reset the day's
     spend (a demo on a small host restarts often).
 
-Pricing is Anthropic list pricing, $/1M tokens. (The offline cost script keeps
-its own copy of this table; kept in sync by hand — small and rarely changes.)
+Prices are live LangSmith prices (see prices.py). A model with no price is
+refused (ModelNotPriced) rather than guessed.
 """
 
 from __future__ import annotations
 
 import contextvars
 import json
+import logging
 import os
 import threading
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
-# $/1M tokens. With Anthropic prompt caching, a cache WRITE costs 1.25x base
-# input (5-min TTL) and a cache READ costs 0.10x. We price both so a cached run
-# is measured honestly — the write premium is real spend, not a free lunch.
-PRICING: dict[str, dict[str, float]] = {
-    "claude-opus-4-8": {"in": 5.00, "out": 25.00},
-    "claude-sonnet-4-6": {"in": 3.00, "out": 15.00},
-    "claude-haiku-4-5": {"in": 1.00, "out": 5.00},
-    "claude-haiku-4-5-20251001": {"in": 1.00, "out": 5.00},
-    # DeepSeek (experiment) — list prices at time of writing; verify before
-    # relying on these for budget math.
-    "deepseek-chat": {"in": 0.27, "out": 1.10},
-    "deepseek-reasoner": {"in": 0.55, "out": 2.19},
-}
-# Fall back to Opus pricing for an unknown model id — never under-count spend.
-_FALLBACK = PRICING["claude-opus-4-8"]
+from src.harness.prices import (  # noqa: F401
+    ModelNotPriced,
+    PriceBook,
+    langsmith_fetcher,
+    refresh_seconds_from_env,
+)
+
+log = logging.getLogger(__name__)
+
+# Prices come live from LangSmith via `prices.PriceBook` (USD per token). With
+# Anthropic prompt caching, a cache WRITE costs 1.25x base input (5-min TTL) and
+# a cache READ costs 0.10x; a price row's own cache prices win when it has them.
+# The write premium is real spend, so a cached run is measured honestly.
+_CACHE_READ_X = 0.10
+_CACHE_WRITE_X = 1.25
 
 
-def usd_for(usage: dict, model: str) -> float:
-    p = PRICING.get(model, _FALLBACK)
-    inp = usage.get("input_tokens", 0)
-    out = usage.get("output_tokens", 0)
-    cache_read = usage.get("cache_read_input_tokens", 0)
-    cache_write = usage.get("cache_creation_input_tokens", 0)
+def _default_store_dir() -> Path:
+    return Path(os.environ.get("ADAPTIVE_LEARNING_STORE_DIR", "./data/store"))
+
+
+# Process-wide price book. Nothing is fetched until the first lookup, so importing
+# never needs the network or a key. Tests swap it with monkeypatch.
+PRICES = PriceBook(
+    fetcher=langsmith_fetcher(),
+    store_dir=_default_store_dir(),
+    refresh_seconds=refresh_seconds_from_env(),
+)
+
+
+def _as_utc(at: datetime | None) -> datetime:
+    at = at or datetime.now(timezone.utc)
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def usd_for(usage: dict, model: str, at: datetime | None = None) -> float:
+    """USD for one call. Raises ModelNotPriced if `model` has no price at `at`."""
+    when = _as_utc(at)
+    p_in, p_out = PRICES.price_for(model, when)
+    read_p, write_p = PRICES.cache_prices(model, when)
+    if read_p is None:
+        read_p = p_in * _CACHE_READ_X
+    if write_p is None:
+        write_p = p_in * _CACHE_WRITE_X
     return (
-        (inp / 1e6) * p["in"]
-        + (out / 1e6) * p["out"]
-        + (cache_read / 1e6) * p["in"] * 0.10
-        + (cache_write / 1e6) * p["in"] * 1.25
+        usage.get("input_tokens", 0) * p_in
+        + usage.get("output_tokens", 0) * p_out
+        + usage.get("cache_read_input_tokens", 0) * read_p
+        + usage.get("cache_creation_input_tokens", 0) * write_p
     )
 
 
@@ -146,14 +168,53 @@ def _default_daily_path() -> Path:
 DAILY = DailySpend(_default_daily_path())
 
 
-def record(model: str, usage: dict) -> float:
+class CallLog:
+    """Append-only JSONL of every call's token counts (no learner ids)."""
+
+    FIELDS = ("input_tokens", "output_tokens",
+              "cache_read_input_tokens", "cache_creation_input_tokens")
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self._lock = threading.Lock()
+
+    def append(self, model: str, usage: dict, at: datetime) -> None:
+        line = {"model": model, **{f: int(usage.get(f, 0) or 0) for f in self.FIELDS},
+                "time": at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")}
+        try:
+            with self._lock:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                with self.path.open("a") as fh:
+                    fh.write(json.dumps(line) + "\n")
+        except OSError as exc:  # never let logging stop spend counting
+            log.warning("Could not write call log %s: %s", self.path, exc)
+
+    def read(self) -> list[dict]:
+        if not self.path.exists():
+            return []
+        out = []
+        for ln in self.path.read_text().splitlines():
+            try:
+                out.append(json.loads(ln))
+            except ValueError:
+                log.warning("Skipping unreadable call-log line")
+        return out
+
+
+CALLS = CallLog(_default_store_dir() / "calls.jsonl")
+
+
+def record(model: str, usage: dict, at: datetime | None = None) -> float:
     """
     Account for one LLM call. Called once per response from src/llm.py.
 
-    Returns the call's cost so callers can log it if they wish.
+    Returns the call's cost. Raises ModelNotPriced (charging and logging
+    nothing) if the model has no price.
     """
-    usd = usd_for(usage, model)
+    when = _as_utc(at)
+    usd = usd_for(usage, model, when)
     for m in _active_meters.get():
         m.add(usd)
     DAILY.add(usd)
+    CALLS.append(model, usage, when)
     return usd

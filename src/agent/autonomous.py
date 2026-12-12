@@ -324,6 +324,7 @@ def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], N
     messages.append({"role": "user", "content": user_message})
     sink = _thinking_sink.get()
 
+    cost.PRICES.require(AGENT_MODEL)  # refuse an unpriced model before any request
     tool_calls = 0
     final_text = ""
     while True:
