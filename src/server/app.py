@@ -35,6 +35,7 @@ from src.harness import ExternalCallError, cost
 from src.agent.autonomous import kickoff_message, observation_message, run_agent_turn
 from src.llm import thinking_sink
 from src.memory.store import MemoryStore
+from src.server.errors import ERRORS
 from src.server.guards import (
     PER_SESSION_USD_CAP,
     DemoTokenMiddleware,
@@ -52,6 +53,19 @@ from src.schemas import (
 
 app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
+
+
+@app.middleware("http")
+async def log_server_errors(request: Request, call_next):
+    """Record every 5xx and unhandled exception for the uptime check (src/server/errors.py)."""
+    try:
+        response = await call_next(request)
+    except Exception as e:
+        ERRORS.record(request.url.path, 500, type(e).__name__)
+        raise
+    if response.status_code >= 500:
+        ERRORS.record(request.url.path, response.status_code, "http")
+    return response
 store = MemoryStore()
 rate_limiter = RateLimiter()
 
@@ -119,7 +133,8 @@ class RespondRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    # errors_6h: server errors in the last 6 hours; the 6-hourly uptime check alerts on > 0.
+    return {"status": "ok", "errors_6h": ERRORS.count_since(6)}
 
 
 @app.get("/graphs")
@@ -277,6 +292,7 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
         return budget_exhausted_response()
     if not rate_limiter.check(client_ip(request)):
         return rate_limited_response()
+    stream_path = "/agent/sessions/start_stream"
 
     def event_stream():
         session_meter = cost.CostMeter()
@@ -371,8 +387,10 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                 },
             )
         except ExternalCallError as e:
+            ERRORS.record(stream_path, 502, type(e).__name__)
             yield _sse_event("error", e.to_payload())
         except Exception as e:
+            ERRORS.record(stream_path, 500, type(e).__name__)
             yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
@@ -386,6 +404,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         raise HTTPException(status_code=404, detail="Agent session not found")
     if daily_budget_exhausted():
         return budget_exhausted_response()
+    stream_path = "/agent/sessions/respond_stream"  # no session id in the log
 
     def event_stream():
         meter = cost.CostMeter()
@@ -408,8 +427,10 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 {"status": "awaiting_learner", "cost": _cost_summary(sess["cost_usd"])},
             )
         except ExternalCallError as e:
+            ERRORS.record(stream_path, 502, type(e).__name__)
             yield _sse_event("error", e.to_payload())
         except Exception as e:
+            ERRORS.record(stream_path, 500, type(e).__name__)
             yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
