@@ -15,6 +15,7 @@ jobs:
   test:
     name: test (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # a hung runner fails fast instead of blocking merges for hours
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +50,7 @@ jobs:
     # (pinned version, checksum-verified) on the commits in the PR or push. It gets no token.
     name: secret scan (gitleaks)
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # a hung runner fails fast instead of blocking merges for hours
     permissions:
       contents: read
     env:
@@ -81,6 +83,7 @@ jobs:
     name: live evals (manual)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live_evals }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20  # a hung runner fails fast instead of blocking merges for hours
     steps:
       - uses: actions/checkout@v4
 
