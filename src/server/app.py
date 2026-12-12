@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse, FileResponse
+from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -73,9 +73,9 @@ if _VISUAL_DIR.exists():
 
 @app.get("/")
 def root():
-    """Redirect to the visual demo."""
+    """Redirect to the visual demo, so the page's relative links (fonts/...) resolve under /visual/."""
     if (_VISUAL_DIR / "index.html").exists():
-        return FileResponse(str(_VISUAL_DIR / "index.html"))
+        return RedirectResponse("/visual/")
     return {"status": "ok", "see": "/docs"}
 
 # Sessions are kept in-process for the demo. Production would persist to the

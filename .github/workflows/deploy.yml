@@ -1,6 +1,8 @@
 name: Deploy
 
-# Ships main to Fly after CI passes on it, then pings /health. Also has a manual "Run workflow"
+# Ships main to Fly after CI passes on it, pings /health, then smoke-tests the live site
+# (scripts/smoke_live.py, then scripts/smoke_screens.mjs in a real browser, whose desktop and
+# phone screenshots are attached to the run). Also has a manual "Run workflow"
 # button for re-deploys. Needs the repo secret FLY_API_TOKEN (a deploy-only token for the app);
 # without it the job skips with a notice instead of failing.
 #
@@ -87,3 +89,37 @@ jobs:
           done
           echo "::error::$APP_URL/health did not answer ok after deploy. Roll back with: fly releases, then fly deploy --image <previous image>."
           exit 1
+
+      # Smoke test: what a visitor gets, without calling the model (no API cost).
+      - name: Smoke test (pages, fonts, JSON endpoints, lesson route)
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          python3 scripts/smoke_live.py "$APP_URL" || {
+            echo "::error::Live smoke test failed after deploy. See the log above. Roll back with: fly releases, then fly deploy --image <previous image>."
+            exit 1
+          }
+
+      - name: Install browser for screenshots
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.59.1
+          npx playwright install --with-deps chromium
+
+      - name: Browser check and screenshots (desktop 1280px, phone 390px)
+        if: steps.token.outputs.ok == 'true'
+        env:
+          SMOKE_OUT: smoke-screens
+        run: |
+          node scripts/smoke_screens.mjs "$APP_URL" || {
+            echo "::error::The live page broke in a real browser (JS error, missing file, or layout). Screenshots are attached to this run."
+            exit 1
+          }
+
+      - name: Attach screenshots to the run
+        if: always() && steps.token.outputs.ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-screens-${{ steps.token.outputs.sha }}
+          path: smoke-screens/
+          if-no-files-found: ignore
+          retention-days: 30

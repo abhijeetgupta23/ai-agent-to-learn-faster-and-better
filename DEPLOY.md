@@ -69,7 +69,19 @@ request after a quiet period takes a few seconds while a machine boots.
 `.github/workflows/deploy.yml` deploys `main` by itself: when the **CI** workflow passes on a push
 to `main`, it runs `flyctl deploy --remote-only` on the newest commit of `main` that has passed CI
 (never an older one, so a slow run can't roll the site back), then checks `/health`
-(with retries, because machines scale to zero). The **Run workflow** button on the Deploy
+(with retries, because machines scale to zero).
+
+After that it smoke-tests the live site, without calling the model:
+- `scripts/smoke_live.py`: the home page, its fonts, `/graphs`, `/evals`, and that the lesson
+  route is mounted.
+- `scripts/smoke_screens.mjs`: opens the home page in a real browser at 1280px and 390px, and
+  fails on any JS error, missing file, hidden heading or Start button, or sideways scroll.
+
+The two screenshots are attached to every deploy run (Actions → Deploy → the run → Artifacts),
+so you can see what visitors saw. Run either check by hand against any URL:
+`python3 scripts/smoke_live.py https://adaptive-learning-2.fly.dev`.
+
+The **Run workflow** button on the Deploy
 workflow in the Actions tab re-deploys `main` by hand, from a phone too.
 
 One-time setup: create a deploy-only token (`fly tokens create deploy --app adaptive-learning-2`,
