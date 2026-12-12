@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -65,8 +66,7 @@ def langsmith_fetcher(api_key: str | None = None, url: str = PRICE_MAP_URL) -> C
             def page(offset=offset):
                 r = httpx.get(url, params={"limit": PAGE_SIZE, "offset": offset},
                               headers={"x-api-key": key}, timeout=10.0)
-                if r.status_code != 200:
-                    raise RuntimeError(f"HTTP {r.status_code} from price map")
+                r.raise_for_status()
                 data = r.json()
                 if not isinstance(data, list):
                     raise ValueError("price map is not a list")
@@ -92,7 +92,21 @@ def _parse_time(s) -> datetime | None:
 
 
 def _num(x) -> float | None:
-    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+    """A finite, non-negative number (int, float or decimal string); else None."""
+    if isinstance(x, bool):
+        return None
+    if isinstance(x, str):
+        try:
+            x = float(x.strip())
+        except ValueError:
+            return None
+    elif not isinstance(x, (int, float)):
+        return None
+    x = float(x)
+    return x if math.isfinite(x) and x >= 0 else None
+
+
+_SCOPE_RANK = {"WORKSPACE": 2, "ORGANIZATION": 1}
 
 
 class PriceBook:
@@ -153,7 +167,7 @@ class PriceBook:
             log.warning("Could not save price snapshot: %s", exc)
 
     # --- lookup ------------------------------------------------------------
-    def _match(self, model: str, at: datetime | None) -> dict | None:
+    def _match(self, model: str, at: datetime | None, prompt_tokens: int | None = None) -> dict | None:
         self._ensure_fresh()
         when = at or self._now()
         if when.tzinfo is None:
@@ -170,25 +184,34 @@ class PriceBook:
                 continue
             if _num(r.get("prompt_cost")) is None or _num(r.get("completion_cost")) is None:
                 continue
+            above = r.get("prompt_tokens_above")
+            if above is not None:
+                a = _num(above)
+                if a is None or prompt_tokens is None or prompt_tokens <= a:
+                    continue
             start = _parse_time(r.get("start_time"))
             if start and start > when:
                 continue
-            key = (r.get("scope", "BUILTIN") != "BUILTIN",
+            key = (_SCOPE_RANK.get(r.get("scope"), 0),
                    start or datetime.min.replace(tzinfo=timezone.utc))
             if best is None or key >= best[0]:
                 best = (key, r)
         return best[1] if best else None
 
-    def price_for(self, model: str, at: datetime | None = None) -> tuple[float, float]:
-        """(prompt, completion) USD per token for `model` at time `at` (default now)."""
-        r = self._match(model, at)
+    def price_for(self, model: str, at: datetime | None = None,
+                  prompt_tokens: int | None = None) -> tuple[float, float]:
+        """(prompt, completion) USD per token for `model` at time `at` (default now).
+
+        Rows with `prompt_tokens_above` count only when `prompt_tokens` is strictly above it."""
+        r = self._match(model, at, prompt_tokens)
         if r is None:
             raise ModelNotPriced(model)
-        return float(r["prompt_cost"]), float(r["completion_cost"])
+        return _num(r["prompt_cost"]), _num(r["completion_cost"])
 
-    def cache_prices(self, model: str, at: datetime | None = None) -> tuple[float | None, float | None]:
+    def cache_prices(self, model: str, at: datetime | None = None,
+                     prompt_tokens: int | None = None) -> tuple[float | None, float | None]:
         """(cache read, cache write) USD per token if the row has them, else None each."""
-        r = self._match(model, at)
+        r = self._match(model, at, prompt_tokens)
         if r is None:
             raise ModelNotPriced(model)
         d = r.get("prompt_cost_details") if isinstance(r.get("prompt_cost_details"), dict) else {}

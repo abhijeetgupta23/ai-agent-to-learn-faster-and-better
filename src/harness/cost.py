@@ -66,8 +66,11 @@ def _as_utc(at: datetime | None) -> datetime:
 def usd_for(usage: dict, model: str, at: datetime | None = None) -> float:
     """USD for one call. Raises ModelNotPriced if `model` has no price at `at`."""
     when = _as_utc(at)
-    p_in, p_out = PRICES.price_for(model, when)
-    read_p, write_p = PRICES.cache_prices(model, when)
+    prompt_tokens = (usage.get("input_tokens", 0)
+                     + usage.get("cache_read_input_tokens", 0)
+                     + usage.get("cache_creation_input_tokens", 0))
+    p_in, p_out = PRICES.price_for(model, when, prompt_tokens)
+    read_p, write_p = PRICES.cache_prices(model, when, prompt_tokens)
     if read_p is None:
         read_p = p_in * _CACHE_READ_X
     if write_p is None:
