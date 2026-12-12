@@ -1,0 +1,34 @@
+name: Uptime
+
+# Every 6 hours, runs the same HTTP smoke test as the deploy job against the live site
+# (scripts/smoke_live.py: pages, fonts, JSON endpoints, lesson route). It never calls the
+# model, so it costs nothing beyond waking the Fly machine for about a minute. A failed run is
+# the alert: GitHub emails the owner. Run it by hand from the Actions tab too.
+#
+# GitHub pauses scheduled workflows in public repos after 60 days without commits; re-enable it
+# from the Actions tab if that happens.
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # 00:17, 06:17, 12:17, 18:17 UTC (off the hour, when GitHub is busiest)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: live site up
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Smoke test the live site
+        run: |
+          python3 scripts/smoke_live.py https://adaptive-learning-2.fly.dev || {
+            echo "::error::The live site failed its uptime check. See the log above."
+            exit 1
+          }
