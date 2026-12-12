@@ -18,6 +18,18 @@ Process: `CLAUDE.md` and `docs/SDLC.md`. If this page and those disagree, they w
 - Nothing from Phase 4 goes in this public repo, ever. Graph data and course spines start in the private repo after step 11.
 - Ask before anything destructive (deleting files, rewriting history, changing deploys).
 
+## Build-line stories, separate from the rebuild
+
+Decided in a claude.ai chat on 11 to 12 Dec 2026. Read `docs/notes/2026-12-11_to_12_chat-session.md` before picking one up. Each is its own small story through the normal flow, and none blocks a rebuild step.
+
+1. Smoke test after each deploy, plus an uptime ping and an error alert on the live site.
+2. Secret scanning in CI.
+3. Run Codex only after `test` and `tier-check` are green.
+4. Let the weekly cleanup subagent prune stale rules in `CLAUDE.md`, not only code.
+5. Track human touches per PR.
+
+Owner-only, not a story: add `tier-check` to the required checks in the `main` ruleset.
+
 ## Expected tiers
 
 tier-check decides the real tier from the diff. This is a forecast, so L stories are planned for your approval up front.
