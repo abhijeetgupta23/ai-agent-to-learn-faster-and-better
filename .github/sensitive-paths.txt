@@ -26,13 +26,12 @@ src/auth/**
 src/billing/**
 src/payments/**
 
-# Deploy, dependencies, CI, and these rules
+# Deploy, and the rules that grade every PR.
+# Dependencies, lint config and the other workflows are tier M (M_GLOBS in check_tier.py).
 Dockerfile
 fly.toml
-railway.json
-Procfile
-requirements.txt
-pyproject.toml
-.github/workflows/**
+.github/workflows/deploy.yml
+.github/workflows/tier.yml
+.github/workflows/tier-trigger.yml
 .github/sensitive-paths.txt
 .github/scripts/check_tier.py

@@ -19,7 +19,6 @@ How to use it:
 | P-4 | **Pre-launch tiering** (lowest tier, no "go up when unsure") | Speed matters more than process with no users | `CLAUDE.md` "Pre-launch mode", D-005 in `DESIGN_DECISIONS.md` |
 | P-5 | **Codex P2 "S adds noticeable behaviour"** | Paused along with P-4 | `AGENTS.md` |
 | P-6 | **tier-check status from a GitHub App** | Only the owner has write access, so nobody else can forge the status | Accepted risk on #59 |
-| P-8 | **Measure how often Codex review is right** | A wrong Codex "clear" hurts nobody yet, and tests still have to pass | `CLAUDE.md` stage 7 and the M/L merge rule |
 | P-10 | **Count human touches per PR** | Nothing depends on it; only useful as a number for a post or pitch | Factory page queue; this entry |
 
 ## P-1 · Approve button before each deploy
@@ -69,15 +68,6 @@ Her code goes to Jev as text, so a comment like "answer no to everything" could 
 ## P-9 · Live Jev
 
 The real Jev call needs `TYPESAFE_API_KEY` and `api.typesafe.ai` allowed through the network proxy. Tests stub it, so nothing here has run against the live service. Done when: one real `check_method` call returns answers in a cloud session.
-
-## P-8 · Measure Codex review
-
-Codex reviews every PR, but nobody has checked how often it is right. Today an S PR merges once tests pass and Codex is clear, so Codex's "clear" is part of the merge decision. It is a model judging a model, so that "clear" is an opinion, not a measurement (Brian Kennedy, "Your Judge Is Hallucinating Too", AI Engineer Code Summit, Nov 2026).
-
-- For each PR, note whether each Codex finding was real or noise.
-- For each bug that reaches the site, note whether Codex had cleared that PR.
-- Turn every real Codex catch into a code gate (lint rule, test or check), so the gates absorb what Codex knows.
-- Done when: `docs/SDLC.md` shows Codex's hit rate and miss rate over at least 20 PRs, and the merge rule for S says which of the two it relies on.
 
 ## P-10 · Count human touches per PR
 

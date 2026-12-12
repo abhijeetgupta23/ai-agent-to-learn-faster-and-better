@@ -4,8 +4,8 @@ The label can always be raised by judgement (e.g. new behaviour makes a small
 diff M); this check only stops a diff from being labelled *below* its floor.
 
 It also blocks a merge while the PR carries a `hold` label, or while GitHub
-auto-merge is on for anything but tier S (so promoting a queued S PR can't
-slip it through).
+auto-merge is on for a tier L PR (so promoting a queued S or M PR to L can't
+slip it through). S and M may auto-merge; L waits for the owner.
 
 Two kinds of rule set the floor: which files changed (sensitive-paths.txt,
 package spread, new source files) and what the changed lines say (CONTENT_RULES), so a
@@ -27,6 +27,10 @@ from pathlib import Path
 
 TIERS = ["S", "M", "L"]
 RULES_FILE = Path(__file__).resolve().parents[1] / "sensitive-paths.txt"
+
+# Build, dependency and CI files: tier M unless sensitive-paths.txt already makes them L
+# (the deploy and tier workflows are listed there).
+M_GLOBS = ["requirements.txt", "pyproject.toml", "Procfile", "railway.json", ".github/workflows/**"]
 
 
 
@@ -108,9 +112,14 @@ def floor_for(
 
     l_reasons += content_reasons(changed_lines or {})
 
+    m_patterns = [glob_to_regex(g) for g in M_GLOBS]
+    tooling = sorted({p for p, _, _ in changes if p not in sensitive and any(rx.match(p) for rx in m_patterns)})
+    if tooling:
+        m_reasons.append("touches build, dependency or CI files: " + ", ".join(tooling))
+
     areas = sorted({a for p, _, _ in changes if (a := src_area(p))})
     if len(areas) > 1:
-        l_reasons.append("cross-cutting: changes " + ", ".join(f"src/{a}" for a in areas))
+        m_reasons.append("cross-cutting: changes " + ", ".join(f"src/{a}" for a in areas))
 
     new_src = sorted(p for p, _, s in changes if s == "A" and p.startswith("src/") and p.endswith(".py"))
     if new_src:
@@ -138,9 +147,9 @@ def policy_errors(tier: str, labels: list[str], auto_merge: bool) -> list[str]:
     errors = []
     if "hold" in labels:
         errors.append("PR has the hold label: remove it to allow merging.")
-    if auto_merge and tier != "S":
-        errors.append(f"Auto-merge is on for a tier:{tier} PR: only tier S may auto-merge. "
-                      "Disable auto-merge; M and L merge on the owner's instruction.")
+    if auto_merge and tier == "L":
+        errors.append("Auto-merge is on for a tier:L PR: only tier S and M may auto-merge. "
+                      "Disable auto-merge; L merges on the owner's instruction.")
     return errors
 
 

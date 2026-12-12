@@ -23,8 +23,8 @@ flowchart TD
 
 | Tier | Any of these makes it this tier | Stages | Merge |
 |------|-----------|--------|-------|
-| L | Touches `.github/sensitive-paths.txt` · more than one `src/` package · new module or data model change | All + you approve the plan before tests | On your instruction, after Claude checks CI + Codex |
-| M | New behaviour a user can notice · new `src/` file | All | On your instruction, after Claude checks CI + Codex |
+| L | Touches `.github/sensitive-paths.txt` (money, secrets, user data, auth, injection defences, deploy, the tier rules) · a risky code pattern tier-check scans for | All + you approve the plan before tests | On your instruction, after Claude checks CI + Codex |
+| M | New `src/` file · more than one `src/` package · dependency, lint or CI config · new behaviour a user can notice | All | Auto-merge after green checks and a clear Codex review; no owner |
 | S | None of the above | 5, 6, 7 | Auto-merge on green required checks (tests + tier-check); no Codex wait |
 
 > **Pre-launch mode (0 real users):** "a user can notice" doesn't raise the tier and "when unsure, go up" is off. Label the lowest tier tier-check allows; the L rules still apply. Revisit when real users arrive.
@@ -34,14 +34,17 @@ After launch: pick the **highest** row that matches, and when unsure go one tier
 Merge mechanics:
 - The PR carries the same `tier:*` label as its issue. If tier-check raises it, relabel both.
 - S: Claude turns on GitHub auto-merge as soon as the PR is open; if checks are already green, it merges directly. S does not wait for Codex: the required checks (tests and `tier-check`) decide. If Codex comments on an S PR, before or after merge, a real miss becomes a code gate.
-- If an S PR waiting on auto-merge is promoted to M or L, tier-check fails it and Claude turns auto-merge off.
-- M and L: Claude asks `@codex review` only once CI and tier-check are green (gates first, Codex second), then merges only when you say "merge" (L also needs your approved plan).
+- M: Claude asks `@codex review` once CI and tier-check are green (gates first, Codex second). When Codex has reviewed the latest commit and every thread is resolved, Claude turns on auto-merge. If Codex raises something, Claude fixes it, adds a gate that would have caught it, and asks again once the gates are green. After two rounds without a clear review, Claude adds `hold` and asks you. Claude never overrules Codex.
+- L: gates, then Codex, then Claude merges only when you say "merge", on a plan you approved before tests.
+- If an S or M PR waiting on auto-merge is promoted to L, tier-check fails it and Claude turns auto-merge off.
+- Codex's review on M is enforced by this rule, not yet by GitHub: tier-check allows auto-merge on M but cannot see whether Codex is clear. Making "Codex clear" a required status is queued in `docs/learn-faster-handoff.md`.
+- Every M and L PR description ends with `Codex findings: N real, N noise`.
 
 ```mermaid
 flowchart TD
-  D[PR diff] --> Q1{Sensitive path?<br/>2+ src packages?}
+  D[PR diff] --> Q1{Sensitive path?<br/>Risky code pattern?}
   Q1 -- yes --> L[min tier L]
-  Q1 -- no --> Q2{New src file?}
+  Q1 -- no --> Q2{New src file?<br/>2+ src packages?<br/>Build or CI config?}
   Q2 -- yes --> M[min tier M]
   Q2 -- no --> S[min tier S]
   L & M & S --> C{label below min?}
@@ -60,7 +63,7 @@ itself is loaded from the PR, so tier-check fails any PR whose `tier-trigger.yml
 differs from the default branch's (a changed trigger could stop label or
 auto-merge changes from being re-graded); a deliberate change merges as an admin. Edits to the workflow, checker or rules take
 effect only after they merge. It also fails while a PR has the `hold` label,
-or while auto-merge is on for an M or L PR. Behaviour changes it cannot see are judgement: the planner
+or while auto-merge is on for an L PR. Behaviour changes it cannot see are judgement: the planner
 raises the tier, never lowers it.
 
 ### Who picks the tier, in plain words
@@ -69,8 +72,8 @@ Think of the tier as a size sticker on every change. Two helpers pick it, and
 one rule keeps them honest.
 
 ```
-              L ┃  money, user data, secrets, deploy, 2+ src/ packages
-              M ┃  new src/ file, or new behaviour
+              L ┃  money, user data, secrets, auth, deploy, the tier rules
+              M ┃  new src/ file, 2+ src/ packages, build or CI config, new behaviour
 - - - - - - - - ┃ - - - - tier-check's line: nothing goes below it - -
               S ┃  small fix in one area
 ```
@@ -95,7 +98,7 @@ Settled with the owner on 12 Dec 2026.
 - **The owner's specs:** product (the story), agent behaviour, and data science (evals and metrics).
 - **Claude's spec:** the tech spec, which is the plan comment in stage 4.
 - **Every miss becomes a code gate.** When Codex or the owner catches something in review, the fix includes a lint rule, test or check that would have caught it, so the next PR has to pass it. A note in `CLAUDE.md` alone is not enough.
-- **Code gates decide the merge; Codex is a first filter.** S merges on the required checks alone (since 12 Dec 2026). M and L still need Codex's review before your "merge"; see P-8 in `docs/PARKED.md`.
+- **Code gates decide the merge; Codex is a first filter.** S merges on the required checks alone (since 12 Dec 2026). M merges after a clear Codex review with no owner step (since 12 Dec 2026, D-017). L needs Codex and your "merge". Codex is the last word on M, so its findings are counted on every PR.
 
 ## Where state lives
 

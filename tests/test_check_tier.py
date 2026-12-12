@@ -34,8 +34,9 @@ def floor(*changes):
         "src/payments/stripe/webhook.py",
         "db/migrations/0001_init.sql",
         "Dockerfile",
-        "pyproject.toml",
-        ".github/workflows/ci.yml",
+        "fly.toml",
+        ".github/workflows/deploy.yml",
+        ".github/workflows/tier.yml",
         ".github/sensitive-paths.txt",
     ],
 )
@@ -61,8 +62,15 @@ def test_diff_size_alone_does_not_raise_tier():
     assert floor(("src/tools/generate.py", 1000, "M")) == "S"
 
 
-def test_two_src_packages_is_cross_cutting_l():
-    assert floor(("src/tools/plan.py", 5, "M"), ("src/agent/autonomous.py", 5, "M")) == "L"
+def test_two_src_packages_is_cross_cutting_m():
+    # neither file is on the sensitive list, so spread alone makes it M, not L
+    assert floor(("src/tools/generate.py", 5, "M"), ("src/agent/autonomous.py", 5, "M")) == "M"
+
+
+@pytest.mark.parametrize("path", ["pyproject.toml", "requirements.txt", ".github/workflows/ci.yml", ".github/workflows/uptime.yml"])
+def test_build_dependency_and_ci_files_need_m(path):
+    # Not hyper-sensitive, so not L; but never S, so Codex reviews them before they merge.
+    assert floor((path, 1, "M")) == "M"
 
 
 def test_glob_does_not_overmatch():
@@ -89,7 +97,8 @@ def test_tier_label(labels, tier, has_error):
     [
         ("S", ["tier:S"], True, False),
         ("M", ["tier:M"], False, False),
-        ("M", ["tier:M"], True, True),  # S promoted to M with auto-merge still queued
+        ("M", ["tier:M"], True, False),  # M may auto-merge (after a clear Codex review)
+        ("L", ["tier:L"], False, False),
         ("L", ["tier:L"], True, True),
         ("S", ["tier:S", "hold"], True, True),
     ],
