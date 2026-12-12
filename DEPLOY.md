@@ -81,7 +81,10 @@ After that it smoke-tests the live site, without calling the model:
   Passing screenshots stay clean.
 
 The two screenshots are attached to every deploy run (Actions → Deploy → the run → Artifacts),
-so you can see what visitors saw. Run either check by hand against any URL:
+so you can see what visitors saw.
+
+Between deploys, `.github/workflows/uptime.yml` runs the same HTTP smoke test every 6 hours
+(no model calls). A failed run is the alert: GitHub emails you. Run either check by hand against any URL:
 `python3 scripts/smoke_live.py https://adaptive-learning-2.fly.dev`.
 
 The **Run workflow** button on the Deploy
