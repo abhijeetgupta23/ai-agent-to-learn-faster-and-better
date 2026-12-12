@@ -20,6 +20,7 @@ How to use it:
 | P-5 | **Codex P2 "S adds noticeable behaviour"** | Paused along with P-4 | `AGENTS.md` |
 | P-6 | **tier-check status from a GitHub App** | Only the owner has write access, so nobody else can forge the status | Accepted risk on #59 |
 | P-8 | **Measure how often Codex review is right** | A wrong Codex "clear" hurts nobody yet, and tests still have to pass | `CLAUDE.md` stage 7 and the M/L merge rule |
+| P-10 | **Count human touches per PR** | Nothing depends on it; only useful as a number for a post or pitch | Factory page queue; this entry |
 
 ## P-1 · Approve button before each deploy
 
@@ -75,3 +76,12 @@ Codex reviews every PR, but nobody has checked how often it is right. Today an S
 - For each bug that reaches the site, note whether Codex had cleared that PR.
 - Turn every real Codex catch into a code gate (lint rule, test or check), so the gates absorb what Codex knows.
 - Done when: `docs/SDLC.md` shows Codex's hit rate and miss rate over at least 20 PRs, and the merge rule for S says which of the two it relies on.
+
+## P-10 · Count human touches per PR
+
+How many times the owner had to step in to land a PR. Claude acts through the owner's GitHub account, so GitHub can't tell them apart: a count has to be kept by Claude. Parked 12 Dec 2026: nothing depends on it, and today it's about one chat decision per PR with zero diffs read.
+
+- When it matters: before posting or pitching factory numbers, or once PR volume is high enough to show a trend.
+- Plan: Claude keeps a `Human touches: N` line in each PR description: each decision the owner made for it in chat (okay, merge, an answer), plus anything done by hand on GitHub.
+- Done when: every PR merged after un-parking carries the line, and a weekly total can be read off them.
+
