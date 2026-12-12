@@ -36,6 +36,9 @@ Queued next, in order. Together they answer two questions: is the agent alive, a
    - **Only the owner can lift the cap.** Claude never overrides it, re-runs around it or raises the limit on its own. It asks, and waits.
    - **Every ask to lift it states the day's spend first:** runs so far today, input and output tokens, and dollars. Every eval run records those three numbers so the total can be read off at any time, and the owner can ask for "eval spend today" whenever they like.
 
+5. **The builder checks its own work in the running app.** For a change with no screen to screenshot, the coder starts the app with the scripted fake model, exercises the flow it changed, and attaches what happened (request, reply, any screenshot) to the PR's evidence. Offline, so no model cost.
+6. **"Codex clear" as a required status.** M auto-merges after a clear Codex review, but today only Claude's rule enforces that. Post a status when Codex has reviewed the head commit with no open threads, and require it for M.
+
 Owner-only, not a story: give CI its own API key with a spend limit set at the provider, as a backstop if the gate above has a bug.
 
 ## Expected tiers
