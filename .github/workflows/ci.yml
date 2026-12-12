@@ -45,19 +45,37 @@ jobs:
 
   secrets:
     # GitHub's own secret scanning and push protection are on for this repo; this also catches
-    # generic keys and tokens GitHub doesn't know the shape of. Scans the commits in the PR or push.
+    # generic keys and tokens GitHub doesn't know the shape of. Runs the gitleaks program itself
+    # (pinned version, checksum-verified) on the commits in the PR or push. It gets no token.
     name: secret scan (gitleaks)
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write   # to comment on the line with the leak
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+      - name: Scan the new commits
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A brand-new branch or a manual run has no "before" commit: scan the newest commit.
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            RANGE="HEAD~1..HEAD"
+          else
+            RANGE="$BASE..HEAD"
+          fi
+          echo "Scanning $RANGE"
+          ./gitleaks git --redact --no-banner --log-opts="$RANGE" .
 
   live-evals:
     name: live evals (manual)
