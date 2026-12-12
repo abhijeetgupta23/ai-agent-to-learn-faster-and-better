@@ -193,7 +193,7 @@ class PriceBook:
             if not isinstance(pattern, str):
                 continue
             try:
-                if not re.fullmatch(pattern, model):
+                if not re.search(pattern, model):
                     continue
             except re.error:
                 continue
