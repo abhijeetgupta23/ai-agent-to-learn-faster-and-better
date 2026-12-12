@@ -27,14 +27,16 @@ full annotated list.
 | `DEMO_DAILY_USD_CAP` | no (default 20.00) | Daily global spend cap; session endpoints return "budget exhausted" when crossed. |
 | `DEMO_RATE_LIMIT_PER_HOUR` | no (default 5) | Per-IP new-session limit. |
 | `ADAPTIVE_LEARNING_MAX_STEPS` | no (default 10) | Agent-loop iteration cap. |
-| `LANGSMITH_TRACING` + `LANGSMITH_API_KEY` | no | Set both to enable LangSmith tracing (config-only; no code change). |
+| `LANGSMITH_API_KEY` | **yes** | Model prices come live from LangSmith's price map, refreshed once a day. Without the key (and with no saved price snapshot) every model call is refused, so a missing key shows up at once. |
+| `PRICE_REFRESH_HOURS` | no (default 24) | How often to refresh the price map. |
+| `LANGSMITH_TRACING` | no | Set to `true` (with the key above) to enable LangSmith tracing (config-only; no code change). |
 
 ## 3. Persistence
 
 The learner/graph store and the daily-spend counter live under
 `ADAPTIVE_LEARNING_STORE_DIR` (default `/data/store` in the image).
 `fly.toml` mounts a Fly **volume** named `data` at `/data` so learner progress
-and the day's spend survive restarts and deploys. Without the volume the demo
+and the day's spend survive restarts and deploys. The same directory holds dated price snapshots (`price_map_<date>.json`, last 30; used if LangSmith is down) and `calls.jsonl`, one line of token counts per model call, so any past day can be re-priced with `cost.recompute_day`. Days are UTC. Without the volume the demo
 still runs, but state resets on every deploy.
 
 ## 4. Deploy steps
