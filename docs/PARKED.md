@@ -19,7 +19,7 @@ How to use it:
 | P-4 | **Pre-launch tiering** (lowest tier, no "go up when unsure") | Speed matters more than process with no users | `CLAUDE.md` "Pre-launch mode", D-005 in `DESIGN_DECISIONS.md` |
 | P-5 | **Codex P2 "S adds noticeable behaviour"** | Paused along with P-4 | `AGENTS.md` |
 | P-6 | **tier-check status from a GitHub App** | Only the owner has write access, so nobody else can forge the status | Accepted risk on #59 |
-| P-8 | **Measure how often Codex review is right** | Code gates decide the merge; Codex is only a first filter | `CLAUDE.md` stage 7 |
+| P-8 | **Measure how often Codex review is right** | A wrong Codex "clear" hurts nobody yet, and tests still have to pass | `CLAUDE.md` stage 7 and the S merge rule |
 
 ## P-1 · Approve button before each deploy
 
@@ -69,7 +69,7 @@ The real Jev call needs `TYPESAFE_API_KEY` and `api.typesafe.ai` allowed through
 
 ## P-8 · Measure Codex review
 
-Codex reviews every PR, but nobody has checked how often it is right. It is a model judging a model, so its "clear" is an opinion, not a measurement (Brian Kennedy, "Your Judge Is Hallucinating Too", AI Engineer Code Summit, Nov 2026).
+Codex reviews every PR, but nobody has checked how often it is right. Today an S PR merges once tests pass and Codex is clear, so Codex's "clear" is part of the merge decision. It is a model judging a model, so that "clear" is an opinion, not a measurement (Brian Kennedy, "Your Judge Is Hallucinating Too", AI Engineer Code Summit, Nov 2026).
 
 - For each PR, note whether each Codex finding was real or noise.
 - For each bug that reaches the site, note whether Codex had cleared that PR.
