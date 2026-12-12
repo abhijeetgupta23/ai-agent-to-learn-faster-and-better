@@ -88,6 +88,15 @@ one rule keeps them honest.
 - tier-check and its rules come from `main`, never from the PR being graded,
   so a change can't rewrite the rules that grade it.
 
+## Who specifies what, and what happens to a miss
+
+Settled with the owner on 12 Dec 2026.
+
+- **The owner's specs:** product (the story), agent behaviour, and data science (evals and metrics).
+- **Claude's spec:** the tech spec, which is the plan comment in stage 4.
+- **Every miss becomes a code gate.** When Codex or the owner catches something in review, the fix includes a lint rule, test or check that would have caught it, so the next PR has to pass it. A note in `CLAUDE.md` alone is not enough.
+- **Direction:** code gates decide the merge and Codex is a first filter. Today Codex's "clear" is still part of the S merge rule above; see P-8 in `docs/PARKED.md`.
+
 ## Where state lives
 
 | State | Lives in |
