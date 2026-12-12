@@ -69,6 +69,7 @@ Full rules and how tier-check works: `docs/SDLC.md` § Tiers.
 - The `hold` label stops any merge. Claude never merges L, or turns on auto-merge for it, without your "merge".
 - M merges without you once Codex is clear. If Codex raises something, Claude fixes it, adds a gate for it and asks again once the gates are green. After two rounds without a clear review, Claude adds `hold` and asks you; it never overrules Codex.
 - Every M and L PR description ends with `Codex findings: N real, N noise`, so Codex's hit rate can be read off the PRs.
+- The owner is asked only in the cases listed in `docs/SDLC.md` § "When the owner is asked", and every ask follows the five-line shape given there. A change to the factory's own gates is always L.
 
 # Code conventions
 - Lint: `ruff check .` — Tests: `pytest tests/` (offline, no API key). CI runs both on every PR.

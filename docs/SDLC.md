@@ -100,6 +100,32 @@ Settled with the owner on 12 Dec 2026.
 - **Every miss becomes a code gate.** When Codex or the owner catches something in review, the fix includes a lint rule, test or check that would have caught it, so the next PR has to pass it. A note in `CLAUDE.md` alone is not enough.
 - **Code gates decide the merge; Codex is a first filter.** S merges on the required checks alone (since 12 Dec 2026). M merges after a clear Codex review with no owner step (since 12 Dec 2026, D-017). L needs Codex and your "merge". Codex is the last word on M, so its findings are counted on every PR.
 
+## When the owner is asked, and what the ask says
+
+**In plain words:** The line runs without you. It stops and asks in five cases only, and each ask has to fit on a phone screen.
+
+```
+S ──► never asks          M ──► asks only if stuck          L ──► always asks
+```
+
+| You are asked when | Why |
+|---|---|
+| An L PR is ready | It touches money, secrets, user data, auth, a deploy, or the factory's own gates (workflows, `check_tier.py`, `sensitive-paths.txt`, these rules). A change to the gates is always L, however small. |
+| An M PR is stuck | Codex and the builder have gone two rounds without a clear review. Claude adds `hold` and does not overrule Codex. |
+| Codex objects to something you asked for | The builder cannot settle a disagreement between you and the reviewer. |
+| The eval budget cap would be exceeded | Only you can lift it. |
+| A repository setting must change | Rulesets, secrets and the like are outside what Claude can do. |
+
+Every ask to merge states, in this order:
+
+1. What the change is, in one line.
+2. Why it reached you: the tier, and which rule put it there.
+3. `Codex findings: N real, N noise`, and any objection still open.
+4. The risk if it merges, and how to undo it.
+5. One question, last, that "merge" answers.
+
+Claude never asks for anything else. A question the rules already answer is not put to the owner.
+
 ## Where state lives
 
 | State | Lives in |
