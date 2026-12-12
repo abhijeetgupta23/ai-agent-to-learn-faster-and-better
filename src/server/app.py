@@ -72,10 +72,12 @@ if _VISUAL_DIR.exists():
 
 
 @app.get("/")
-def root():
-    """Redirect to the visual demo, so the page's relative links (fonts/...) resolve under /visual/."""
+def root(request: Request):
+    """Redirect to the visual demo, so the page's relative links (fonts/...) resolve under /visual/.
+    Keeps the query string, so a shared /?token=... link still reaches the page's token reader."""
     if (_VISUAL_DIR / "index.html").exists():
-        return RedirectResponse("/visual/")
+        query = request.url.query
+        return RedirectResponse("/visual/" + (f"?{query}" if query else ""))
     return {"status": "ok", "see": "/docs"}
 
 # Sessions are kept in-process for the demo. Production would persist to the

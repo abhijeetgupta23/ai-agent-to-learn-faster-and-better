@@ -13,12 +13,16 @@ import { mkdir } from "node:fs/promises";
 
 const BASE = (process.argv[2] || "https://adaptive-learning-2.fly.dev").replace(/\/$/, "");
 const OUT = process.env.SMOKE_OUT || "smoke-screens";
+const NAV_TIMEOUT = Number(process.env.SMOKE_NAV_TIMEOUT_MS || 90_000);
 const SIZES = [
   { name: "desktop-1280", width: 1280, height: 880 },
   { name: "phone-390", width: 390, height: 844 },
 ];
 
 const failures = [];
+// page.evaluate has no timeout of its own and waits forever on a page that never loaded.
+const within = (ms, promise) =>
+  Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms))]);
 const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? "  " + detail : ""}`);
   if (!ok) failures.push(`${name}${detail ? ": " + detail : ""}`);
@@ -43,20 +47,34 @@ for (const size of SIZES) {
     if (r.url().startsWith(origin) && ![...errors].some((e) => e.endsWith(" " + path))) errors.add(`failed ${path}`);
   });
 
-  const res = await page.goto(BASE + "/", { waitUntil: "networkidle", timeout: 90_000 });
-  check(`${size.name}: page loads`, !!res && res.ok(), `status ${res && res.status()}`);
-  check(`${size.name}: heading visible`, await page.locator("#hero-h").isVisible());
-  check(`${size.name}: Start button visible`, await page.locator("#start").isVisible());
-  const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  check(`${size.name}: no sideways scroll`, sideways <= 1, `${sideways}px too wide`);
+  // A failure at one size is recorded, and the screenshot is still attempted, so a broken
+  // deploy always leaves visual evidence for both sizes.
+  try {
+    const res = await page.goto(BASE + "/", { waitUntil: "networkidle", timeout: NAV_TIMEOUT });
+    check(`${size.name}: page loads`, !!res && res.ok(), `status ${res && res.status()}`);
+  } catch (e) {
+    check(`${size.name}: page loads`, false, e.message.split("\n")[0]);
+  }
+  try {
+    check(`${size.name}: heading visible`, await within(10_000, page.locator("#hero-h").isVisible()));
+    check(`${size.name}: Start button visible`, await within(10_000, page.locator("#start").isVisible()));
+    const sideways = await within(10_000, page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth));
+    check(`${size.name}: no sideways scroll`, sideways <= 1, `${sideways}px too wide`);
+  } catch (e) {
+    check(`${size.name}: page checks ran`, false, e.message.split("\n")[0]);
+  }
   check(`${size.name}: no errors on load`, errors.size === 0, [...errors].join(" | "));
 
-  await page.screenshot({ path: `${OUT}/${size.name}.png`, fullPage: true });
-  console.log(`saved ${OUT}/${size.name}.png`);
-  await ctx.close();
+  try {
+    await within(40_000, page.screenshot({ path: `${OUT}/${size.name}.png`, fullPage: true, timeout: 30_000 }));
+    console.log(`saved ${OUT}/${size.name}.png`);
+  } catch (e) {
+    check(`${size.name}: screenshot saved`, false, e.message.split("\n")[0]);
+  }
+  await within(10_000, ctx.close()).catch(() => {});
 }
 
-await browser.close();
+await within(10_000, browser.close()).catch(() => {});
 if (failures.length) {
   console.log(`\n${failures.length} check(s) failed:`);
   failures.forEach((f) => console.log(`  - ${f}`));
