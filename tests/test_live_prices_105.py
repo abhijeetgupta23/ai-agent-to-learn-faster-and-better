@@ -490,3 +490,29 @@ def test_jev_row_prices_jev_with_any_provider(tmp_path, monkeypatch, provider):
     assert b.price_for("jev-latest") == (4.2e-08, 0)
     monkeypatch.setattr(cost, "PRICES", b)
     assert cost.usd_for({"input_tokens": 1_000_000}, "jev-latest") == pytest.approx(0.042)
+
+
+# --- regex search semantics (LangSmith uses search, not full match) ----------
+
+def test_pattern_without_end_anchor_matches_by_prefix(tmp_path):
+    b = book(tmp_path, Fetcher([row("s4", r"^claude-sonnet-4", 3e-6, 15e-6)]))
+    assert b.price_for("claude-sonnet-4-6") == (3e-6, 15e-6)
+    b.require("claude-sonnet-4-6")
+
+
+def test_unanchored_pattern_matches_anywhere_in_the_name(tmp_path):
+    b = book(tmp_path, Fetcher([row("x", r"sonnet", 3e-6, 15e-6)]))
+    assert b.price_for("claude-sonnet-4-6") == (3e-6, 15e-6)
+
+
+def test_pattern_with_end_anchor_still_requires_the_end(tmp_path):
+    b = book(tmp_path, Fetcher([row("jev", r"^jev(-latest)?$", 4.2e-08, 0)]))
+    assert b.price_for("jev-latest") == (4.2e-08, 0)
+    with pytest.raises(ModelNotPriced, match="jev-latest-x"):
+        b.require("jev-latest-x")
+
+
+def test_pattern_with_start_anchor_does_not_match_mid_name(tmp_path):
+    b = book(tmp_path, Fetcher([row("s4", r"^claude-sonnet-4", 3e-6, 15e-6)]))
+    with pytest.raises(ModelNotPriced):
+        b.require("my-claude-sonnet-4-6")
