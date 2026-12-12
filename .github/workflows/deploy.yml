@@ -100,13 +100,15 @@ jobs:
           }
 
       - name: Install browser for screenshots
-        if: steps.token.outputs.ok == 'true'
+        # Runs even if the HTTP smoke test failed, so a broken deploy still gets screenshots.
+        if: ${{ !cancelled() && steps.token.outputs.ok == 'true' }}
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.59.1
           npx playwright install --with-deps chromium
 
       - name: Browser check and screenshots (desktop 1280px, phone 390px)
-        if: steps.token.outputs.ok == 'true'
+        # Runs even if the HTTP smoke test failed, so a broken deploy still gets screenshots.
+        if: ${{ !cancelled() && steps.token.outputs.ok == 'true' }}
         env:
           SMOKE_OUT: smoke-screens
         run: |
