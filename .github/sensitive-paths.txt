@@ -28,9 +28,11 @@ src/payments/**
 
 # Deploy, and the rules that grade every PR.
 # Dependencies and workflows that gate nothing (uptime) are tier M (M_GLOBS in check_tier.py).
-# Anything that configures a required check stays here.
+# Anything that configures a deploy or a required check stays here.
 Dockerfile
 fly.toml
+railway.json                      # start command, health checks and restarts on Railway
+Procfile                          # start command on buildpack hosts
 .github/workflows/deploy.yml
 .github/workflows/ci.yml          # runs the required test and secret-scan checks
 pyproject.toml                    # holds the lint gate's rule selection and exclusions

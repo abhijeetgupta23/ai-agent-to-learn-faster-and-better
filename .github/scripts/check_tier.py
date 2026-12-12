@@ -31,7 +31,7 @@ RULES_FILE = Path(__file__).resolve().parents[1] / "sensitive-paths.txt"
 
 # Build, dependency and CI files: tier M unless sensitive-paths.txt already makes them L
 # (the deploy and tier workflows are listed there).
-M_GLOBS = ["requirements.txt", "Procfile", "railway.json", ".github/workflows/**"]
+M_GLOBS = ["requirements.txt", ".github/workflows/**"]
 
 # Code that writes prompts or drives the agent: tier M, so a second agent reviews any change to
 # how the tutor behaves. The offline tests use a fake model and cannot see a prompt change.

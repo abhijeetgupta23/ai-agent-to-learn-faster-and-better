@@ -35,6 +35,8 @@ def floor(*changes):
         "db/migrations/0001_init.sql",
         "Dockerfile",
         "fly.toml",
+        "railway.json",
+        "Procfile",
         "pyproject.toml",
         ".github/workflows/deploy.yml",
         ".github/workflows/ci.yml",
