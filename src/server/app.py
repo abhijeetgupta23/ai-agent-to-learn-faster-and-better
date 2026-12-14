@@ -36,7 +36,9 @@ from src.agent.autonomous import kickoff_message, observation_message, run_agent
 from src.llm import thinking_sink
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
+from src.server.ops_check import make_router as make_ops_router
 from src.server.guards import (
+    OPS_CHECK_PATH,
     PER_SESSION_USD_CAP,
     DemoTokenMiddleware,
     RateLimiter,
@@ -53,6 +55,7 @@ from src.schemas import (
 
 app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
+app.include_router(make_ops_router())  # GET /ops/llm-check, the uptime job's model check
 
 
 @app.middleware("http")
@@ -63,7 +66,9 @@ async def log_server_errors(request: Request, call_next):
     except Exception as e:
         ERRORS.record(request.url.path, 500, type(e).__name__)
         raise
-    if response.status_code >= 500:
+    # The model check reports its own failures to the uptime job; logging them too would
+    # turn one blip that passed on retry into a failed errors_6h check for six hours.
+    if response.status_code >= 500 and request.url.path != OPS_CHECK_PATH:
         ERRORS.record(request.url.path, response.status_code, "http")
     return response
 store = MemoryStore()
