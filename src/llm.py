@@ -56,6 +56,10 @@ _thinking_sink: contextvars.ContextVar[Callable[[str, str], None] | None] = cont
 )
 
 
+# Set only inside ping(): thinking off, and a reply cut at the token cap is fine.
+_ping_mode: contextvars.ContextVar[bool] = contextvars.ContextVar("ping_mode", default=False)
+
+
 @contextmanager
 def thinking_sink(callback: Callable[[str, str], None]):
     """Forward (kind, delta) streaming deltas from LLM calls in this context to `callback`."""
@@ -122,7 +126,7 @@ def _generate_anthropic(*, model: str, max_tokens: int, system: str, user: str) 
     with get_client().messages.stream(
         model=model,
         max_tokens=max_tokens,
-        thinking=_THINKING,
+        thinking={"type": "disabled"} if _ping_mode.get() else _THINKING,
         system=system_blocks,
         messages=[{"role": "user", "content": user}],
     ) as stream:
@@ -134,7 +138,7 @@ def _generate_anthropic(*, model: str, max_tokens: int, system: str, user: str) 
             elif event.delta.type == "text_delta" and event.delta.text:
                 sink("text", event.delta.text)
         response = stream.get_final_message()
-    if response.stop_reason == "max_tokens":
+    if response.stop_reason == "max_tokens" and not _ping_mode.get():
         raise ValueError(
             f"LLM output truncated at max_tokens={max_tokens} (model={model}). "
             "Note adaptive-thinking tokens count toward the cap — raise "
@@ -205,7 +209,7 @@ def _generate_deepseek(*, model: str, max_tokens: int, system: str, user: str) -
                 "output_tokens": chunk.usage.completion_tokens,
                 "cache_read_input_tokens": getattr(details, "cached_tokens", 0) or 0,
             }
-    if finish_reason == "length":
+    if finish_reason == "length" and not _ping_mode.get():
         raise ValueError(
             f"LLM output truncated at max_tokens={max_tokens} (model={model}). "
             "Raise max_tokens for this call."
@@ -319,6 +323,57 @@ def complete_json(
         f"LLM output failed schema validation for {schema.__name__} "
         f"(label={label}) after a repair attempt:\n{text[:1000]}\n\n{error}"
     ) from error
+
+
+# --- liveness ping (the 6-hourly uptime check, src/server/ops_check.py) ------
+
+PING_MAX_TOKENS = 4
+
+
+def ping(model: str) -> str:
+    """
+    Say "hi" to `model` with the production key: thinking off, output capped at a
+    few tokens, a reply cut at the cap counts. Recorded in the daily spend like any
+    other call. Returns the reply text (empty means the model gave nothing back).
+    Raises ExternalCallError on failure; classify it with ping_error_class().
+    """
+    token = _ping_mode.set(True)
+    try:
+        text, _thinking, usage = call_with_retries(
+            lambda: _generate(
+                model=model, max_tokens=PING_MAX_TOKENS,
+                system="Reply with one word.", user="hi",
+            ),
+            label="llm:ping",
+        )
+    finally:
+        _ping_mode.reset(token)
+    cost.record(model, usage)
+    return text.strip()
+
+
+def ping_error_class(exc: Exception) -> str:
+    """
+    A safe label for why a ping failed. Never the provider's text, which can echo
+    request details: only the exception type and HTTP status are read.
+    """
+    cause = getattr(exc, "cause", exc)
+    status = getattr(cause, "status_code", None)
+    if isinstance(cause, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)) or status in (401, 403):
+        return "auth"
+    if status == 402 or type(cause).__name__ in ("InsufficientBalanceError",):
+        return "credit"
+    if isinstance(cause, anthropic.NotFoundError) or status == 404:
+        return "model_not_found"
+    if isinstance(cause, anthropic.RateLimitError) or status == 429:
+        return "rate_limited"
+    if isinstance(cause, (anthropic.APIConnectionError, anthropic.APITimeoutError)) or (status or 0) >= 500:
+        return "outage"
+    if status == 400:
+        # Anthropic answers a spent balance with a 400; the text is read only to pick
+        # the label, and never returned.
+        return "credit" if "credit" in str(cause).lower() else "bad_request"
+    return "unknown_error"
 
 
 def complete_text(

@@ -23,6 +23,8 @@ full annotated list.
 |---|---|---|
 | `ANTHROPIC_API_KEY` | **yes** | Model access. Set a hard spend limit on this key in the Anthropic console. |
 | `DEMO_TOKEN` | recommended | If set, session endpoints require `X-Demo-Token`. Leave unset only for a fully open demo. |
+| `OPS_CHECK_TOKEN` | recommended | Unlocks `GET /ops/llm-check` for the 6-hourly uptime job (header `X-Ops-Token`); set the same value as the GitHub Actions secret `OPS_CHECK_TOKEN`. Unset: the route answers 404 and the job's model check fails. |
+| `DEEPSEEK_API_KEY` | yes, while `ADAPTIVE_LEARNING_EXTRACT_MODEL` is `deepseek-chat` | Graph extraction model access. |
 | `DEMO_SESSION_USD_CAP` | no (default 1.00) | Per-session cost cap; the session ends gracefully when crossed. |
 | `DEMO_DAILY_USD_CAP` | no (default 20.00) | Daily global spend cap; session endpoints return "budget exhausted" when crossed. |
 | `DEMO_RATE_LIMIT_PER_HOUR` | no (default 5) | Per-IP new-session limit. |
@@ -45,7 +47,9 @@ fly apps create adaptive-learning-2
 fly volumes create data --region ord --size 1 --app adaptive-learning-2
 fly secrets set --app adaptive-learning-2 \
   ANTHROPIC_API_KEY=sk-ant-... \
-  DEMO_TOKEN=<generate one: openssl rand -hex 16>
+  DEMO_TOKEN=<generate one: openssl rand -hex 16> \
+  DEEPSEEK_API_KEY=... \
+  OPS_CHECK_TOKEN=<generate one: openssl rand -hex 32>   # also add as a GitHub Actions secret
 fly deploy
 ```
 
@@ -86,8 +90,15 @@ so you can see what visitors saw.
 Between deploys, `.github/workflows/uptime.yml` runs the same HTTP smoke test every 6 hours
 (no model calls), plus `--errors`: the app logs every server error (time, path, status and error
 class only) to `errors.jsonl` on the Fly volume, `/health` reports `errors_6h`, and any error in
-the last 6 hours fails the run. A failed run is the alert: GitHub emails you. Run either check by hand against any URL:
-`python3 scripts/smoke_live.py https://adaptive-learning-2.fly.dev`.
+the last 6 hours fails the run. Then it checks the model itself: `scripts/llm_check_live.py` calls
+`GET /ops/llm-check` with the `OPS_CHECK_TOKEN` secret, and the app says "hi" to every model ID it
+is configured to use, with its own keys (thinking off, a few output tokens, counted in the daily
+spend). A failure is retried once after 60 s; a second one fails the run and names the model and an
+error class (`auth`, `credit`, `model_not_found`, `rate_limited`, `outage`, `empty_reply`). The
+route takes at most one call per 30 s and 6 an hour. A failed run is the alert: GitHub emails you.
+Run the checks by hand against any URL:
+`python3 scripts/smoke_live.py https://adaptive-learning-2.fly.dev` and
+`OPS_CHECK_TOKEN=... python3 scripts/llm_check_live.py https://adaptive-learning-2.fly.dev`.
 
 The **Run workflow** button on the Deploy
 workflow in the Actions tab re-deploys `main` by hand, from a phone too.
