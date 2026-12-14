@@ -2,9 +2,13 @@ name: Uptime
 
 # Every 6 hours, runs the same HTTP smoke test as the deploy job against the live site
 # (scripts/smoke_live.py: pages, fonts, JSON endpoints, lesson route), plus --errors: fails if
-# the app logged any server error in the last 6 hours (src/server/errors.py). It never calls the
-# model, so it costs nothing beyond waking the Fly machine for about a minute. A failed run is
-# the alert: GitHub emails the owner. Run it by hand from the Actions tab too.
+# the app logged any server error in the last 6 hours (src/server/errors.py). Then it asks the
+# live app to say "hi" to every production model with its own keys (GET /ops/llm-check, #126,
+# scripts/llm_check_live.py): one retry after 60 s, a second failure fails the run. That catches
+# an expired key, spent credit, a retired model ID or a provider outage. Cost: a few dozen tokens
+# per model per run, well under a cent a day. A failed run is the alert: GitHub emails the owner.
+# Run it by hand from the Actions tab too. Needs the repo secret OPS_CHECK_TOKEN, with the same
+# value as `fly secrets set OPS_CHECK_TOKEN=...` on the app.
 #
 # GitHub pauses scheduled workflows in public repos after 60 days without commits; re-enable it
 # from the Actions tab if that happens.
@@ -33,3 +37,8 @@ jobs:
             echo "::error::The live site failed its uptime check (down, broken, or server errors in the last 6 hours). See the log above."
             exit 1
           }
+      - name: Say hi to every production model (/ops/llm-check, one retry after 60 s)
+        if: ${{ !cancelled() }}
+        env:
+          OPS_CHECK_TOKEN: ${{ secrets.OPS_CHECK_TOKEN }}
+        run: python3 scripts/llm_check_live.py https://adaptive-learning-2.fly.dev
