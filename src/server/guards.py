@@ -14,10 +14,13 @@ nothing hosting-specific.
     window).
   - Budget config — per-session and daily-global USD caps, read from env and
     enforced by the endpoints via src/harness/cost.py.
+  - Ops check gate — the 6-hourly "is the model alive" route (src/server/ops_check.py)
+    has its own token, OPS_CHECK_TOKEN, and a call limit. Unset token ⇒ closed.
 """
 
 from __future__ import annotations
 
+import hmac
 import os
 import time
 from collections import defaultdict, deque
@@ -50,11 +53,50 @@ def _is_open_path(path: str) -> bool:
     return path in _OPEN_EXACT or any(path.startswith(p) for p in _OPEN_PREFIXES)
 
 
+# --- ops check: the uptime job's "say hi to every production model" route ---
+
+# Not under /health: that prefix is open. This path skips the demo token only because
+# it checks its own, stronger one (ops_token_ok), and fails closed when that is unset.
+OPS_CHECK_PATH = "/ops/llm-check"
+OPS_TOKEN_HEADER = "x-ops-token"
+OPS_MIN_INTERVAL_S = 30   # the job retries after 60 s, so 30 s never blocks it
+OPS_MAX_PER_HOUR = 6      # a run, its retry and a few manual runs
+
+
+def ops_token_ok(supplied: str | None) -> bool | None:
+    """None: the route is not configured (no OPS_CHECK_TOKEN). Else whether it matches."""
+    expected = os.environ.get("OPS_CHECK_TOKEN", "").strip()
+    if not expected:
+        return None
+    return hmac.compare_digest((supplied or "").encode(), expected.encode())
+
+
+class OpsCheckLimiter:
+    """Global (not per-IP) limit on accepted ops checks, so a leaked token can't run up spend."""
+
+    def __init__(self, min_interval_s: float = OPS_MIN_INTERVAL_S, max_per_hour: int = OPS_MAX_PER_HOUR):
+        self.min_interval_s = min_interval_s
+        self.max_per_hour = max_per_hour
+        self._hits: deque[float] = deque()
+
+    def check(self, now: float | None = None) -> bool:
+        """Record an accepted call; return False (and record nothing) if over the limit."""
+        now = time.time() if now is None else now
+        while self._hits and now - self._hits[0] > 3600:
+            self._hits.popleft()
+        if self._hits and now - self._hits[-1] < self.min_interval_s:
+            return False
+        if len(self._hits) >= self.max_per_hour:
+            return False
+        self._hits.append(now)
+        return True
+
+
 class DemoTokenMiddleware(BaseHTTPMiddleware):
     """Require X-Demo-Token on protected endpoints when DEMO_TOKEN is set."""
 
     async def dispatch(self, request: Request, call_next):
-        if not DEMO_TOKEN or _is_open_path(request.url.path):
+        if not DEMO_TOKEN or _is_open_path(request.url.path) or request.url.path == OPS_CHECK_PATH:
             return await call_next(request)
         supplied = request.headers.get("x-demo-token") or request.query_params.get("token")
         if supplied != DEMO_TOKEN:
