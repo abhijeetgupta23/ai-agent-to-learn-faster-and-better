@@ -163,3 +163,8 @@ How to use it:
 - affects: `src/agent/gate.py`, `src/agent/middleware.py`, `src/agent/teacher.py`, `src/server/app.py`, `DEPLOY.md`
 - why: In plain words: the teacher's reply is checked by code before the learner sees it, and a rejected reply is asked again (max 3), then replaced by a safe one. `ADAPTIVE_LEARNING_TEACHER=v2` turns it on; default `v1` keeps the old loop. `SAFE_TURN` is a plain "run your code first" question. Each rejection is logged as a `GateLog` row (shape, try_first, rung, tool). Shape is checked in `GateMiddleware` by parsing the JSON text, not through `create_agent` `response_format`, so it works on any model, including free ones with no native structured output.
 
+## D-026 · Teacher instructions live in stage skill files
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: one long teacher prompt
+- affects: `src/agent/skills.py`, `src/agent/skills/*/SKILL.md` (#143, #140)
+- why: a stage needs only its own rules. Small files keep the prompt short and each stage's rules easy to edit. The stage skill is always loaded, the teacher may request up to 2 more per turn, and code refuses the rest.

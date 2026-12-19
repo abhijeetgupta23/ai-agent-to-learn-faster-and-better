@@ -193,3 +193,26 @@ courses/<id>/course.json ──load_course──▶ LoadedCourse ──run_refer
 | Sample course | `courses/support_bot/` |
 | Format and how to add one | `courses/README.md` |
 | Names | `docs/GLOSSARY.md` |
+
+---
+
+## Stage skills
+
+**In plain words:** The teacher's instructions are split into small files, one per stage. The teacher always gets the file for the stage it is in, and can ask for one more by name. Code builds the prompt and enforces the limit.
+
+```
+src/agent/skills/<name>/SKILL.md      build · stuck · rebuild · card
+        │  front matter: name + description, then the body
+        ▼
+prompt = core text + index (1 line per skill) + current stage skill + requested skills
+```
+
+| Part | Rule |
+|---|---|
+| Index | One line per skill sits in the core prompt, so the teacher knows what exists. |
+| Stage skill | Always loaded for the current stage. |
+| Request | The teacher asks by name; unknown names are refused. |
+| Limit | At most 2 extra skills per turn; a third is refused. |
+| Bad file | Missing `SKILL.md`, empty name or description, or a name that differs from its folder raises `SkillError`. |
+
+Code: `src/agent/skills.py`. The `load_skill` action that calls it is wired in #140; until then nothing uses it.
