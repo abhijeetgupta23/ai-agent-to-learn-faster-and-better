@@ -96,6 +96,31 @@ shown their reasoning, agreeing on the difficulty with cited rules.
 
 ---
 
+## Teacher v2: one gated turn per message (`ADAPTIVE_LEARNING_TEACHER=v2`)
+
+**In plain words:** In v2 the teacher answers each learner message with one small, fixed-shape reply. Code checks the reply against the rules before the learner sees it. If it breaks a rule, the teacher is asked again, up to 3 times, then a safe reply goes out. Default is still v1 (the tool loop).
+
+```
+learner message
+   -> teacher model -> TeacherTurn {feedback, action, rung 1-5, text}
+   -> GateMiddleware: parse JSON, check shape + rules
+        pass -> learner sees it
+        fail -> re-ask with the reason (max 3 tries)
+        3 fails -> SAFE_TURN ("Run your code and tell me what you see first.")
+```
+
+| Part | Where | What it does |
+|---|---|---|
+| `TeacherTurn` | `src/schemas.py` | The reply shape; word caps on `feedback` and `text` |
+| `check_turn` | `src/agent/gate.py` | Rules: no help before a first run; rung only rises one step per "stuck" press; no tool calls |
+| `GateMiddleware` | `src/agent/middleware.py` | Parses, checks, re-asks, falls back; writes a `GateLog` row per rejection |
+| `TeacherState` | `src/agent/teacher_state.py` | Runs so far and the rung allowed now |
+| `run_teacher_turn` | `src/agent/teacher.py` | Entry point used by the server |
+
+Before the teacher replies, code records the answer (`_record_v2_answer` in `src/server/app.py`): the learner profile is updated as in v1, the answer counts as an attempt, and "I'm stuck" raises the allowed rung by one. When the run route (#129) lands, real runs replace "an answer counts as an attempt".
+
+---
+
 ## "But the evals are an LLM grading an LLM"
 
 Correct — and the trace is the answer to that concern. You don't have to trust
@@ -170,6 +195,31 @@ courses/<id>/course.json ──load_course──▶ LoadedCourse ──run_refer
 | Sample course | `courses/support_bot/` |
 | Format and how to add one | `courses/README.md` |
 | Names | `docs/GLOSSARY.md` |
+
+---
+
+## Stage skills
+
+**In plain words:** The teacher's instructions are split into small files, one per stage. The teacher always gets the file for the stage it is in, and can ask for one more by name. Code builds the prompt and enforces the limit.
+
+```
+src/agent/skills/<name>/SKILL.md      build · stuck · rebuild · card
+        │  front matter: name + description, then the body
+        ▼
+prompt = core text + index (1 line per skill) + current stage skill + requested skills
+```
+
+| Part | Rule |
+|---|---|
+| Index | One line per skill sits in the core prompt, so the teacher knows what exists. |
+| Stage skill | Always loaded for the current stage. |
+| Request | The teacher asks by name; unknown names are refused. |
+| Limit | At most 2 extra skills per turn; a third is refused. |
+| Bad file | Missing `SKILL.md`, empty name or description, or a name that differs from its folder raises `SkillError`. |
+
+Code: `src/agent/skills.py`. The `load_skill` action that calls it is wired in #140; until then nothing uses it.
+
+---
 
 ## Sandbox
 
