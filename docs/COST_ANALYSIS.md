@@ -2,6 +2,8 @@
 
 _All per-operation costs are computed from real token counts captured in `docs/traces/*.json` — actual LLM calls, not estimates. Pricing is Anthropic list price for **claude-opus-4-8** ($5.00 / 1M input, $25.00 / 1M output). Adaptive thinking is ON, which is included in the output tokens below._
 
+> **In plain words:** the numbers below are Opus list prices from the old direct-SDK run. The teacher now defaults to a free OpenRouter model (`:free`), which the cost meter counts as $0 (tokens are still recorded). Paid models still use these prices. Not re-measured yet; #106 evals decide upgrades.
+
 ## Per-operation cost (measured)
 
 | Operation | avg input tok | avg output tok | cost/call |
