@@ -18,6 +18,7 @@ agent is the only runtime path. See src/agent/autonomous.py.
 from __future__ import annotations
 
 import contextvars
+import functools
 import json
 import queue
 import threading
@@ -30,6 +31,7 @@ from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
 from src.agent.autonomous import kickoff_message, observation_message, run_agent_turn
@@ -52,6 +54,34 @@ from src.schemas import (
     LearningGraph,
     SessionTurn,
 )
+
+COURSES_DIR = Path(__file__).resolve().parents[2] / "courses"
+
+
+@functools.lru_cache(maxsize=None)
+def _load_cached(course_id: str) -> LoadedCourse:
+    return load_course(COURSES_DIR / course_id)
+
+
+def _course(course_id: str) -> LoadedCourse:
+    """Load `courses/<course_id>/course.json` once and cache it.
+
+    Only folder names directly under courses/ are accepted (no paths).
+    Raises HTTPException 404 naming the course otherwise.
+    """
+    folder = COURSES_DIR / course_id
+    if (
+        not course_id
+        or course_id != Path(course_id).name
+        or course_id in (".", "..")
+        or not folder.is_dir()
+    ):
+        raise HTTPException(status_code=404, detail=f"unknown course: {course_id}")
+    try:
+        return _load_cached(course_id)
+    except CourseError as e:
+        raise HTTPException(status_code=404, detail=f"unknown course: {course_id} ({e})")
+
 
 app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
