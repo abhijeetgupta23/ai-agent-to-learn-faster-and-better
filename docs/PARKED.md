@@ -77,3 +77,10 @@ How many times the owner had to step in to land a PR. Claude acts through the ow
 - Plan: Claude keeps a `Human touches: N` line in each PR description: each decision the owner made for it in chat (okay, merge, an answer), plus anything done by hand on GitHub.
 - Done when: every PR merged after un-parking carries the line, and a weekly total can be read off them.
 
+
+## P-11 · Turn on the run door in production
+
+`POST /agent/sessions/{id}/action` (#129) runs learner code through the test runner, but `RUN_ROUTE_ENABLED` in `src/server/app.py` is `False`, so the live site answers 403. Parked 19 Dec 2026: the runner has no network or CPU/memory isolation yet (P-7, #103).
+
+- When it matters: before any learner outside the owner uses the build screen.
+- Done when: #103 has landed and a PR flips `RUN_ROUTE_ENABLED` to `True`.
