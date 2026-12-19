@@ -1,0 +1,33 @@
+"""Per-piece facts the teacher gate reads: runs, allowed help rung, before/after flag."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from src.schemas import GateLog
+
+MAX_RUNG = 5
+
+
+@dataclass
+class TeacherState:
+    piece_id: str
+    runs: int = 0
+    rung_allowed: int = 0
+    before_after_shown: bool = False
+    gate_log: list[GateLog] = field(default_factory=list)
+
+    def record_run(self) -> None:
+        self.runs += 1
+
+    def press_stuck(self) -> int:
+        """Raise the allowed help rung by one (max 5), only after at least one run."""
+        if self.runs >= 1:
+            self.rung_allowed = min(MAX_RUNG, self.rung_allowed + 1)
+        return self.rung_allowed
+
+    def new_piece(self, piece_id: str) -> None:
+        self.piece_id = piece_id
+        self.runs = 0
+        self.rung_allowed = 0
+        self.before_after_shown = False
