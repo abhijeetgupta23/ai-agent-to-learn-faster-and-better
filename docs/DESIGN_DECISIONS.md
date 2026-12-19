@@ -114,3 +114,9 @@ How to use it:
 - replaces: "M merges on the owner's merge", and L for a change that spans two `src/` packages
 - affects: SDLC tiering (`CLAUDE.md`, `docs/SDLC.md`), `.github/sensitive-paths.txt`, `.github/scripts/check_tier.py`
 - why: the owner reads no diffs, so the "merge" on M added a wait and no review. L now means the changes that do need the owner: money, secrets, user data, auth, injection defences, deploy and the tier rules. Everything else gets gates plus a second agent. Codex is now the last word on M, so its findings are counted on every PR (this un-parks P-8).
+
+## D-018 · L plans wait for the owner only when they change the story
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: "L: you approve the plan before tests" (D-017 kept it)
+- affects: SDLC tiering (`CLAUDE.md`, `docs/SDLC.md`, `docs/SDLC_PLAYBOOK.html`)
+- why: the owner reads no diffs and already says yes to what a story does when it is opened. A plan stop only adds value when research forces the build to differ from the story (a slower run, missing storage, clashing names). "merge" stays, because a merge to main deploys.
