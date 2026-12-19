@@ -218,3 +218,20 @@ prompt = core text + index (1 line per skill) + current stage skill + requested 
 | Bad file | Missing `SKILL.md`, empty name or description, or a name that differs from its folder raises `SkillError`. |
 
 Code: `src/agent/skills.py`. The `load_skill` action that calls it is wired in #140; until then nothing uses it.
+
+---
+
+## Checks on the way out
+
+**In plain words:** Before a hint or a chart reaches the learner, code checks it. A hint must not give away the fix. A chart must match the real run. If a check can't run, nothing goes out unchecked. The code is in `src/agent/checks_out.py`; the turn loop (#140) will call it.
+
+```
+hint  ──▶ leak_check ──▶ Jev: "does this give the fix?" ──▶ send / block
+chart ──▶ check_chart ──▶ numbers vs the run (code) ──▶ stronger model ──▶ send / table
+```
+
+| Check | Passes when | Blocks when | Then |
+|---|---|---|---|
+| `leak_check` | Jev's P(gives fix) is under 0.5 | P is 0.5 or more, Jev is down, or Jev's answer is not a number from 0 to 1 | hint is held back |
+| `leak_check` at rung 5 | not checked (a tell may give the fix) | never | hint goes out |
+| `check_chart` | every label and value equals the measured run, and the stronger model agrees | a number is off, labels and values don't line up, the stronger model says no or is down | learner sees the measured table, not the chart |

@@ -168,3 +168,9 @@ How to use it:
 - replaces: one long teacher prompt
 - affects: `src/agent/skills.py`, `src/agent/skills/*/SKILL.md` (#143, #140)
 - why: a stage needs only its own rules. Small files keep the prompt short and each stage's rules easy to edit. The stage skill is always loaded, the teacher may request up to 2 more per turn, and code refuses the rest.
+
+## D-027 · Nothing unchecked goes out: leak check and chart check fail closed
+- date: 2026-12-19 · status: active · source: owner (story #142)
+- replaces: none (builds on D-019)
+- affects: `src/agent/checks_out.py`; wired into the turn loop in #140
+- why: a hint that gives the fix, or a chart with wrong numbers, hurts the learner. Jev checks hints below rung 5; code checks chart numbers against the run, then a stronger model checks the claims. If a judge is down, the hint is blocked and the chart becomes the measured table.
