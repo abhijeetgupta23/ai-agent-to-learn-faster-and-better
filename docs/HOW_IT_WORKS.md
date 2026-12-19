@@ -173,6 +173,29 @@ courses/<id>/course.json ──load_course──▶ LoadedCourse ──run_refer
 
 ---
 
+## Stage skills
+
+**In plain words:** The teacher's instructions are split into small files, one per stage. The teacher always gets the file for the stage it is in, and can ask for one more by name. Code builds the prompt and enforces the limit.
+
+```
+src/agent/skills/<name>/SKILL.md      build · stuck · rebuild · card
+        │  front matter: name + description, then the body
+        ▼
+prompt = core text + index (1 line per skill) + current stage skill + requested skills
+```
+
+| Part | Rule |
+|---|---|
+| Index | One line per skill sits in the core prompt, so the teacher knows what exists. |
+| Stage skill | Always loaded for the current stage. |
+| Request | The teacher asks by name; unknown names are refused. |
+| Limit | At most 2 extra skills per turn; a third is refused. |
+| Bad file | Missing `SKILL.md`, empty name or description, or a name that differs from its folder raises `SkillError`. |
+
+Code: `src/agent/skills.py`. The `load_skill` action that calls it is wired in #140; until then nothing uses it.
+
+---
+
 ## Checks on the way out
 
 **In plain words:** Before a hint or a chart reaches the learner, code checks it. A hint must not give away the fix. A chart must match the real run. If a check can't run, nothing goes out unchecked. The code is in `src/agent/checks_out.py`; the turn loop (#140) will call it.
@@ -184,6 +207,6 @@ chart ──▶ check_chart ──▶ numbers vs the run (code) ──▶ strong
 
 | Check | Passes when | Blocks when | Then |
 |---|---|---|---|
-| `leak_check` | Jev's P(gives fix) is under 0.5 | P is 0.5 or more, or Jev is down | hint is held back |
+| `leak_check` | Jev's P(gives fix) is under 0.5 | P is 0.5 or more, Jev is down, or Jev's answer is not a number from 0 to 1 | hint is held back |
 | `leak_check` at rung 5 | not checked (a tell may give the fix) | never | hint goes out |
 | `check_chart` | every label and value equals the measured run, and the stronger model agrees | a number is off, labels and values don't line up, the stronger model says no or is down | learner sees the measured table, not the chart |

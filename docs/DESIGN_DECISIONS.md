@@ -151,6 +151,18 @@ How to use it:
 - affects: gates (#140), the "not shown yet" flag in state
 - why: the owner wants the agent to pick the moment that fits the learner. Code keeps a "not shown yet" flag so it is never skipped silently. Three hard gates remain.
 
+## D-024 · Teacher runs on LangChain with a free OpenRouter model by default
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: nothing; makes D-022 concrete (model locked)
+- affects: `src/llm.py` (`teacher_chat_model`), `src/agent/middleware.py` (cost meter), `src/harness/cost.py`, `DEPLOY.md` (#138)
+- why: In plain words: the teacher starts on a free model so it costs $0 while we learn. Default is OpenRouter `z-ai/glm-5.3:free` (a placeholder); set provider/model with env vars, or switch to `anthropic`. Any model id ending `:free` is priced at $0, tokens still counted. The daily cap is checked before each call. The #106 evals decide when to move up.
+
+## D-026 · Teacher instructions live in stage skill files
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: one long teacher prompt
+- affects: `src/agent/skills.py`, `src/agent/skills/*/SKILL.md` (#143, #140)
+- why: a stage needs only its own rules. Small files keep the prompt short and each stage's rules easy to edit. The stage skill is always loaded, the teacher may request up to 2 more per turn, and code refuses the rest.
+
 ## D-027 · Nothing unchecked goes out: leak check and chart check fail closed
 - date: 2026-12-19 · status: active · source: owner (story #142)
 - replaces: none (builds on D-019)

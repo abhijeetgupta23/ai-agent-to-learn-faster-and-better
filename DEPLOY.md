@@ -22,6 +22,9 @@ full annotated list.
 | Variable | Required | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | **yes** | Model access. Set a hard spend limit on this key in the Anthropic console. |
+| `OPENROUTER_API_KEY` | **yes**, while the teacher provider is `openrouter` (the default) | Teacher model access through LangChain. The default model is free (`:free`), so it costs $0; a missing key stops the call with a clear error. |
+| `ADAPTIVE_LEARNING_TEACHER_PROVIDER` | no (default `openrouter`) | `openrouter` or `anthropic`. `anthropic` needs `ANTHROPIC_API_KEY`. |
+| `ADAPTIVE_LEARNING_TEACHER_MODEL` | no (default `z-ai/glm-5.3:free`, a placeholder) | Teacher model id. Upgrades follow the #106 evals. |
 | `DEMO_TOKEN` | recommended | If set, session endpoints require `X-Demo-Token`. Leave unset only for a fully open demo. |
 | `OPS_CHECK_TOKEN` | recommended | Unlocks `GET /ops/llm-check` for the 6-hourly uptime job (header `X-Ops-Token`); set the same value as the GitHub Actions secret `OPS_CHECK_TOKEN`. Unset: the route answers 404 and the job's model check fails. |
 | `DEEPSEEK_API_KEY` | yes, while `ADAPTIVE_LEARNING_EXTRACT_MODEL` is `deepseek-chat` | Graph extraction model access. |
@@ -47,6 +50,7 @@ fly apps create adaptive-learning-2
 fly volumes create data --region ord --size 1 --app adaptive-learning-2
 fly secrets set --app adaptive-learning-2 \
   ANTHROPIC_API_KEY=sk-ant-... \
+  OPENROUTER_API_KEY=sk-or-... \
   DEMO_TOKEN=<generate one: openssl rand -hex 16> \
   DEEPSEEK_API_KEY=... \
   OPS_CHECK_TOKEN=<generate one: openssl rand -hex 32>   # also add as a GitHub Actions secret
