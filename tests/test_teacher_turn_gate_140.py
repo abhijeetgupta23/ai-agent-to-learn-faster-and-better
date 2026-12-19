@@ -203,3 +203,14 @@ def test_safe_turn_fits_a_small_word_cap():
     t = safe_turn(5)
     assert len(t.text.split()) <= 5
     assert t.action.value == "ask" and t.rung == 1
+
+
+def test_demo_page_restores_answer_controls_after_a_teacher_turn():
+    # Codex on PR 147: after a v2 reply the learner must be able to answer again.
+    from pathlib import Path
+
+    page = Path(__file__).resolve().parents[1] / "docs" / "visual" / "index.html"
+    html = page.read_text()
+    start = html.index('if (event === "teacher_turn")')
+    handler = html[start : html.index("return;", start)]
+    assert "addRespond(" in handler
