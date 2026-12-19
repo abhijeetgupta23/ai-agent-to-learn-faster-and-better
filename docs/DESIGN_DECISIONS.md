@@ -120,3 +120,33 @@ How to use it:
 - replaces: "L: you approve the plan before tests" (D-017 kept it)
 - affects: SDLC tiering (`CLAUDE.md`, `docs/SDLC.md`, `docs/SDLC_PLAYBOOK.html`)
 - why: the owner reads no diffs and already says yes to what a story does when it is opened. A plan stop only adds value when research forces the build to differ from the story (a slower run, missing storage, clashing names). "merge" stays, because a merge to main deploys.
+
+## D-019 · Code measures; Jev and a stronger model judge what code can't
+- date: 2026-12-15 (refined 16 Dec) · status: active · source: owner (chat, decision card)
+- replaces: "Gates stay pure code. Jev may supply an input, never the verdict" (17 Nov brief §4)
+- affects: `docs/learn-faster-agent-architecture.md` §1, §7; judging (#141), guardrails (#109, #142)
+- why: pure code gates are too rigid for open-ended work. Where a test can check the build, the test is the verdict. Jev screens for pressure without evidence, the teacher model scores the open parts against a validated rubric, and the stronger model takes flagged or unsure work. The learner never reaches the judges.
+
+## D-020 · Memory holds evidence, not learning style
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: `modality_preference` on the learner profile
+- affects: `src/schemas.py`, `src/memory/` (#144)
+- why: style-matching has no learning evidence behind it. Memory keeps what was measured (attempts, tests, help rung, traps hit, due dates), the learner's stack, tools and time, counted patterns, and teacher notes as hunches. Only the grader writes skill state.
+
+## D-021 · Diagnosis and mastery move from the tutor to a grader agent
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: diagnose → plan → teach inside `src/agent/autonomous.py`; `mastery_gate` inside the tutor
+- affects: agent layout (teacher, grader, stakeholder); #135
+- why: the teacher should not grade what it taught. The grader finds gaps before teaching, checks right after a pass, and examines the days-later check-in opened by a code timer. No revision agent for now.
+
+## D-022 · LangChain agent with a checkpointer and a free model through OpenRouter
+- date: 2026-12-16 (model locked 19 Dec) · status: active · source: owner (chat)
+- replaces: direct Anthropic SDK calls with `claude-sonnet-4-6` as the tutor model; the in-process `SESSIONS` dict
+- affects: `src/llm.py`, `src/harness/cost.py`, `src/server/app.py`, `requirements.txt` (#138, #139, #140)
+- why: LangChain `create_agent` gives the loop, shape retries (Pydantic `TeacherTurn` as `response_format`) and middleware for the gate and the cost meter. The LangGraph checkpointer gives exact resume after a refresh or a machine stop. Start on a free model; move up only if it fails evals 1, 2, 3, 9 or the turn format.
+
+## D-023 · Before/after is the agent's call, not a hard gate
+- date: 2026-12-16 · status: active · source: owner (chat)
+- replaces: `progress_gate` (before session close)
+- affects: gates (#140), the "not shown yet" flag in state
+- why: the owner wants the agent to pick the moment that fits the learner. Code keeps a "not shown yet" flag so it is never skipped silently. Three hard gates remain.

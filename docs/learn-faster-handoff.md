@@ -7,7 +7,9 @@ before: paste prompt → plan mode → commit per step
 after:  pick next step → story issue → tier → research → plan → tests → code → PR
 ```
 
-Brief: `docs/learn-faster-agent-architecture.md` (build order: §12, open decisions: §10, evals: §11). Names: `docs/GLOSSARY.md`.
+Brief: `docs/learn-faster-agent-architecture.md` (the teacher harness settled 16 to 19 Dec; build order: §12, evals: §11). Names: `docs/GLOSSARY.md`.
+
+**Next step (19 Dec 2026):** the harness stories in §12, in order: Harness 1 #137 (brief), 2 #103 (sandbox), 3 #138 (LangChain + free model), then 4 #139 once #129 merges. The Phase 1 to 4 steps and "Expected tiers" below are the 17 Nov plan and are kept for history only; §12 replaces them.
 Process: `CLAUDE.md` and `docs/SDLC.md`. If this page and those disagree, they win.
 
 ## Ground rules
