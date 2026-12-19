@@ -90,3 +90,16 @@ def test_stronger_raising_blocks():
         raise RuntimeError("x")
     v = check_chart(chart(), MEASURED, stronger=boom)
     assert not v.ok and v.fallback_table
+
+
+def test_non_finite_chart_value_blocks():
+    """Codex on PR 149: NaN must not slip past the numbers check."""
+    from src.agent.checks_out import ChartSpec, check_chart
+
+    called = []
+    for bad in (float("nan"), float("inf")):
+        chart = ChartSpec(title="t", labels=["run1"], values=[bad], claims=[])
+        v = check_chart(chart, {"run1": 1.0}, stronger=lambda c: called.append(1) or (True, ""))
+        assert not v.ok
+        assert "run1" in v.reason
+    assert called == []

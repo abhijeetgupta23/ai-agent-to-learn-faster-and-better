@@ -1,6 +1,7 @@
 """Checks on what goes out to the learner: hint leak check (and, later, chart check)."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from src import llm
@@ -71,7 +72,8 @@ def check_chart(chart: ChartSpec, measured: dict[str, float], *, stronger=None,
     for label, value in zip(chart.labels, chart.values):
         if label not in measured:
             return blocked(f"label {label!r} is not in the measured run")
-        if abs(value - measured[label]) > tol:
+        # NaN/inf never compare as "too far", so reject them first (Codex on PR 149).
+        if not math.isfinite(value) or abs(value - measured[label]) > tol:
             return blocked(f"value for {label!r} differs from the measured run")
     if len(chart.labels) != len(chart.values):
         return blocked("labels and values do not line up")
