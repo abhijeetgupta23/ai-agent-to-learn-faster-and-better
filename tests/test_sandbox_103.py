@@ -88,11 +88,28 @@ class FakeSandbox:
         out.parent.mkdir(parents=True, exist_ok=True)
         return out
 
-    def open(self, path, mode="r", *a, **k):
-        real = self._real(path)
-        if "w" in mode or "a" in mode:
-            return open(real, mode.replace("b", "") + ("b" if "b" in mode else ""))
-        return open(real, mode)
+    @property
+    def filesystem(self):
+        """Mirrors modal 1.6+ Sandbox.filesystem (Sandbox.open was removed in 1.6)."""
+        box = self
+
+        class _FS:
+            def write_text(self, data, remote_path):
+                box._real(remote_path).write_text(data)
+
+            def write_bytes(self, data, remote_path):
+                box._real(remote_path).write_bytes(bytes(data))
+
+            def read_text(self, remote_path):
+                return box._real(remote_path).read_text()
+
+            def read_bytes(self, remote_path):
+                return box._real(remote_path).read_bytes()
+
+            def stat(self, remote_path):
+                return types.SimpleNamespace(size=box._real(remote_path).stat().st_size)
+
+        return _FS()
 
     def exec(self, *cmd, **kw):
         if self.exec_error:
@@ -215,8 +232,9 @@ def test_box_is_created_with_no_network_memory_cpu_and_no_secrets(modal_env, mon
     (box,) = modal_env.instances
     kw = box.create_kwargs
     assert kw.get("block_network") is True
-    assert kw.get("memory") == 512
-    assert kw.get("cpu") == 1
+    # Hard limits, not requests: modal lets a scalar value burst above it.
+    assert kw.get("memory") == (512, 512)
+    assert kw.get("cpu") == (1, 1)
     assert kw.get("timeout") == 45
     assert not kw.get("secrets")
     assert "sk-secret-123" not in repr(box.create_args) + repr(kw)

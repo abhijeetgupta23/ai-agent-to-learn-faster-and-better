@@ -135,7 +135,8 @@ class ModalRunner:
                 app = modal.App.lookup("learn-faster-sandbox", create_if_missing=True)
                 image = modal.Image.debian_slim().pip_install(PYTEST_PIN)
                 box = modal.Sandbox.create(app=app, image=image, block_network=True,
-                                           memory=BOX_MEMORY_MB, cpu=BOX_CPU, timeout=timeout)
+                                           memory=(BOX_MEMORY_MB, BOX_MEMORY_MB), cpu=(BOX_CPU, BOX_CPU),
+                                           timeout=timeout)  # (request, hard limit)
             except Exception as e:
                 raise RunUnavailable("Run unavailable: could not start the sandbox") from e
             return self._run_in_box(box, timeouts, test_files, submission_file, content,
@@ -202,22 +203,17 @@ class ModalRunner:
         passed, total = _aggregate(outcomes, failures)
         return passed, total, failures
 
+    # modal >= 1.6 removed Sandbox.open(); files go through Sandbox.filesystem.
     @staticmethod
     def _write(box, path: str, text: str) -> None:
-        fh = box.open(path, "w")
-        try:
-            fh.write(text)
-        finally:
-            fh.close()
+        box.filesystem.write_text(text, path)
 
     @staticmethod
-    def _read(box, path: str) -> str:
-        fh = box.open(path, "r")
-        try:
-            data = fh.read()
-        finally:
-            fh.close()
-        return data.decode("utf-8", "replace") if isinstance(data, bytes) else data
+    def _read(box, path: str) -> str | None:
+        """Read a report; None if it is over MAX_REPORT_BYTES (checked before reading)."""
+        if box.filesystem.stat(path).size > MAX_REPORT_BYTES:
+            return None
+        return box.filesystem.read_bytes(path).decode("utf-8", "replace")
 
 
 def _runner():
