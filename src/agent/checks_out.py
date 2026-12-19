@@ -43,3 +43,44 @@ def leak_check(text: str, learner_code: str, rung: int, *, jev=None,
     if p >= threshold:
         return LeakVerdict(True, True, p, "hint gives away the fix")
     return LeakVerdict(True, False, p, "")
+
+
+@dataclass
+class ChartSpec:
+    title: str
+    labels: list[str]
+    values: list[float]
+    claims: list[str]
+
+
+@dataclass
+class ChartVerdict:
+    ok: bool
+    reason: str
+    fallback_table: list[tuple[str, float]]
+
+
+def check_chart(chart: ChartSpec, measured: dict[str, float], *, stronger=None,
+                tol: float = 1e-6) -> ChartVerdict:
+    """Check chart numbers against the measured run, then ask a stronger model."""
+    table = list(measured.items())
+
+    def blocked(reason: str) -> ChartVerdict:
+        return ChartVerdict(False, reason, table)
+
+    for label, value in zip(chart.labels, chart.values):
+        if label not in measured:
+            return blocked(f"label {label!r} is not in the measured run")
+        if abs(value - measured[label]) > tol:
+            return blocked(f"value for {label!r} differs from the measured run")
+    if len(chart.labels) != len(chart.values):
+        return blocked("labels and values do not line up")
+    if stronger is None:
+        return blocked("stronger check unavailable")
+    try:
+        ok, reason = stronger(chart)
+    except Exception as e:  # any failure blocks; a chart is never passed unchecked
+        return blocked(f"stronger check unavailable: {e}")
+    if not ok:
+        return blocked(reason)
+    return ChartVerdict(True, "", [])
