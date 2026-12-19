@@ -79,6 +79,8 @@ class ConfigError(Exception):
 
 TEACHER_DEFAULT_PROVIDER = "openrouter"
 TEACHER_DEFAULT_MODEL = "z-ai/glm-5.3:free"
+# Default model per provider, used when ADAPTIVE_LEARNING_TEACHER_MODEL is unset.
+TEACHER_DEFAULT_MODELS = {"openrouter": TEACHER_DEFAULT_MODEL, "anthropic": DEFAULT_MODEL}
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 
@@ -91,7 +93,11 @@ def teacher_chat_model(provider: str | None = None, model: str | None = None):
     provider = (
         provider or os.environ.get("ADAPTIVE_LEARNING_TEACHER_PROVIDER") or TEACHER_DEFAULT_PROVIDER
     ).lower()
-    model = model or os.environ.get("ADAPTIVE_LEARNING_TEACHER_MODEL") or TEACHER_DEFAULT_MODEL
+    model = (
+        model
+        or os.environ.get("ADAPTIVE_LEARNING_TEACHER_MODEL")
+        or TEACHER_DEFAULT_MODELS.get(provider, TEACHER_DEFAULT_MODEL)
+    )
     if provider == "openrouter":
         key = os.environ.get("OPENROUTER_API_KEY")
         if not key:

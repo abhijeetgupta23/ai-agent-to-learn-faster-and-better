@@ -109,3 +109,32 @@ def test_cap_defaults_to_server_guard_cap(monkeypatch):
     with pytest.raises(cost.BudgetExceeded):
         agent.invoke({"messages": [HumanMessage("hello")]})
     assert model.calls == 0
+
+
+def test_cached_tokens_are_not_charged_twice(monkeypatch):
+    """Codex on PR 146: LangChain input_tokens includes cache reads; charge them once."""
+    from langchain_core.messages import AIMessage
+
+    from src.agent.middleware import _usage_dict
+
+    msg = AIMessage(
+        content="x",
+        usage_metadata={
+            "input_tokens": 1_000_000,
+            "output_tokens": 0,
+            "total_tokens": 1_000_000,
+            "input_token_details": {"cache_read": 1_000_000},
+        },
+    )
+    usage = _usage_dict(msg)
+    assert usage["input_tokens"] == 0
+    assert usage["cache_read_input_tokens"] == 1_000_000
+    assert abs(cost.usd_for(usage, "claude-sonnet-4-6") - 0.30) < 1e-9
+
+
+def test_anthropic_provider_gets_an_anthropic_default_model(monkeypatch):
+    """Codex on PR 146: switching provider must not keep the OpenRouter model id."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    m = llm.teacher_chat_model(provider="anthropic")
+    assert m.model == llm.DEFAULT_MODEL
+    assert not m.model.endswith(":free")

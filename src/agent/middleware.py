@@ -27,11 +27,16 @@ def _usage_dict(msg: AIMessage) -> dict:
     """Map LangChain usage_metadata onto the keys cost.usd_for reads."""
     meta = getattr(msg, "usage_metadata", None) or {}
     details = meta.get("input_token_details") or {}
+    cache_read = details.get("cache_read", 0) or 0
+    cache_write = details.get("cache_creation", 0) or 0
+    # LangChain's input_tokens already includes cached tokens; cost.usd_for
+    # expects the uncached part only, so subtract them (Codex, PR 146).
+    uncached = max(0, (meta.get("input_tokens", 0) or 0) - cache_read - cache_write)
     return {
-        "input_tokens": meta.get("input_tokens", 0),
+        "input_tokens": uncached,
         "output_tokens": meta.get("output_tokens", 0),
-        "cache_read_input_tokens": details.get("cache_read", 0),
-        "cache_creation_input_tokens": details.get("cache_creation", 0),
+        "cache_read_input_tokens": cache_read,
+        "cache_creation_input_tokens": cache_write,
     }
 
 
