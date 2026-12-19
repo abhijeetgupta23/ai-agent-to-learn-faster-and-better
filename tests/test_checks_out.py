@@ -52,6 +52,18 @@ def test_jev_error_blocks_as_unavailable():
     assert v.blocked and "unavailable" in v.reason
 
 
+def test_malformed_jev_probability_blocks_as_unavailable():
+    # Codex on PR 149: NaN, out-of-range or non-numeric answers must not approve a hint.
+    for bad in (float("nan"), 1.5, -0.1, None, "0.1"):
+        v = leak_check("h", "c", 2, jev=FakeJev(bad))
+        assert v.checked and v.blocked and "unavailable" in v.reason, bad
+
+
+def test_jev_answer_missing_the_question_blocks():
+    v = leak_check("h", "c", 2, jev=lambda code, qs, **kw: {})
+    assert v.blocked and "unavailable" in v.reason
+
+
 def test_chart_value_mismatch_blocks_names_label_skips_stronger_and_returns_table():
     called = []
     v = check_chart(chart(values=(1.0, 9.9)), MEASURED,

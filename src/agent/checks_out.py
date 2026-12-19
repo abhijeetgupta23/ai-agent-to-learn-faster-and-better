@@ -39,8 +39,12 @@ def leak_check(text: str, learner_code: str, rung: int, *, jev=None,
     state = f"HINT:\n{text}\n\nLEARNER CODE:\n{learner_code}"
     try:
         p = ask(state, [_GIVES_FIX])["gives_fix"]
-    except JevError as e:
+    except (JevError, KeyError, TypeError) as e:
         return LeakVerdict(True, True, None, f"leak check unavailable: {e}")
+    # Fail closed on a malformed answer (NaN, out of range, not a number).
+    if isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p) \
+            or not 0.0 <= p <= 1.0:
+        return LeakVerdict(True, True, None, f"leak check unavailable: bad probability {p!r}")
     if p >= threshold:
         return LeakVerdict(True, True, p, "hint gives away the fix")
     return LeakVerdict(True, False, p, "")
