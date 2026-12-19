@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextvars
 import json
+import os
 import queue
 import threading
 import uuid
@@ -33,6 +34,8 @@ from pydantic import BaseModel
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
 from src.agent.autonomous import kickoff_message, observation_message, run_agent_turn
+from src.agent.teacher import run_teacher_turn
+from src.agent.teacher_state import TeacherState
 from src.llm import thinking_sink
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
@@ -72,6 +75,8 @@ async def log_server_errors(request: Request, call_next):
         ERRORS.record(request.url.path, response.status_code, "http")
     return response
 store = MemoryStore()
+# "v1" = the tool-loop agent (default); "v2" = one gated TeacherTurn per learner message.
+TEACHER_VERSION = os.environ.get("ADAPTIVE_LEARNING_TEACHER", "v1")
 rate_limiter = RateLimiter()
 
 
@@ -423,9 +428,19 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     },
                 )
                 return
-            yield from _agent_events(
-                sess["state"], observation_message(req.correct, req.notes), meter
-            )
+            message = observation_message(req.correct, req.notes)
+            if TEACHER_VERSION == "v2":
+                tstate = sess.get("teacher_state")
+                if tstate is None:
+                    st = sess["state"]
+                    piece = str(st.get("current_step") or st.get("current_concept") or "default")
+                    tstate = sess["teacher_state"] = TeacherState(piece_id=piece)
+                turn = yield from _thinking_events(
+                    "agent", lambda: run_teacher_turn(tstate, message), meter
+                )
+                yield _sse_event("teacher_turn", turn.model_dump(mode="json"))
+            else:
+                yield from _agent_events(sess["state"], message, meter)
             sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
             yield _sse_event(
                 "turn_done",
