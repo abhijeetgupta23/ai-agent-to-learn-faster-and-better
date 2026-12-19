@@ -61,7 +61,7 @@ Full rules and how tier-check works: `docs/SDLC.md` § Tiers.
 
 | Tier | Any of these | Merge |
 |------|------|------|
-| **L** | Path in `.github/sensitive-paths.txt` (money, secrets, user data, auth, injection defences, deploy, the tier rules) · a risky code pattern tier-check scans for | Your "merge" + approved plan |
+| **L** | Path in `.github/sensitive-paths.txt` (money, secrets, user data, auth, injection defences, deploy, the tier rules) · a risky code pattern tier-check scans for | Your "merge" (the plan comes to you only if it changes the story) |
 | **M** | Agent or prompt code (`src/agent/`, `src/tools/`, `src/course.py`) · new `src/` file · 2+ `src/` packages · a workflow that gates nothing · behaviour a user can notice | Claude, after a clear Codex review (rule below) |
 | **S** | None of the above | Claude, on green checks; no Codex wait (rule above) |
 
