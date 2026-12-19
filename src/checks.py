@@ -61,12 +61,56 @@ def _kill_group(proc: subprocess.Popen) -> None:
         pass
 
 
+class RunUnavailable(Exception):
+    """The box can't be created or failed at the provider. Never falls back to local."""
+
+
+Result = tuple[int, int, list[TestFailure]]
+
+
+class LocalRunner:
+    """Today's subprocess runner. Offline tests only; refused in production."""
+
+    def run(self, test_files: list[Path], submission_file: str, content: str, *,
+            runs: int, timeout: int) -> Result:
+        return _run_local(test_files, submission_file, content, runs=runs, timeout=timeout)
+
+
+class ModalRunner:
+    """One throwaway Modal box per call (filled in by the next step)."""
+
+    def run(self, test_files: list[Path], submission_file: str, content: str, *,
+            runs: int, timeout: int) -> Result:
+        try:
+            import modal  # noqa: F401
+        except ImportError as e:
+            raise RunUnavailable("Run unavailable: sandbox provider is not installed") from e
+        raise RunUnavailable("Run unavailable: sandbox provider is not set up yet")
+
+
+def _runner():
+    """Pick the runner from ADAPTIVE_LEARNING_RUNNER (modal by default, local for offline)."""
+    name = os.environ.get("ADAPTIVE_LEARNING_RUNNER", "modal").strip().lower() or "modal"
+    if name == "local":
+        if os.environ.get("FLY_APP_NAME"):
+            raise RunUnavailable("Run unavailable: the local runner is refused in production")
+        return LocalRunner()
+    if name == "modal":
+        return ModalRunner()
+    raise RunUnavailable(f"Run unavailable: unknown runner {name!r}")
+
+
 def run_tests(test_files: list[Path], submission_file: str, content: str, *,
-              runs: int = 3, timeout: int = 60) -> tuple[int, int, list[TestFailure]]:
+              runs: int = 3, timeout: int = 60) -> Result:
     """Run `test_files` against `content` saved as `submission_file`, `runs` times.
 
     Returns (passed test-runs, total test-runs, one TestFailure per failing test).
     """
+    return _runner().run(test_files, submission_file, content, runs=runs, timeout=timeout)
+
+
+def _run_local(test_files: list[Path], submission_file: str, content: str, *,
+               runs: int, timeout: int) -> Result:
     tmp = Path(tempfile.mkdtemp(prefix="lf-check-"))
     try:
         names = []
