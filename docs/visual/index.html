@@ -1562,6 +1562,18 @@ function dispatch(event, p) {
     agentLabelSet = false; // next deliberation gets a fresh label
     return;
   }
+  if (event === "teacher_turn") {
+    // v2 teacher (#140): one checked turn = short feedback + the reply text.
+    flushReasoning();
+    setThinking(null);
+    if (p.feedback) noteLine("adapt", "tutor", inline(p.feedback));
+    const card = document.createElement("div");
+    card.className = "lesson teacher-turn";
+    card.innerHTML = `<div class="body"><p>${inline(p.text || "")}</p></div>`;
+    document.getElementById("feed").appendChild(card);
+    addRespond(card, lastStep, null); // the learner can answer again
+    return;
+  }
   if (event === "agent_text") {
     flushReasoning();
     setThinking(null);

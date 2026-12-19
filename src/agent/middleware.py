@@ -1,9 +1,31 @@
 """LangChain middleware that keeps model calls under the existing spend caps (#138)."""
 
-from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import AIMessage
+import json
+import re
 
+from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware.types import ModelResponse
+from langchain_core.messages import AIMessage, HumanMessage
+from pydantic import ValidationError
+
+from src.agent.gate import check_turn
+from src.agent.teacher_state import TeacherState
 from src.harness import cost
+from src.schemas import TEXT_MAX_WORDS, GateLog, TeacherAction, TeacherTurn
+
+MAX_ATTEMPTS = 3
+
+_SAFE_TEXT = "Run your code and tell me what you see first."
+
+# Built under the configured word cap, so a small TEXT_MAX_WORDS can't stop the
+# server from importing this module (Codex on PR 147).
+def safe_turn(cap: int = TEXT_MAX_WORDS) -> TeacherTurn:
+    """The fixed fallback turn, cut to `cap` words."""
+    text = " ".join(_SAFE_TEXT.split()[: max(1, cap)])
+    return TeacherTurn.model_construct(feedback="", action=TeacherAction.ask, rung=1, text=text)
+
+
+SAFE_TURN = safe_turn()
 
 
 def _usage_dict(msg: AIMessage) -> dict:
@@ -62,3 +84,82 @@ class CostMeterMiddleware(AgentMiddleware):
         response = await handler(request)
         self._record(request, response)
         return response
+
+
+def _text_of(msg: AIMessage) -> str:
+    c = msg.content
+    if isinstance(c, list):
+        c = "".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in c)
+    return str(c).strip()
+
+
+def parse_turn(text: str) -> TeacherTurn:
+    """Parse the model's JSON text (optionally fenced) into a TeacherTurn; raises ValueError."""
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    try:
+        return TeacherTurn.model_validate(json.loads(t))
+    except (json.JSONDecodeError, ValidationError) as e:
+        raise ValueError(str(e)) from e
+
+
+def _gate_name(reason: str) -> str:
+    if reason.startswith("tool call"):
+        return "tool"
+    if reason.startswith("try first"):
+        return "try_first"
+    return "rung"
+
+
+class GateMiddleware(AgentMiddleware):
+    """Vet each teacher reply: shape, then the teaching rules; re-ask up to 3 attempts, else SAFE_TURN.
+
+    Put it before CostMeterMiddleware in the middleware list: the first entry is the outermost, so
+    every inner model attempt passes through the cost meter.
+    """
+
+    def __init__(self, state: TeacherState) -> None:
+        super().__init__()
+        self._state = state
+
+    def _vet(self, msg: AIMessage, attempt: int) -> tuple[TeacherTurn | None, str]:
+        try:
+            turn = parse_turn(_text_of(msg))
+        except ValueError as e:
+            reason = f"reply is not a valid TeacherTurn JSON object: {e}"
+            self._state.gate_log.append(GateLog(gate="shape", attempt=attempt, reason=reason))
+            return None, reason
+        reasons = check_turn(turn, self._state, getattr(msg, "tool_calls", None) or ())
+        if reasons:
+            self._state.gate_log.append(
+                GateLog(gate=_gate_name(reasons[0]), attempt=attempt, reason="; ".join(reasons))
+            )
+            return None, "; ".join(reasons)
+        return turn, ""
+
+    @staticmethod
+    def _retry_request(request, msg: AIMessage, reason: str):
+        note = HumanMessage(content=f"Your last reply was rejected: {reason}. Reply again with one valid TeacherTurn JSON object.")
+        return request.override(messages=[*request.messages, msg, note])
+
+    @staticmethod
+    def _final(turn: TeacherTurn) -> ModelResponse:
+        return ModelResponse(result=[AIMessage(content=turn.model_dump_json())])
+
+    def wrap_model_call(self, request, handler):
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            msg = next((m for m in handler(request).result if isinstance(m, AIMessage)), AIMessage(content=""))
+            turn, reason = self._vet(msg, attempt)
+            if turn:
+                return self._final(turn)
+            request = self._retry_request(request, msg, reason)
+        return self._final(SAFE_TURN)
+
+    async def awrap_model_call(self, request, handler):
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            resp = await handler(request)
+            msg = next((m for m in resp.result if isinstance(m, AIMessage)), AIMessage(content=""))
+            turn, reason = self._vet(msg, attempt)
+            if turn:
+                return self._final(turn)
+            request = self._retry_request(request, msg, reason)
+        return self._final(SAFE_TURN)
