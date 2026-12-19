@@ -24,12 +24,12 @@ import queue
 import threading
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
@@ -159,6 +159,18 @@ def _seeded_learner(req: "StartSessionRequest") -> LearnerModel | None:
         difficulty_level=seed.get("difficulty_level", 1),
         session_history=[SessionTurn(**t) for t in seed.get("session_history", [])],
     )
+
+
+MAX_CODE_CHARS = 50_000
+
+
+class ActionRequest(BaseModel):
+    """Body of POST /agent/sessions/{id}/action. Unknown action or oversize code -> 422."""
+
+    action: Literal["run"]
+    course_id: str
+    milestone_id: str
+    code: str = Field(max_length=MAX_CODE_CHARS)
 
 
 class RespondRequest(BaseModel):
