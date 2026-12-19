@@ -170,3 +170,23 @@ courses/<id>/course.json ──load_course──▶ LoadedCourse ──run_refer
 | Sample course | `courses/support_bot/` |
 | Format and how to add one | `courses/README.md` |
 | Names | `docs/GLOSSARY.md` |
+
+## Sandbox
+
+**In plain words:** When a learner presses Run, their code no longer runs on the web machine. It goes to a fresh Modal box with no network and no secrets, runs the tests there, and the box is destroyed. If the box can't be made, the learner sees "Run unavailable" and nothing runs locally.
+
+```
+run_tests ──▶ _runner() ──▶ ModalRunner ──▶ box (no network, 512 MB, 1 CPU, no secrets)
+                  │                          ├─ pytest ×3 ──▶ junit reports
+                  │                          └─ terminated (always)
+                  └──▶ LocalRunner (offline tests only; refused when FLY_APP_NAME is set)
+          ◀── ids in each report checked against the tests sent
+```
+
+| Piece | What it does |
+|---|---|
+| Runner choice | `ADAPTIVE_LEARNING_RUNNER`: `modal` (default) or `local` |
+| Box limits | `block_network=True`, 512 MB, 1 CPU, timeout = the run limit, no secrets, one box per Run |
+| Junit id guard | Test ids are read from the tests with `ast` on the web machine; an unknown or missing id in the report fails the run; reports over 1 MB fail |
+| `RunUnavailable` | Raised when the box can't be created or the provider fails; never falls back to local |
+| Live check | Manual workflow `sandbox-escape.yml` tries socket, env, file, fork bomb, memory and timeout escapes against real Modal |

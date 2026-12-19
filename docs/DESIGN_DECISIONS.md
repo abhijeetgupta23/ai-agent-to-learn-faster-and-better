@@ -150,3 +150,9 @@ How to use it:
 - replaces: `progress_gate` (before session close)
 - affects: gates (#140), the "not shown yet" flag in state
 - why: the owner wants the agent to pick the moment that fits the learner. Code keeps a "not shown yet" flag so it is never skipped silently. Three hard gates remain.
+
+## D-028 · Learner code runs in a throwaway Modal box
+- date: 2026-12-19 · status: active · source: owner (chat), plan on #103
+- replaces: running the learner's tests as a subprocess on the web machine
+- affects: `src/checks.py`, `requirements.txt`, `Dockerfile`, `DEPLOY.md`, `.github/workflows/sandbox-escape.yml` (#103)
+- why: In plain words: each Run goes to its own short-lived Modal box with no network, 512 MB, 1 CPU and no secrets, and the box is always shut down. Modal was picked because `block_network=True` cuts all network and its monthly credit covers early use; E2B's credit is one-time, and Fly Sprites cannot turn the network off. One box per Run holds all 3 pytest runs. `ADAPTIVE_LEARNING_RUNNER` is `modal` (default) or `local`; `local` is refused when `FLY_APP_NAME` is set. If the box fails, `RunUnavailable` is raised and the code is never run locally. The web machine checks the report's test ids against the tests it sent. `RUN_ROUTE_ENABLED` stays off until the manual escape workflow passes against real Modal.
