@@ -214,3 +214,25 @@ def test_demo_page_restores_answer_controls_after_a_teacher_turn():
     start = html.index('if (event === "teacher_turn")')
     handler = html[start : html.index("return;", start)]
     assert "addRespond(" in handler
+
+
+def test_answers_open_help_and_update_the_learner_profile_on_v2():
+    # Codex on PR 147: v2 answers must reach the gate's facts and the learner profile.
+    from src.agent.teacher_state import TeacherState
+    from src.schemas import LearnerModel, Modality, WorkflowStep
+    from src.server.app import _record_v2_answer
+
+    tstate = TeacherState(piece_id="p1")
+    step = WorkflowStep(step_number=1, concept_id="c1", modality=Modality.READING,
+                        objective="o", pedagogy_principle="elaboration")
+    state = {"learner": LearnerModel(user_id="u", domain_id="d"), "current_step": step}
+
+    events = list(_record_v2_answer(state, tstate, False, "lost"))
+    assert tstate.runs == 1 and tstate.rung_allowed == 1  # stuck after an attempt opens rung 1
+    assert any("learner" in e for e in events)
+    assert len(state["learner"].session_history) == 1
+    assert state["learner"].session_history[0].correct is False
+
+    list(_record_v2_answer(state, tstate, True, ""))
+    assert tstate.runs == 2 and tstate.rung_allowed == 1  # "got it" does not raise the rung
+    assert len(state["learner"].session_history) == 2

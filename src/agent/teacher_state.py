@@ -34,6 +34,15 @@ class TeacherState:
             self.rung_allowed = min(MAX_RUNG, self.rung_allowed + 1)
         return self.rung_allowed
 
+    def record_answer(self, correct: bool) -> None:
+        """A submitted answer counts as an attempt; "stuck" also raises the rung.
+
+        Stopgap until the run route (#129) reports real runs with record_run().
+        """
+        self.record_run()
+        if not correct:
+            self.press_stuck()
+
     def new_piece(self, piece_id: str) -> None:
         self.piece_id = piece_id
         self.runs = 0

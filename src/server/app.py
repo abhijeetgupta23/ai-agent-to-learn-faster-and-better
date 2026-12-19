@@ -39,6 +39,7 @@ from src.agent.teacher_state import TeacherState
 from src.llm import thinking_sink
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
+from src.tools import update_learner_model
 from src.server.ops_check import make_router as make_ops_router
 from src.server.guards import (
     OPS_CHECK_PATH,
@@ -190,6 +191,23 @@ def _cost_summary(session_usd: float) -> dict:
         "session_cap_usd": PER_SESSION_USD_CAP,
         "cap_reached": session_usd >= PER_SESSION_USD_CAP,
     }
+
+
+def _record_v2_answer(state: dict, tstate: TeacherState, correct: bool, notes: str):
+    """v2 path: keep the learner profile and the gate's facts up to date.
+
+    v1 does this through the agent's record_observation tool; the v2 teacher
+    has no tools, so code records the answer before the teacher replies.
+    """
+    tstate.record_answer(correct)
+    step = state.get("current_step")
+    if step is None:
+        return
+    turn = SessionTurn(
+        concept_id=step.concept_id, modality=step.modality, correct=bool(correct), notes=notes or ""
+    )
+    state["learner"] = update_learner_model(state["learner"], turn, state.get("store"))
+    yield _sse_event("learner", {"learner": state["learner"].model_dump(mode="json")})
 
 
 def _sse_event(event_type: str, data: dict) -> str:
@@ -435,6 +453,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     st = sess["state"]
                     piece = str(st.get("current_step") or st.get("current_concept") or "default")
                     tstate = sess["teacher_state"] = TeacherState(piece_id=piece)
+                yield from _record_v2_answer(sess["state"], tstate, req.correct, req.notes)
                 context = str(sess["state"].get("current_step") or "")
                 turn = yield from _thinking_events(
                     "agent", lambda: run_teacher_turn(tstate, message, context=context), meter

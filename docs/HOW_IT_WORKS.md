@@ -117,6 +117,8 @@ learner message
 | `TeacherState` | `src/agent/teacher_state.py` | Runs so far and the rung allowed now |
 | `run_teacher_turn` | `src/agent/teacher.py` | Entry point used by the server |
 
+Before the teacher replies, code records the answer (`_record_v2_answer` in `src/server/app.py`): the learner profile is updated as in v1, the answer counts as an attempt, and "I'm stuck" raises the allowed rung by one. When the run route (#129) lands, real runs replace "an answer counts as an attempt".
+
 ---
 
 ## "But the evals are an LLM grading an LLM"
