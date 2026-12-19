@@ -13,6 +13,7 @@ dependencies = [
     "typesafe-sdk==0.7.5",
     "langchain==1.7.0",
     "langchain-openai==1.8.11",
+    "langchain-anthropic==1.9.1",
     "langgraph==1.3.5",
 ]
 

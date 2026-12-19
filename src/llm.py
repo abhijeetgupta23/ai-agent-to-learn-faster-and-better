@@ -73,6 +73,42 @@ def thinking_sink(callback: Callable[[str, str], None]):
 _client: anthropic.Anthropic | None = None
 
 
+class ConfigError(Exception):
+    """Missing key or unknown setting for the teacher's chat model."""
+
+
+TEACHER_DEFAULT_PROVIDER = "openrouter"
+TEACHER_DEFAULT_MODEL = "z-ai/glm-5.3:free"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+
+def teacher_chat_model(provider: str | None = None, model: str | None = None):
+    """Build the teacher's LangChain chat model from args or env (#138).
+
+    Langchain packages are imported here so other importers of this module
+    don't pay for them. A missing key raises ConfigError before any call.
+    """
+    provider = (
+        provider or os.environ.get("ADAPTIVE_LEARNING_TEACHER_PROVIDER") or TEACHER_DEFAULT_PROVIDER
+    ).lower()
+    model = model or os.environ.get("ADAPTIVE_LEARNING_TEACHER_MODEL") or TEACHER_DEFAULT_MODEL
+    if provider == "openrouter":
+        key = os.environ.get("OPENROUTER_API_KEY")
+        if not key:
+            raise ConfigError("OPENROUTER_API_KEY is not set")
+        from langchain_openai import ChatOpenAI
+
+        return ChatOpenAI(model=model, base_url=OPENROUTER_BASE_URL, api_key=key)
+    if provider == "anthropic":
+        key = os.environ.get("ANTHROPIC_API_KEY")
+        if not key:
+            raise ConfigError("ANTHROPIC_API_KEY is not set")
+        from langchain_anthropic import ChatAnthropic
+
+        return ChatAnthropic(model=model, api_key=key)
+    raise ConfigError(f"Unknown teacher provider {provider!r}; use 'openrouter' or 'anthropic'")
+
+
 def get_client() -> anthropic.Anthropic:
     global _client
     if _client is None:
