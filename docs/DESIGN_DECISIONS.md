@@ -150,3 +150,9 @@ How to use it:
 - replaces: `progress_gate` (before session close)
 - affects: gates (#140), the "not shown yet" flag in state
 - why: the owner wants the agent to pick the moment that fits the learner. Code keeps a "not shown yet" flag so it is never skipped silently. Three hard gates remain.
+
+## D-026 · Teacher instructions live in stage skill files
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: one long teacher prompt
+- affects: `src/agent/skills.py`, `src/agent/skills/*/SKILL.md` (#143, #140)
+- why: a stage needs only its own rules. Small files keep the prompt short and each stage's rules easy to edit. The stage skill is always loaded, the teacher may request up to 2 more per turn, and code refuses the rest.

@@ -37,6 +37,7 @@ Code: `src/schemas.py` (the records), `src/course.py` (the loader).
 | `built_alone_gate` | `built_alone` only with no help, all tests passing, method OK and walkthrough passed. | gate 2 |
 | `progress_gate` | Progress is shown before a session closes. | gate 3 |
 | `mastery_gate` | `confirm_mastery` only after an unaided use after a real gap, in a later session. | gate 4 |
+| `stage skill` | One `SKILL.md` folder holding the teacher's instructions for a stage (`build`, `stuck`, `rebuild`, `card`). | part of the long teacher prompt |
 
 ## What the code does today
 
