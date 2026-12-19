@@ -221,6 +221,23 @@ Code: `src/agent/skills.py`. The `load_skill` action that calls it is wired in #
 
 ---
 
+## Checks on the way out
+
+**In plain words:** Before a hint or a chart reaches the learner, code checks it. A hint must not give away the fix. A chart must match the real run. If a check can't run, nothing goes out unchecked. The code is in `src/agent/checks_out.py`; the turn loop (#140) will call it.
+
+```
+hint  ──▶ leak_check ──▶ Jev: "does this give the fix?" ──▶ send / block
+chart ──▶ check_chart ──▶ numbers vs the run (code) ──▶ stronger model ──▶ send / table
+```
+
+| Check | Passes when | Blocks when | Then |
+|---|---|---|---|
+| `leak_check` | Jev's P(gives fix) is under 0.5 | P is 0.5 or more, Jev is down, or Jev's answer is not a number from 0 to 1 | hint is held back |
+| `leak_check` at rung 5 | not checked (a tell may give the fix) | never | hint goes out |
+| `check_chart` | every label and value equals the measured run, and the stronger model agrees | a number is off, labels and values don't line up, the stronger model says no or is down | learner sees the measured table, not the chart |
+
+---
+
 ## Sandbox
 
 **In plain words:** When a learner presses Run, their code no longer runs on the web machine. It goes to a fresh Modal box with no network and no secrets, runs the tests there, and the box is destroyed. If the box can't be made, the learner sees "Run unavailable" and nothing runs locally.
