@@ -7,6 +7,7 @@ errors rather than swallowing malformed LLM output.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Literal
@@ -407,3 +408,46 @@ class Course(_Strict):
         if missing:
             raise ValueError(f"walkthrough_questions missing kinds: {sorted(missing)}")
         return self
+
+
+# ---------------------------------------------------------------------------
+# Teacher turn (#140): one small checked move per teacher reply.
+# ---------------------------------------------------------------------------
+
+FEEDBACK_MAX_WORDS = int(os.environ.get("FEEDBACK_MAX_WORDS", "40"))
+TEXT_MAX_WORDS = int(os.environ.get("TEXT_MAX_WORDS", "120"))
+
+
+class TeacherAction(str, Enum):
+    help = "help"
+    ask = "ask"
+    card = "card"
+    chart = "chart"
+    load_skill = "load_skill"
+
+
+class TeacherTurn(_Strict):
+    feedback: str
+    action: TeacherAction
+    rung: int = Field(ge=1, le=5)
+    text: str
+
+    @field_validator("feedback")
+    @classmethod
+    def _feedback_cap(cls, v: str) -> str:
+        if len(v.split()) > FEEDBACK_MAX_WORDS:
+            raise ValueError(f"feedback is over {FEEDBACK_MAX_WORDS} words")
+        return v
+
+    @field_validator("text")
+    @classmethod
+    def _text_cap(cls, v: str) -> str:
+        if len(v.split()) > TEXT_MAX_WORDS:
+            raise ValueError(f"text is over {TEXT_MAX_WORDS} words")
+        return v
+
+
+class GateLog(_Strict):
+    gate: Literal["shape", "try_first", "rung", "tool"]
+    attempt: int
+    reason: str

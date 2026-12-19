@@ -157,6 +157,12 @@ How to use it:
 - affects: `src/llm.py` (`teacher_chat_model`), `src/agent/middleware.py` (cost meter), `src/harness/cost.py`, `DEPLOY.md` (#138)
 - why: In plain words: the teacher starts on a free model so it costs $0 while we learn. Default is OpenRouter `z-ai/glm-5.3:free` (a placeholder); set provider/model with env vars, or switch to `anthropic`. Any model id ending `:free` is priced at $0, tokens still counted. The daily cap is checked before each call. The #106 evals decide when to move up.
 
+## D-025 · Teacher turn is gated in code, behind a flag, with a safe fallback
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: nothing; builds the gate half of D-022 and D-023 (#140)
+- affects: `src/agent/gate.py`, `src/agent/middleware.py`, `src/agent/teacher.py`, `src/server/app.py`, `DEPLOY.md`
+- why: In plain words: the teacher's reply is checked by code before the learner sees it, and a rejected reply is asked again (max 3), then replaced by a safe one. `ADAPTIVE_LEARNING_TEACHER=v2` turns it on; default `v1` keeps the old loop. `SAFE_TURN` is a plain "run your code first" question. Each rejection is logged as a `GateLog` row (shape, try_first, rung, tool). Shape is checked in `GateMiddleware` by parsing the JSON text, not through `create_agent` `response_format`, so it works on any model, including free ones with no native structured output.
+
 ## D-026 · Teacher instructions live in stage skill files
 - date: 2026-12-19 · status: active · source: owner (chat)
 - replaces: one long teacher prompt
