@@ -17,18 +17,20 @@ import json
 import statistics
 from collections import defaultdict
 
-# Anthropic list pricing, $/1M tokens (see shared model catalog).
-PRICING = {
-    "claude-opus-4-8": {"in": 5.00, "out": 25.00},
-    "claude-sonnet-4-6": {"in": 3.00, "out": 15.00},
-    "claude-haiku-4-5": {"in": 1.00, "out": 5.00},
-}
+from src.harness.cost import PRICES  # live LangSmith prices (24h cache, dated snapshots)
+
 MODEL = "claude-opus-4-8"
 
 
+def per_million(model: str) -> tuple[float, float]:
+    """(input, output) USD per 1M tokens, from the PriceBook. Raises ModelNotPriced."""
+    p_in, p_out = PRICES.price_for(model)
+    return p_in * 1e6, p_out * 1e6
+
+
 def cost(inp: int, out: int, model: str = MODEL) -> float:
-    p = PRICING[model]
-    return inp / 1e6 * p["in"] + out / 1e6 * p["out"]
+    p_in, p_out = PRICES.price_for(model)
+    return inp * p_in + out * p_out
 
 
 def load_calls() -> dict[str, list[tuple[int, int]]]:
@@ -96,12 +98,14 @@ def main() -> None:
 
     lines = []
     p = lines.append
+    in_m, out_m = per_million(MODEL)
+    haiku_in, haiku_out = per_million("claude-haiku-4-5")
 
     p("# Cost analysis\n")
     p("_All per-operation costs are computed from real token counts captured in "
       "`docs/traces/*.json` — actual LLM calls, not estimates. Pricing is "
-      f"Anthropic list price for **{MODEL}** ($5.00 / 1M input, $25.00 / 1M "
-      "output). Adaptive thinking is ON, which is included in the output "
+      f"the live LangSmith price for **{MODEL}** (${in_m:.2f} / 1M input, "
+      f"${out_m:.2f} / 1M output, read from the PriceBook on the run date). Adaptive thinking is ON, which is included in the output "
       "tokens below._\n")
 
     p("## Per-operation cost (measured)\n")
@@ -148,7 +152,7 @@ def main() -> None:
     graph_tokens = max(plan[0] - gen[0], 0)  # rough: plan carries graph, generate doesn't
     # If cached, repeated graph reads cost 0.1x instead of 1x. The graph is sent
     # in both diagnose and plan -> cache saves ~90% on the 2nd send.
-    cache_saving_per_session = graph_tokens * (PRICING[MODEL]["in"] - PRICING[MODEL]["in"] * 0.1) / 1e6
+    cache_saving_per_session = graph_tokens * (in_m - in_m * 0.1) / 1e6
     p(f"**1. Prompt-cache the learning graph.** The graph (~{graph_tokens:,.0f} "
       f"input tokens) is re-sent on every diagnose/plan/judge call within a "
       f"session. Caching it (cache reads cost ~0.1x) saves roughly "
@@ -164,7 +168,7 @@ def main() -> None:
     judge_opus = cost(judge_in, judge_out, "claude-opus-4-8")
     judge_haiku = cost(judge_in, judge_out, "claude-haiku-4-5")
     p(f"**2. Run judges on a cheaper model.** The three judges cost "
-      f"${judge_opus:.3f}/case on Opus. On Haiku 4.5 ($1/$5) they'd cost "
+      f"${judge_opus:.3f}/case on Opus. On Haiku 4.5 (${haiku_in:.0f}/${haiku_out:.0f}) they'd cost "
       f"${judge_haiku:.3f}/case — a **{(1 - judge_haiku / judge_opus) * 100:.0f}% "
       f"cut** on the eval half of the bill. Judges apply tight rubrics with "
       f"deterministic signals pre-computed, so a smaller model is defensible "

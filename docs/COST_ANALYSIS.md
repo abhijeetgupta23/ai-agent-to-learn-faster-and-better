@@ -1,6 +1,6 @@
 # Cost analysis
 
-_All per-operation costs are computed from real token counts captured in `docs/traces/*.json` — actual LLM calls, not estimates. Pricing is Anthropic list price for **claude-opus-4-8** ($5.00 / 1M input, $25.00 / 1M output). Adaptive thinking is ON, which is included in the output tokens below._
+_All per-operation costs are computed from real token counts captured in `docs/traces/*.json` — actual LLM calls, not estimates. Pricing is the live LangSmith price for **claude-opus-4-8** ($5.00 / 1M input, $25.00 / 1M output, read from the PriceBook when the script is run). Adaptive thinking is ON, which is included in the output tokens below._
 
 ## Per-operation cost (measured)
 
@@ -67,4 +67,4 @@ Roughly a **33% reduction** on learner-facing cost, before touching diagnose/pla
 
 - Numbers reflect adaptive thinking ON (the default), which adds output tokens — it's what makes the agent's reasoning auditable. Turning it off is cheaper but reverts to a black box.
 - Sample size is small (the captured traces). Treat per-call costs as ±20%; the *structure* (graph caching + tiered models is the big lever) holds regardless.
-- List pricing; volume/commitment discounts and batch API (50% off, for non-interactive eval runs) are not modeled.
+- LangSmith price-map rates (they match Anthropic list pricing for Claude); volume/commitment discounts and batch API (50% off, for non-interactive eval runs) are not modeled.

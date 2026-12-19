@@ -28,6 +28,8 @@ Code: `src/schemas.py` (the records), `src/course.py` (the loader).
 | tutor move / `TutorMove` | One action the model picks per turn from the fixed list of 11. | move |
 | `TutorMoveLog` | One row per move: move, skill, gate, allowed, reason, tokens, `cost_usd`. | `MoveLog` |
 | `cost_usd` | Cost of a move in US dollars. | `cost` |
+| `PriceBook` | The live list of model prices (`src/harness/prices.py`): fetched from LangSmith, kept a day, saved as dated snapshots. A model with no price is refused before the call (`ModelNotPriced`). | `PRICING` table |
+| call log | `calls.jsonl`: one line of token counts per model call, so `cost.recompute_day` can re-price a past day. | — |
 | `TutorHelpLog` | One row per help given (`explain`, `example`, `hint`, `fix`). | `HelpLedger` |
 | `SkillUseLog` | One row per use of a skill: gap in days, help used, unaided. | `ConceptUse` |
 | `MasteryLog` | One row per mastery decision (`confirmed`). | `MasteryEvent` |

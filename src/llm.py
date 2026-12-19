@@ -267,6 +267,7 @@ def complete_json(
     `label` identifies which decision this call drives (e.g. "diagnose",
     "plan") and shows up in the trace.
     """
+    cost.PRICES.require(model)  # refuse an unpriced model before any request
     schema_json = json.dumps(schema.model_json_schema(), indent=2)
     system_full = (
         f"{system}\n\n"
@@ -384,6 +385,7 @@ def complete_text(
     model: str = DEFAULT_MODEL,
     max_tokens: int = 4000,
 ) -> str:
+    cost.PRICES.require(model)  # refuse an unpriced model before any request
     t0 = time.perf_counter()
     text, thinking, usage = call_with_retries(
         lambda: _generate(model=model, max_tokens=max_tokens, system=system, user=user),
@@ -447,6 +449,7 @@ def generate_chart_png(instruction: str, *, max_tokens: int = 4096) -> bytes | N
     """
     if not CHARTS_ENABLED:
         return None
+    cost.PRICES.require(CHART_MODEL)  # refuse an unpriced model before any request
     client = get_client()
     file_ids: list[str] = []
     # The model occasionally ends its turn after one bash step, before the
@@ -507,6 +510,7 @@ def ask_jev(code: str, questions: list, *, model: str = JEV_MODEL) -> dict[str, 
 
     The SDK is imported here so importing src.llm never needs the key or network.
     """
+    cost.PRICES.require(model)  # before the try: must not be wrapped as JevError
     try:
         from typesafe_sdk import TypeSafeClient
 
@@ -526,11 +530,17 @@ def ask_jev(code: str, questions: list, *, model: str = JEV_MODEL) -> dict[str, 
         answers = {qid: response.nouls[qid].noul for qid in qs}
     except Exception as exc:  # SDK errors, timeouts, missing key, missing answers
         raise JevError(f"Jev call failed: {type(exc).__name__}: {exc}") from exc
-    # Count Jev spend like every other model call. Jev has no price in cost.PRICING
-    # yet, so it is charged at the fallback price: over-counts, never under-counts.
+    # Count Jev spend like every other model call. Jev is priced from the
+    # LangSmith map; a name with no price raises ModelNotPriced (nothing is guessed).
     usage = getattr(response, "usage", None)
-    cost.record(getattr(response, "model", None) or model, {
+    jev_usage = {
         "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
         "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
-    })
+    }
+    try:
+        cost.record(getattr(response, "model", None) or model, jev_usage)
+    except cost.ModelNotPriced:
+        # The API's own name for the model may differ; the call is already paid for,
+        # so charge it at the price of the name we asked for (checked before the call).
+        cost.record(model, jev_usage)
     return answers
