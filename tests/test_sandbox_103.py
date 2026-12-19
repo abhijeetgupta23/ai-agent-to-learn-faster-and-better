@@ -18,8 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from src.checks import run_tests
-RunUnavailable = getattr(__import__("src.checks", fromlist=["x"]), "RunUnavailable", None) or type("RunUnavailableMissing", (Exception,), {})
+from src.checks import RunUnavailable, run_tests
 from src.schemas import TestFailure
 
 REFUND = Path(__file__).resolve().parent.parent / "courses/support_bot/milestones/02_refund"
