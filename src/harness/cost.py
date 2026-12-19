@@ -44,7 +44,21 @@ PRICING: dict[str, dict[str, float]] = {
 _FALLBACK = PRICING["claude-opus-4-8"]
 
 
+class BudgetExceeded(Exception):
+    """Raised before a model call when the day's spend has reached the cap."""
+
+
+def check_daily_cap(cap_usd: float) -> None:
+    """Refuse a call (before it is made) once today's spend has reached `cap_usd`."""
+    spent = DAILY.today_usd()
+    if spent >= cap_usd:
+        raise BudgetExceeded(f"daily budget reached: ${spent:.2f} of ${cap_usd:.2f}")
+
+
 def usd_for(usage: dict, model: str) -> float:
+    # Free-tier models (OpenRouter ":free") cost nothing; tokens are still counted by callers.
+    if model.endswith(":free"):
+        return 0.0
     p = PRICING.get(model, _FALLBACK)
     inp = usage.get("input_tokens", 0)
     out = usage.get("output_tokens", 0)
