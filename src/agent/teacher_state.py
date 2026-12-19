@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from src.schemas import GateLog
 
 MAX_RUNG = 5
+MAX_HISTORY = 20  # messages kept between turns until #139 saves sessions
 
 
 @dataclass
@@ -16,6 +17,13 @@ class TeacherState:
     rung_allowed: int = 0
     before_after_shown: bool = False
     gate_log: list[GateLog] = field(default_factory=list)
+    context: str = ""  # what the learner is working on, shown to the model each turn
+    history: list[tuple[str, str]] = field(default_factory=list)  # (role, text), newest last
+
+    def remember(self, role: str, text: str) -> None:
+        """Keep the conversation across turns, trimmed to the last MAX_HISTORY entries."""
+        self.history.append((role, text))
+        del self.history[:-MAX_HISTORY]
 
     def record_run(self) -> None:
         self.runs += 1
@@ -31,3 +39,4 @@ class TeacherState:
         self.runs = 0
         self.rung_allowed = 0
         self.before_after_shown = False
+        self.history.clear()

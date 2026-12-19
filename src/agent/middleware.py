@@ -11,16 +11,21 @@ from pydantic import ValidationError
 from src.agent.gate import check_turn
 from src.agent.teacher_state import TeacherState
 from src.harness import cost
-from src.schemas import GateLog, TeacherAction, TeacherTurn
+from src.schemas import TEXT_MAX_WORDS, GateLog, TeacherAction, TeacherTurn
 
 MAX_ATTEMPTS = 3
 
-SAFE_TURN = TeacherTurn(
-    feedback="",
-    action=TeacherAction.ask,
-    rung=1,
-    text="Run your code and tell me what you see first.",
-)
+_SAFE_TEXT = "Run your code and tell me what you see first."
+
+# Built under the configured word cap, so a small TEXT_MAX_WORDS can't stop the
+# server from importing this module (Codex on PR 147).
+def safe_turn(cap: int = TEXT_MAX_WORDS) -> TeacherTurn:
+    """The fixed fallback turn, cut to `cap` words."""
+    text = " ".join(_SAFE_TEXT.split()[: max(1, cap)])
+    return TeacherTurn.model_construct(feedback="", action=TeacherAction.ask, rung=1, text=text)
+
+
+SAFE_TURN = safe_turn()
 
 
 def _usage_dict(msg: AIMessage) -> dict:

@@ -435,10 +435,14 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     st = sess["state"]
                     piece = str(st.get("current_step") or st.get("current_concept") or "default")
                     tstate = sess["teacher_state"] = TeacherState(piece_id=piece)
+                context = str(sess["state"].get("current_step") or "")
                 turn = yield from _thinking_events(
-                    "agent", lambda: run_teacher_turn(tstate, message), meter
+                    "agent", lambda: run_teacher_turn(tstate, message, context=context), meter
                 )
                 yield _sse_event("teacher_turn", turn.model_dump(mode="json"))
+                # The demo page renders agent_text today; keep it working until it
+                # renders teacher_turn itself (Codex on PR 147).
+                yield _sse_event("agent_text", {"text": turn.text})
             else:
                 yield from _agent_events(sess["state"], message, meter)
             sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd

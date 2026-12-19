@@ -167,3 +167,39 @@ def test_server_teacher_flag_defaults_to_v1(monkeypatch):
     from src.server import app
 
     assert getattr(app, "TEACHER_VERSION", "v1") == "v1"
+
+
+def test_context_and_conversation_reach_the_model_on_later_turns():
+    """Codex on PR 147: the lesson and earlier replies must reach the model."""
+    from src.agent.teacher import run_teacher_turn
+
+    state = _state()
+    m1 = _fake(_turn(text="What does the test expect?"))
+    run_teacher_turn(state, "I ran it, 2 tests fail", model=m1, context="Piece: parse the CSV header")
+    assert "parse the CSV header" in m1.seen[0]
+
+    m2 = _fake(_turn(text="Which line reads the header?"))
+    run_teacher_turn(state, "It expects a list of names", model=m2)
+    assert "parse the CSV header" in m2.seen[0]
+    assert "What does the test expect?" in m2.seen[0]
+    assert "I ran it, 2 tests fail" in m2.seen[0]
+
+
+def test_history_is_trimmed_and_reset_on_new_piece():
+    from src.agent.teacher_state import MAX_HISTORY
+
+    state = _state()
+    for i in range(MAX_HISTORY + 5):
+        state.remember("learner", f"m{i}")
+    assert len(state.history) == MAX_HISTORY
+    state.new_piece("next")
+    assert state.history == []
+
+
+def test_safe_turn_fits_a_small_word_cap():
+    """Codex on PR 147: a small TEXT_MAX_WORDS must not break importing the middleware."""
+    from src.agent.middleware import safe_turn
+
+    t = safe_turn(5)
+    assert len(t.text.split()) <= 5
+    assert t.action.value == "ask" and t.rung == 1

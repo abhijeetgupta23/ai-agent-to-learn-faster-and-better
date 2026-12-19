@@ -32,12 +32,33 @@ def build_teacher(state: TeacherState, model=None):
     )
 
 
-def run_teacher_turn(state: TeacherState, message: str, model=None) -> TeacherTurn:
-    """Run one turn and return a TeacherTurn that passed the shape check and the gate."""
+def _messages(state: TeacherState, message: str) -> list:
+    """Lesson context, then the kept conversation, then the new learner message."""
+    msgs: list = []
+    if state.context:
+        msgs.append(HumanMessage(content=f"Lesson context:\n{state.context}"))
+        msgs.append(AIMessage(content='{"feedback": "", "action": "ask", "rung": 1, "text": "Ready."}'))
+    for role, text in state.history:
+        msgs.append(AIMessage(content=text) if role == "teacher" else HumanMessage(content=text))
+    msgs.append(HumanMessage(content=message))
+    return msgs
+
+
+def run_teacher_turn(
+    state: TeacherState, message: str, model=None, context: str | None = None
+) -> TeacherTurn:
+    """Run one turn and return a TeacherTurn that passed the shape check and the gate.
+
+    The lesson context and the conversation so far are sent each turn (Codex on PR 147).
+    """
+    if context is not None:
+        state.context = context
     agent = build_teacher(state, model)
-    result = agent.invoke({"messages": [HumanMessage(content=message)]})
+    result = agent.invoke({"messages": _messages(state, message)})
     last = next(m for m in reversed(result["messages"]) if isinstance(m, AIMessage))
     turn = parse_turn(_text_of(last))
     if turn.action == TeacherAction.card:
         state.before_after_shown = True
+    state.remember("learner", message)
+    state.remember("teacher", turn.model_dump_json())
     return turn
