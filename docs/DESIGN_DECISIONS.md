@@ -150,3 +150,9 @@ How to use it:
 - replaces: `progress_gate` (before session close)
 - affects: gates (#140), the "not shown yet" flag in state
 - why: the owner wants the agent to pick the moment that fits the learner. Code keeps a "not shown yet" flag so it is never skipped silently. Three hard gates remain.
+
+## D-027 · Nothing unchecked goes out: leak check and chart check fail closed
+- date: 2026-12-19 · status: active · source: owner (story #142)
+- replaces: none (builds on D-019)
+- affects: `src/agent/checks_out.py`; wired into the turn loop in #140
+- why: a hint that gives the fix, or a chart with wrong numbers, hurts the learner. Jev checks hints below rung 5; code checks chart numbers against the run, then a stronger model checks the claims. If a judge is down, the hint is blocked and the chart becomes the measured table.

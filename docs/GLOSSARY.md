@@ -22,6 +22,8 @@ Code: `src/schemas.py` (the records), `src/course.py` (the loader).
 | method check / `check_method` | `LoadedCourse.check_method` sends the milestone's method questions to Jev (one call, code never run) and returns a `JudgeReview`. | red-flag scan |
 | `JudgeIssue` | One method question answered the wrong way: `question_id` and `probability` of the wrong answer. | `RedFlag` |
 | Jev | The calibrated yes/no judge (`src.llm.ask_jev`) that gives P(yes) for each method question. Failures raise `JevError`. | |
+| leak check / `leak_check` | Asks Jev whether a hint gives the fix away; blocks at P >= 0.5 or if Jev is down. Skipped at rung 5. | |
+| chart judge / `check_chart` | Checks chart numbers against the measured run, then asks a stronger model; on any failure the learner gets the measured table. | |
 | `check_submission` | `LoadedCourse.check_submission` runs the milestone's tests on her code, several runs, in a throwaway folder; returns a `TestResult`. | |
 | `JudgeReview` | The separate model's verdict on method: `method_ok`, notes, model name. | `JudgeVerdict` |
 | `judge_rubric` | The course's criteria the judge uses. | judge rubric (loose) |
