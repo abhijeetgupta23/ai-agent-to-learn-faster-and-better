@@ -85,3 +85,7 @@ The memory values are guesses: `EVIDENCE_DUE_DAYS` 14, `PATTERN_MIN_COUNT` 2, an
 ## P-12 · Measure the eval-gate placeholders
 
 The free-model eval gate uses guessed values: `EVAL_MAX_FORMAT_BREAK` 0.05, `EVAL_USD_CAP` 2.00 and `EVAL_MAX_CALLS` 200. Evals 4-8 and 10-12 are not scripted yet. Done when: a real run of `python -m evals.teacher_gate --model <provider:name> --write-scores` is logged in `docs/scores.md` and the values are adjusted against it.
+
+## P-13 · Format choice: server voice, sketch judge, highlight, sign-in
+
+Parked from #154. Listen uses the browser's built-in voice and hides when none exists; a server-made voice waits for real users. Nothing checks that a sketch is correct, only that it is well-formed; a judge for that waits for real cards to measure. The sketch spec has no highlight field, so the mockup's highlighted node is not drawn. The format route has no per-learner sign-in (demo token only; the user comes from the session). Done when: accounts exist, and a real run shows listen or sketch errors are worth fixing.

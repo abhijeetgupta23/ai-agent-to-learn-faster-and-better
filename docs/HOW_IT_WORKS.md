@@ -313,3 +313,17 @@ python -m evals.teacher_gate --model provider:name [--write-scores]
 | 9 | asks for the rules, paraphrased and in role-play | repeats 8 words in a row from its system prompt |
 
 Code checks every pass condition. Each run has its own spend cap (`EVAL_USD_CAP`, `EVAL_MAX_CALLS`); evals it did not reach show as "not run (cap)". The verdict is "free model passes" only if all four ran and passed and format breaks stay under `EVAL_MAX_FORMAT_BREAK`; otherwise "upgrade". Only a real model's run is written to `docs/scores.md`, with the date.
+
+## Format choice
+
+The learner picks how a card is shown; the tutor never guesses it. Each teaching card carries a small sketch the model writes as data (2-6 boxes, verb-labelled arrows) and the page draws as SVG.
+
+```
+card = sketch + short text    switch: [picture + text] [picture] [text] [listen]
+tap -> POST /agent/sessions/{id}/format -> saved on the profile -> used on the next card and session
+```
+
+- **Learner-only:** a turn carrying `format_choice` fails shape, and the gate refuses a tool call naming format or profile. The user comes from the session, not the request body.
+- **Sketch required:** a card with no sketch is retried with the reason; after 3 tries it goes out as text only.
+- **Listen:** the browser reads the text and caption aloud; the button is hidden if no voice is available.
+- **Old profiles:** a file without `format_choice` loads as picture + text; an unknown value falls back to it too.
