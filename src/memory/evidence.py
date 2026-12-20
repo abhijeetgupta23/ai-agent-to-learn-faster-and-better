@@ -6,6 +6,7 @@ method here that writes skill state: only the grader may do that.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -38,7 +39,10 @@ class EvidenceStore:
             (self.root / d).mkdir(parents=True, exist_ok=True)
 
     def _path(self, folder: str, user: str, ext: str) -> Path:
-        return self.root / folder / f"{_SAFE.sub('_', user)}.{ext}"
+        # Readable prefix plus a digest of the full id, so "alice+demo" and "alice_demo"
+        # never share a file.
+        digest = hashlib.sha256(user.encode("utf-8")).hexdigest()[:16]
+        return self.root / folder / f"{_SAFE.sub('_', user)}-{digest}.{ext}"
 
     # --- evidence rows ----------------------------------------------------
 

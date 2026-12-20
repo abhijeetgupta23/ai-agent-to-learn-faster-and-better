@@ -55,10 +55,9 @@ class TeacherState:
         del self.history[:-MAX_HISTORY]
 
     def record_run(self, passed: int | None = None, total: int | None = None) -> None:
-        """Count a run; with test counts, also save one dated run row."""
+        """Count a run and save one dated run row; test counts only when a runner measured them."""
         self.runs += 1
-        if passed is not None and total is not None:
-            self._save(lambda s: s.add_run(self.user_id, self.piece_id, self.concept_ids, passed, total))
+        self._save(lambda s: s.add_run(self.user_id, self.piece_id, self.concept_ids, passed, total))
 
     def press_stuck(self) -> int:
         """Raise the allowed help rung by one (max 5), only after at least one run."""
@@ -73,7 +72,8 @@ class TeacherState:
 
         Stopgap until the run route (#129) reports real runs with record_run().
         """
-        self.record_run(int(bool(correct)), 1)
+        # A self-reported answer is an attempt, never a measured test result (no counts).
+        self.record_run()
         if not correct:
             self.press_stuck()
 

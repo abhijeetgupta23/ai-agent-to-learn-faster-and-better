@@ -82,7 +82,7 @@ def test_evidence_survives_a_new_store_object_and_is_per_user(store, tmp_path):
 
 def test_a_corrupt_line_is_skipped_not_fatal(store, tmp_path):
     store.add_run("u", "p1", ["c1"], 3, 3, at=NOW)
-    path = next(tmp_path.rglob("u.jsonl"))
+    path = next(tmp_path.rglob("u-*.jsonl"))
     with open(path, "a") as f:
         f.write("{this is not json\n")
     store.add_help("u", "p1", ["c1"], rung=1, at=NOW)
@@ -311,3 +311,22 @@ def test_starting_a_piece_sets_rung_allowed_from_evidence_and_help_still_needs_a
     assert fresh.rung_allowed == 2
     turn = TeacherTurn(feedback="ok", action="help", rung=1, text="hint")
     assert check_turn(turn, fresh)  # no run yet, still refused
+
+
+# Codex review on PR 153.
+def test_similar_user_ids_never_share_notes_or_profiles(store):
+    store.add_note("alice+demo", "struggles with slicing")
+    assert store.notes("alice_demo") == []
+
+
+def test_self_reported_answer_is_a_run_without_test_counts(tmp_path):
+    from src.agent.teacher_state import TeacherState
+    from src.memory.evidence import EvidenceStore
+    from src.memory.patterns import prior_level
+
+    state = TeacherState(piece_id="p1", user_id="u", concept_ids=["c1"])
+    state.record_answer(True)
+    rows = EvidenceStore().rows("u")
+    assert [r.kind for r in rows] == ["run"]
+    assert rows[0].tests_passed is None and rows[0].tests_total is None
+    assert prior_level(rows, "c1") == "seen"
