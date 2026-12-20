@@ -13,6 +13,9 @@ def check_turn(turn: TeacherTurn, state: TeacherState, tool_calls: Sequence[dict
     reasons: list[str] = []
     for call in tool_calls:
         name = call.get("name", "?") if isinstance(call, dict) else "?"
+        if "skill" in str(name).lower():
+            reasons.append(f"tool call '{name}' is refused: skill state is grader-only")
+            continue
         reasons.append(f"tool call '{name}' is not allowed: the teacher binds no tools, reply with a TeacherTurn only")
     if turn.action == TeacherAction.help:
         if state.runs == 0:
