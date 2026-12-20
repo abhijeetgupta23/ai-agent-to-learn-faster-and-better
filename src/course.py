@@ -15,6 +15,7 @@ from pydantic import PrivateAttr, ValidationError
 
 import src.llm as llm
 from src.checks import run_tests
+from src.redact import redact
 from src.schemas import Course, JudgeIssue, JudgeReview, Submission, TestResult
 
 COURSE_FILE = "course.json"
@@ -67,7 +68,7 @@ class LoadedCourse(Course):
         """
         m = self._milestone(milestone_id)
         try:
-            answers = llm.ask_jev(submission.content, m.method_questions)
+            answers = llm.ask_jev(redact(submission.content).text, m.method_questions)
         except Exception as exc:
             raise llm.JevError(f"Jev call failed: {type(exc).__name__}: {exc}") from exc
         issues = []
