@@ -136,7 +136,13 @@ def test_before_after_flag_starts_false_and_flips_on_card_turn():
     assert state.before_after_shown is False
     _run(state, _fake(_turn("ask")))
     assert state.before_after_shown is False
-    _run(state, _fake(_turn("card", 1, "Before and after.")))
+    card = json.loads(_turn("card", 1, "Before and after."))
+    card["diagram"] = {  # #154: a card must carry a sketch
+        "nodes": [{"id": "a", "label": "before"}, {"id": "b", "label": "after"}],
+        "edges": [{"src": "a", "dst": "b", "verb": "becomes"}],
+        "caption": "Before and after.",
+    }
+    _run(state, _fake(json.dumps(card)))
     assert state.before_after_shown is True
 
 
