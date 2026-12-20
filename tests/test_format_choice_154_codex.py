@@ -170,3 +170,24 @@ def test_a_wide_layer_wraps_on_narrow_screens_instead_of_squeezing_boxes():
           "process.stdout.write('ok');")
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
     assert out == "ok", out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_no_arrow_passes_through_a_box_when_a_layer_wraps():
+    # Codex round 8: on a narrow screen a wrapped layer's first row hid arrows to its later rows.
+    src = _src()
+    fn = src[src.index("let sketchSeq = 0;"):src.index("function sketchEl(")]
+    js = (_esc_source() + "\n" + fn + "\nconst kids=['Requests','Responses','Database','Services','Messages'];"
+          "const fan={nodes:[{id:'r',label:'Router'},...kids.map((l,i)=>({id:'k'+i,label:l}))],"
+          "edges:kids.map((l,i)=>({src:'r',dst:'k'+i,verb:'sends'})),caption:'x'};"
+          "const sink={nodes:[...fan.nodes,{id:'z',label:'Log'}],"
+          "edges:[...fan.edges,...kids.map((l,i)=>({src:'k'+i,dst:'z',verb:'writes'}))],caption:'x'};"
+          "for (const d of [fan, sink]) for (const w of [268, 340, 390, 600]) { const out=diagramSvg(d,w);"
+          "const rs=[...out.matchAll(/<rect class=\"sk-box\" x=\"([-\\d.]+)\" y=\"([-\\d.]+)\" width=\"([-\\d.]+)\" height=\"([-\\d.]+)\"/g)].map(m=>m.slice(1).map(Number));"
+          "const lines=[...out.matchAll(/<polyline class=\"sk-edge\" points=\"([^\"]+)\"/g)].map(m=>m[1].split(' ').map(p=>p.split(',').map(Number)));"
+          "for (const ps of lines) for (let i=0;i+1<ps.length;i++) for (let k=0;k<=60;k++) {"
+          "const x=ps[i][0]+(ps[i+1][0]-ps[i][0])*k/60, y=ps[i][1]+(ps[i+1][1]-ps[i][1])*k/60;"
+          "for (const [bx,by,bw,bh] of rs) if (x>bx+2&&x<bx+bw-2&&y>by+2&&y<by+bh-2) { process.stdout.write('through '+w+' '+x+','+y); process.exit(0); } } }"
+          "process.stdout.write('ok');")
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+    assert out == "ok", out

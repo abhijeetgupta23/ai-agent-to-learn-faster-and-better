@@ -1281,7 +1281,7 @@ function diagramSvg(d, availW) {
   const keys = Object.keys(cols).map(Number).sort((a, b) => a - b);
   const maxN = Math.max(...keys.map(k => cols[k].length));
   const skips = d.edges.filter(e => layer[e.dst] - layer[e.src] > 1);
-  const detourRoom = skips.length ? 18 + skips.length * 14 : 0;
+  let detourRoom = skips.length ? 18 + skips.length * 14 : 0;
   const wrap = (label, max) => {
     const lines = [""];
     label.split(/\s+/).forEach(w => { const l = lines[lines.length - 1]; if ((l + " " + w).trim().length > max && l) lines.push(w); else lines[lines.length - 1] = (l + " " + w).trim(); });
@@ -1292,8 +1292,17 @@ function diagramSvg(d, availW) {
   const vertical = availW - 2 * PAD - keys.length * WH < (keys.length - 1) * NEED_GAP;
   // On narrow screens a wide layer would squeeze boxes below their labels: keep boxes at least
   // MIN_W wide and wrap a crowded layer onto extra rows instead.
-  const MIN_W = 104, ROW_GAP = 14;
-  const perRow = vertical ? Math.max(1, Math.min(maxN, Math.floor((availW - 2 * PAD - detourRoom + GB) / (MIN_W + GB)))) : maxN;
+  const MIN_W = 104, ROW_GAP = 24;
+  const rowsFit = room => vertical ? Math.max(1, Math.min(maxN, Math.floor((availW - 2 * PAD - room + GB) / (MIN_W + GB)))) : maxN;
+  let perRow = rowsFit(detourRoom);
+  // A wrapped layer puts boxes in the way of arrows into or out of it: those arrows may need the
+  // side channel too, so make room for them (fewer per row can only keep the layer wrapped).
+  if (keys.some(k => cols[k].length > perRow)) {
+    const wraps = id => cols[layer[id]].length > perRow;
+    const may = d.edges.filter(e => layer[e.dst] - layer[e.src] > 1 || wraps(e.src) || wraps(e.dst)).length;
+    detourRoom = 18 + may * 14;
+    perRow = rowsFit(detourRoom);
+  }
   const W = vertical ? Math.min(180, Math.floor((availW - 2 * PAD - detourRoom - (perRow - 1) * GB) / perRow)) : WH;
   const lines = Object.create(null); let maxLines = 1;
   d.nodes.forEach(n => { lines[n.id] = wrap(n.label, Math.max(8, Math.floor((W - 16) / 9))); maxLines = Math.max(maxLines, lines[n.id].length); });
@@ -1317,7 +1326,7 @@ function diagramSvg(d, availW) {
       const span = inRow * LB + (inRow - 1) * GB;
       const a = layerStart[li] + row * (LA + ROW_GAP);
       const b = PAD + bShift + (across - span) / 2 + (ni % perRow) * (LB + GB);
-      pos[n.id] = { a, b, x: P(a, b).x, y: P(a, b).y };
+      pos[n.id] = { a, b, row, x: P(a, b).x, y: P(a, b).y };
     });
   });
   const ctr = id => ({ x: pos[id].x + (vertical ? LB : LA) / 2, y: pos[id].y + (vertical ? LA : LB) / 2 });
@@ -1354,13 +1363,17 @@ function diagramSvg(d, availW) {
   d.edges.forEach(e => {
     const a = ctr(e.src), b = ctr(e.dst);
     let p = clip(a, b), q = clip(b, a), mid, pts;
-    const blocked = layer[e.dst] - layer[e.src] > 1 &&
-      d.nodes.some(n => layer[n.id] > layer[e.src] && layer[n.id] < layer[e.dst] && hits(a, b, n.id));
-    if (blocked) { // elbow around the nodes in between, through the free channel past the last node
+    // Any box other than the two ends in the arrow's way (a layer in between, or an earlier row of a
+    // wrapped layer) would hide part of the arrow, so it must go around.
+    const blocked = d.nodes.some(n => n.id !== e.src && n.id !== e.dst && hits(p, q, n.id));
+    if (blocked) { // elbow around the boxes, through the free channel past the last box
       const ch = PAD + bShift + across + 14 + 14 * detour++;
       const sa = pos[e.src].a + LA, ta = pos[e.dst].a;
-      const s = P(sa, pos[e.src].b + LB / 2), g1 = P(sa + 14, pos[e.src].b + LB / 2), c1 = P(sa + 14, ch),
-        c2 = P(ta - 14, ch), g2 = P(ta - 14, pos[e.dst].b + LB * 0.8), t = P(ta, pos[e.dst].b + LB * 0.8);
+      // Leave and arrive through the gap next to the box: half a row gap inside a wrapped layer.
+      const out1 = sa + (pos[e.src].row < rowsOf(layer[e.src]) - 1 ? ROW_GAP / 2 : 14);
+      const in1 = ta - (pos[e.dst].row > 0 ? ROW_GAP / 2 : 14);
+      const s = P(sa, pos[e.src].b + LB / 2), g1 = P(out1, pos[e.src].b + LB / 2), c1 = P(out1, ch),
+        c2 = P(in1, ch), g2 = P(in1, pos[e.dst].b + LB * 0.8), t = P(ta, pos[e.dst].b + LB * 0.8);
       pts = [s, g1, c1, c2, g2, t];
       mid = { x: (c1.x + c2.x) / 2, y: (c1.y + c2.y) / 2 };
     } else {
