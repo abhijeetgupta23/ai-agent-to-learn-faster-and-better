@@ -349,6 +349,34 @@ class MethodQuestion(_Strict):
 
 class JudgeRubric(_Strict):
     criteria: list[str] = Field(min_length=1)
+    min_score: int = 0
+    max_score: int = 4
+    pass_score: int = 3
+
+    @model_validator(mode="after")
+    def _range_is_sane(self):
+        if not self.min_score <= self.pass_score <= self.max_score:
+            raise ValueError("rubric needs min_score <= pass_score <= max_score")
+        return self
+
+
+class RubricScore(_Strict):
+    """The teacher model's typed score for the open parts of a build (#141)."""
+
+    score: int
+    reason: str
+
+
+class JudgeVerdict(_Strict):
+    """Verdict plus the evidence: which worker decided and what each step found."""
+
+    passed: bool
+    decided_by: Literal["tests", "teacher", "stronger"]
+    tests_passed: int | None = None
+    tests_total: int | None = None
+    flags: list[str] = Field(default_factory=list)
+    score: int | None = None
+    steps: list[str] = Field(default_factory=list)
 
 
 class Milestone(_Strict):
