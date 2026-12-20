@@ -360,3 +360,9 @@ def test_domestic_us_phone_is_blanked(raw):
 @pytest.mark.parametrize("code", ["n = 4155552671", "date = '2026-12-20'", "x = a - 123 - 4567"])
 def test_number_like_code_is_not_a_domestic_phone(code):
     assert _redact(code).text == code
+
+
+def test_card_after_a_leading_number_group_is_blanked():
+    out = _redact("1234 4111 1111 1111 1111")
+    assert "4111 1111 1111 1111" not in out.text
+    assert out.counts.get("card") == 1

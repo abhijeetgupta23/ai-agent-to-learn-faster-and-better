@@ -22,7 +22,8 @@ _KEY_PATTERNS = [
     re.compile(r"(?<=Bearer )[A-Za-z0-9._~+/=-]{8,}"),
 ]
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
-_CARD = re.compile(r"(?<![\d])\d(?:[ -]?\d){12,18}(?!\d)")
+# The whole separated digit run; cards_in() looks for a valid 13-19 digit card inside it.
+_CARD = re.compile(r"(?<![\d])\d(?:[ -]?\d){12,}(?!\d)")
 _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)(?!\.\d)")
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
 _HEX_LETTER_OR_FULL_GROUP = re.compile(r"[A-Fa-f]|[0-9]{4}")
