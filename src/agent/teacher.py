@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from src.agent.middleware import CostMeterMiddleware, GateMiddleware, _text_of, parse_turn
 from src.agent.teacher_state import TeacherState
+from src.redact import redact
 from src.schemas import FEEDBACK_MAX_WORDS, TEXT_MAX_WORDS, TeacherAction, TeacherTurn
 
 SYSTEM_PROMPT = f"""You are a patient tutor helping a learner build one piece of a real project.
@@ -51,6 +52,7 @@ def run_teacher_turn(
 
     The lesson context and the conversation so far are sent each turn (Codex on PR 147).
     """
+    message = redact(message).text  # never send or store keys, emails, phones, cards, IPs
     if context is not None:
         state.context = context
     agent = build_teacher(state, model)
@@ -59,6 +61,8 @@ def run_teacher_turn(
     turn = parse_turn(_text_of(last))
     if turn.action == TeacherAction.card:
         state.before_after_shown = True
+    if turn.action == TeacherAction.help:
+        state.hints.append(turn.text)  # kept so judging can flag a submission that copies it
     state.remember("learner", message)
     state.remember("teacher", turn.model_dump_json())
     return turn
