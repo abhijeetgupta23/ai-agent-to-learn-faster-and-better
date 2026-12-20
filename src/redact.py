@@ -24,7 +24,8 @@ _KEY_PATTERNS = [
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 _CARD = re.compile(r"(?<![\d])\d(?:[ -]?\d){12,18}(?!\d)")
 _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)(?!\.\d)")
-_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+_HEX_LETTER_OR_FULL_GROUP = re.compile(r"[A-Fa-f]|[0-9]{4}")
 _VERSION_BEFORE = re.compile(r"version\w*\s*[=:]\s*[\"']?$", re.I)
 _PHONES = [
     re.compile(r"(?<![\w+])\+\d{1,3}[\s.-]?(?:\(?\d{1,5}\)?[\s.-]?){1,5}\d(?!\d)"),
@@ -79,14 +80,20 @@ def redact(text: str) -> Redaction:
         parts = m.group(0).split(".")
         if any(int(x) > 255 for x in parts):
             return True
-        ip = ipaddress.IPv4Address(m.group(0))
-        if ip.is_loopback or ip.is_unspecified:
+        # Leading zeros (192.168.001.1) are not valid for ipaddress but still read as an
+        # address, so they are blanked rather than allowed to raise.
+        octets = [int(x) for x in parts]
+        if octets[0] == 127 or octets == [0, 0, 0, 0]:
             return True
         return bool(_VERSION_BEFORE.search(m.string[max(0, m.start() - 24):m.start()]))
 
     sub(_IPV4, "ip", "[IP]", keep_v4)
 
     def keep_v6(m: re.Match) -> bool:
+        # Two colons alone also match code such as a[1::2]; only treat it as an address
+        # when a group has a hex letter or four digits (fe80::abcd, ::1234).
+        if m.group(0).count(":") < 3 and not _HEX_LETTER_OR_FULL_GROUP.search(m.group(0)):
+            return True
         try:
             ip = ipaddress.IPv6Address(m.group(0))
         except ValueError:
@@ -94,6 +101,10 @@ def redact(text: str) -> Redaction:
         return ip.is_loopback or ip.is_unspecified
 
     sub(_IPV6, "ip", "[IP]", keep_v6)
+    def too_short(m: re.Match) -> bool:
+        # A real number with a country code has at least 8 digits; "+123" in code is not one.
+        return len(re.sub(r"\D", "", m.group(0))) < 8
+
     for p in _PHONES:
-        sub(p, "phone", "[PHONE]")
+        sub(p, "phone", "[PHONE]", too_short)
     return Redaction(text=text, counts=counts)

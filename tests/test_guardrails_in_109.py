@@ -306,3 +306,26 @@ def test_route_redirects_off_topic_before_the_model(monkeypatch):
     r, called = _post(monkeypatch, "tell me a joke", _jev(off=0.9))
     assert called == []
     assert guard_in.OFF_TOPIC_REPLY in r.text and "turn_done" in r.text
+
+
+# Codex review on PR 151: edge cases that used to raise, slip through or over-match.
+def test_ipv4_with_leading_zeros_is_blanked_without_raising():
+    out = _redact("server at 192.168.001.1 is down")
+    assert "192.168.001.1" not in out.text
+    assert out.counts.get("ip") == 1
+
+
+def test_compressed_ipv6_with_two_colons_is_blanked():
+    for addr in ("fe80::abcd", "::1234"):
+        out = _redact(f"host {addr} failed")
+        assert addr not in out.text, addr
+
+
+def test_python_slice_is_not_an_ipv6_address():
+    code = "evens = items[0::2]"
+    assert _redact(code).text == code
+
+
+def test_short_plus_number_in_code_is_not_a_phone():
+    code = "return value +123"
+    assert _redact(code).text == code
