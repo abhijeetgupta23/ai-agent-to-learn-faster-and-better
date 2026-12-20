@@ -1281,7 +1281,13 @@ function diagramSvg(d, availW) {
   const keys = Object.keys(cols).map(Number).sort((a, b) => a - b);
   const maxN = Math.max(...keys.map(k => cols[k].length));
   const skips = d.edges.filter(e => layer[e.dst] - layer[e.src] > 1);
-  let detourRoom = skips.length ? 18 + skips.length * 14 : 0;
+  // A detoured verb sits on the side channel: keep room for half its longest word on each side of
+  // the channel, so even a narrow screen can fit it (one word per line) clear of the boxes.
+  let lbl = 0;
+  const roomFor = es => {
+    lbl = vertical && es.length ? Math.max(...es.map(e => Math.max(...e.verb.split(/\s+/).map(w => Math.ceil((w.length * 7.4 + 12) / 2))))) : 0;
+    return es.length ? 18 + es.length * 14 + 2 * lbl : 0;
+  };
   const wrap = (label, max) => {
     const lines = [""];
     label.split(/\s+/).forEach(w => { const l = lines[lines.length - 1]; if ((l + " " + w).trim().length > max && l) lines.push(w); else lines[lines.length - 1] = (l + " " + w).trim(); });
@@ -1290,6 +1296,7 @@ function diagramSvg(d, availW) {
   // Wide enough to lay the layers side by side with room for the verbs between them?
   const WH = 160, NEED_GAP = 96;
   const vertical = availW - 2 * PAD - keys.length * WH < (keys.length - 1) * NEED_GAP;
+  let detourRoom = roomFor(skips);
   // On narrow screens a wide layer would squeeze boxes below their labels: keep boxes at least
   // MIN_W wide and wrap a crowded layer onto extra rows instead.
   const MIN_W = 104, ROW_GAP = 24;
@@ -1299,8 +1306,7 @@ function diagramSvg(d, availW) {
   // side channel too, so make room for them (fewer per row can only keep the layer wrapped).
   if (keys.some(k => cols[k].length > perRow)) {
     const wraps = id => cols[layer[id]].length > perRow;
-    const may = d.edges.filter(e => layer[e.dst] - layer[e.src] > 1 || wraps(e.src) || wraps(e.dst)).length;
-    detourRoom = 18 + may * 14;
+    detourRoom = roomFor(d.edges.filter(e => layer[e.dst] - layer[e.src] > 1 || wraps(e.src) || wraps(e.dst)));
     perRow = rowsFit(detourRoom);
   }
   const W = vertical ? Math.min(180, Math.floor((availW - 2 * PAD - detourRoom - (perRow - 1) * GB) / perRow)) : WH;
@@ -1367,7 +1373,7 @@ function diagramSvg(d, availW) {
     // wrapped layer) would hide part of the arrow, so it must go around.
     const blocked = d.nodes.some(n => n.id !== e.src && n.id !== e.dst && hits(p, q, n.id));
     if (blocked) { // elbow around the boxes, through the free channel past the last box
-      const ch = PAD + bShift + across + 14 + 14 * detour++;
+      const ch = PAD + bShift + across + 14 + lbl + 14 * detour++;
       const sa = pos[e.src].a + LA, ta = pos[e.dst].a;
       // Leave and arrive through the gap next to the box: half a row gap inside a wrapped layer.
       const out1 = sa + (pos[e.src].row < rowsOf(layer[e.src]) - 1 ? ROW_GAP / 2 : 14);
@@ -1381,24 +1387,42 @@ function diagramSvg(d, availW) {
       mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
     }
     out += `<polyline class="sk-edge" points="${pts.map(r => r.x + "," + r.y).join(" ")}" marker-end="url(#${aid})"/>`;
-    const tw = Math.ceil(e.verb.length * 7.4 + 12);
-    // Place the verb at the middle of its edge; if that spot is taken by another verb (edges that
-    // cross), slide it along the edge until it is free, so every relationship stays readable.
-    const free = c => !placed.some(r => Math.abs(r.x - c.x) < (r.w + tw) / 2 + 4 && Math.abs(r.y - c.y) < 24);
-    let at = null;
-    for (const t of [0.5, 0.32, 0.68, 0.2, 0.8, 0.42, 0.58]) {
-      const c = t === 0.5 ? mid : pointAt(pts, t);
-      if (free(c)) { at = c; break; }
+    // Place the verb at the middle of its edge; if that spot is taken (by a box, another verb or the
+    // sketch edge), slide it along the edge, then step sideways. If one line fits nowhere (a long
+    // verb on a narrow screen), try it on two lines, then one word per line.
+    const words = e.verb.split(/\s+/).filter(Boolean);
+    const layouts = [[e.verb]];
+    if (words.length > 1) {
+      const cut = words.length === 2 ? 1 : (words[0].length >= words[2].length ? 1 : 2);
+      layouts.push([words.slice(0, cut).join(" "), words.slice(cut).join(" ")]);
+      if (words.length > 2) layouts.push(words);
     }
-    // Short crossing edges may have no free spot along them: step sideways, then down, until free.
-    for (let k = 1; !at && k <= 12; k++) {
-      const c = { x: mid.x + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (tw / 2 + 8), y: mid.y + (k > 8 ? 24 : 0) };
-      if (free(c)) at = c;
+    let at = null, ls = layouts[0], tw = 0, th = 22;
+    for (const lay of layouts) {
+      ls = lay; tw = Math.max(...lay.map(l => Math.ceil(l.length * 7.4 + 12))); th = lay.length * 17 + 5;
+      const inside = c => c.x - tw / 2 >= 0 && c.x + tw / 2 <= vw && c.y - th / 2 >= 0 && c.y + th / 2 <= vh;
+      const onBox = c => d.nodes.some(n => { const r = pos[n.id];
+        return c.x + tw / 2 > r.x && c.x - tw / 2 < r.x + BW && c.y + th / 2 > r.y && c.y - th / 2 < r.y + BH; });
+      const free = c => inside(c) && !onBox(c) &&
+        !placed.some(r => Math.abs(r.x - c.x) < (r.w + tw) / 2 + 4 && Math.abs(r.y - c.y) < (r.h + th) / 2 + 2);
+      // Along the edge, middle first; a detour's ends (its legs in the gaps) come last.
+      for (const t of [0.5, 0.32, 0.68, 0.2, 0.8, 0.42, 0.58, 0.12, 0.88, 0.06, 0.94]) {
+        const c = t === 0.5 ? mid : pointAt(pts, t);
+        if (free(c)) { at = c; break; }
+      }
+      // Short crossing edges may have no free spot along them: step sideways, then down, until free.
+      for (let k = 1; !at && k <= 12; k++) {
+        const c = { x: mid.x + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (tw / 2 + 8), y: mid.y + (k > 8 ? 24 : 0) };
+        if (free(c)) at = c;
+      }
+      if (at) break;
     }
-    at = at || mid;
-    placed.push({ x: at.x, y: at.y, w: tw });
-    verbs += `<rect x="${at.x - tw / 2}" y="${at.y - 11}" width="${tw}" height="22" fill="#fff"/>` +
-      `<text class="sk-verb" x="${at.x}" y="${at.y}">${esc(e.verb)}</text>`;
+    // Nothing free: keep the narrowest label at the middle, pulled back inside the sketch.
+    at = at || { x: Math.min(Math.max(mid.x, tw / 2), vw - tw / 2), y: Math.min(Math.max(mid.y, th / 2), vh - th / 2) };
+    placed.push({ x: at.x, y: at.y, w: tw, h: th });
+    verbs += `<rect x="${at.x - tw / 2}" y="${at.y - th / 2}" width="${tw}" height="${th}" fill="#fff"/>` +
+      `<text class="sk-verb" x="${at.x}" y="${at.y - (ls.length - 1) * 8.5}">` +
+      ls.map((l, i) => `<tspan x="${at.x}" dy="${i ? 17 : 0}">${esc(l)}</tspan>`).join("") + `</text>`;
   });
   d.nodes.forEach(n => {
     const { x, y } = pos[n.id], ls = lines[n.id];

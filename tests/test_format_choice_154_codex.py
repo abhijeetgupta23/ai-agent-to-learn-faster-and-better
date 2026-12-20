@@ -191,3 +191,25 @@ def test_no_arrow_passes_through_a_box_when_a_layer_wraps():
           "process.stdout.write('ok');")
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
     assert out == "ok", out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_verb_labels_stay_inside_the_sketch():
+    # Codex round 9: a long verb on a detoured arrow ran past the right edge on a narrow screen.
+    src = _src()
+    fn = src[src.index("let sketchSeq = 0;"):src.index("function sketchEl(")]
+    js = (_esc_source() + "\n" + fn + "\nconst skip={nodes:[{id:'c',label:'Client'},{id:'s',label:'Server'},{id:'d',label:'Database'}],"
+          "edges:[{src:'c',dst:'s',verb:'calls'},{src:'s',dst:'d',verb:'queries'},{src:'c',dst:'d',verb:'reads directly from'}],caption:'x'};"
+          "const kids=['Requests','Responses','Database','Services','Messages'];"
+          "const fan={nodes:[{id:'r',label:'Router'},...kids.map((l,i)=>({id:'k'+i,label:l}))],"
+          "edges:kids.map((l,i)=>({src:'r',dst:'k'+i,verb:'hands work over to'})),caption:'x'};"
+          "for (const d of [skip, fan]) for (const w of [268, 300, 340, 390, 600, 900]) { const out=diagramSvg(d,w);"
+          "const [vw,vh]=out.match(/viewBox=\"0 0 ([\\d.]+) ([\\d.]+)\"/).slice(1).map(Number);"
+          "const rs=[...out.matchAll(/<rect x=\"([-\\d.]+)\" y=\"([-\\d.]+)\" width=\"([-\\d.]+)\" height=\"([\\d.]+)\" fill=\"#fff\"/g)].map(m=>m.slice(1).map(Number));"
+          "if (rs.length!==d.edges.length) { process.stdout.write('count '+rs.length); process.exit(0); }"
+          "const bs=[...out.matchAll(/<rect class=\"sk-box\" x=\"([-\\d.]+)\" y=\"([-\\d.]+)\" width=\"([-\\d.]+)\" height=\"([-\\d.]+)\"/g)].map(m=>m.slice(1).map(Number));"
+          "for (const [x,y,tw,th] of rs) { if (x<0||y<0||x+tw>vw+0.01||y+th>vh+0.01) { process.stdout.write('outside '+w+' '+x+'+'+tw+' > '+vw); process.exit(0); }"
+          "for (const [bx,by,bw,bh] of bs) if (x<bx+bw&&bx<x+tw&&y<by+bh&&by<y+th) { process.stdout.write('covers a box '+w+' '+x+','+y); process.exit(0); } } }"
+          "process.stdout.write('ok');")
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+    assert out == "ok", out
