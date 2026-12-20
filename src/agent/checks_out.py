@@ -22,6 +22,12 @@ _GIVES_FIX = MethodQuestion(
 )
 
 
+def valid_probability(p) -> bool:
+    """True only for a real number from 0 to 1 (not a bool, NaN, inf or out of range)."""
+    return (not isinstance(p, bool) and isinstance(p, (int, float)) and math.isfinite(p)
+            and 0.0 <= p <= 1.0)
+
+
 @dataclass
 class LeakVerdict:
     checked: bool
@@ -42,8 +48,7 @@ def leak_check(text: str, learner_code: str, rung: int, *, jev=None,
     except (JevError, KeyError, TypeError) as e:
         return LeakVerdict(True, True, None, f"leak check unavailable: {e}")
     # Fail closed on a malformed answer (NaN, out of range, not a number).
-    if isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p) \
-            or not 0.0 <= p <= 1.0:
+    if not valid_probability(p):
         return LeakVerdict(True, True, None, f"leak check unavailable: bad probability {p!r}")
     if p >= threshold:
         return LeakVerdict(True, True, p, "hint gives away the fix")
