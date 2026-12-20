@@ -366,3 +366,11 @@ def test_card_after_a_leading_number_group_is_blanked():
     out = _redact("1234 4111 1111 1111 1111")
     assert "4111 1111 1111 1111" not in out.text
     assert out.counts.get("card") == 1
+
+
+def test_long_digit_run_is_redacted_quickly():
+    import time
+
+    t = time.perf_counter()
+    _redact("1 " * 5000)
+    assert time.perf_counter() - t < 1.0

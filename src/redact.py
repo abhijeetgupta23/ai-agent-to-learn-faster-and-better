@@ -96,18 +96,30 @@ def redact(text: str) -> Redaction:
     sub(_EMAIL, "email", "[EMAIL]")
 
     def cards_in(run: str) -> str:
-        # The run is greedy, so a card followed by a CVV or another number fails Luhn as a
-        # whole. Try every start digit and the longest valid end from it.
-        starts = [i for i, ch in enumerate(run) if ch.isdigit() and (i == 0 or not run[i - 1].isdigit())]
-        for a in starts:
-            ends = [j for j in range(len(run), a, -1) if run[j - 1].isdigit()
-                    and (j == len(run) or not run[j].isdigit())]
-            for b in ends:
-                digits = re.sub(r"\D", "", run[a:b])
-                if 13 <= len(digits) <= 19 and _luhn(digits):
-                    bump("card")
-                    return run[:a] + "[CARD]" + cards_in(run[b:])
-        return run
+        # The run is greedy, so a card next to a CVV or another number fails Luhn as a
+        # whole. Try each group start with 19 down to 13 digits ending on a group end:
+        # at most 7 checks per start, so a long run stays linear.
+        pos = [i for i, ch in enumerate(run) if ch.isdigit()]
+        digits = "".join(run[i] for i in pos)
+        starts = {k for k, i in enumerate(pos) if i == 0 or not run[i - 1].isdigit()}
+        ends = {k for k, i in enumerate(pos) if i == len(run) - 1 or not run[i + 1].isdigit()}
+        out, last, k = [], 0, 0
+        while k < len(pos):
+            hit = None
+            if k in starts:
+                for n in range(19, 12, -1):
+                    e = k + n - 1
+                    if e in ends and _luhn(digits[k:e + 1]):
+                        hit = e
+                        break
+            if hit is None:
+                k += 1
+                continue
+            bump("card")
+            out.append(run[last:pos[k]] + "[CARD]")
+            last = pos[hit] + 1
+            k = hit + 1
+        return "".join(out) + run[last:]
 
     text = _CARD.sub(lambda m: cards_in(m.group(0)), text)
 
