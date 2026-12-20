@@ -18,6 +18,8 @@ def _env(monkeypatch, tmp_path):
     for k in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "EVIDENCE_DUE_DAYS", "PATTERN_MIN_COUNT"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(cost, "DAILY", cost.DailySpend(tmp_path / "daily_spend.json"))
+    # Code that builds its own store (TeacherState) must find the test's tmp store.
+    monkeypatch.setenv("ADAPTIVE_LEARNING_STORE_DIR", str(tmp_path))
 
 
 @pytest.fixture
