@@ -206,12 +206,11 @@
   .fmt-pill[aria-pressed="true"] { background: var(--board); color: var(--on-board); }
   .fmt-pill[hidden] { display: none; }
   .sketch { margin: 0 0 20px; background: #fff; padding: 12px 16px 14px; }
-  .sketch svg { display: block; width: 100%; height: auto; max-height: 460px; }
+  .sketch svg { display: block; max-width: 100%; height: auto; }
   .sketch .sk-box { fill: var(--tint); stroke: var(--board); stroke-width: 1.5; }
   .sketch .sk-node { font-size: 16px; font-weight: 600; fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
   .sketch .sk-edge { stroke: var(--board); stroke-width: 1.5; fill: none; }
-  .sketch .sk-verb { font-size: 15px; fill: var(--ink-2); text-anchor: middle; dominant-baseline: central;
-    paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+  .sketch .sk-verb { font-size: 14px; fill: var(--ink-2); text-anchor: middle; dominant-baseline: central; }
   .sketch figcaption { font-size: 15px; color: var(--ink-2); margin-top: 8px; }
   .tt-card { display: flex; flex-direction: column; }
   .tt-card > * { order: 2; }
@@ -1251,7 +1250,9 @@ function fmtSwitchEl(card) {
   return sw;
 }
 // Lay the sketch out in layers: left to right on wide screens, top to bottom on narrow ones.
-function diagramSvg(d, vertical) {
+// Drawn at the real column width (no scaling), so text stays at its CSS size.
+function diagramSvg(d, availW) {
+  const PAD = 14, GB = 24;
   const ids = d.nodes.map(n => n.id);
   const layer = {}; ids.forEach(i => layer[i] = 0);
   for (let k = 0; k < ids.length; k++) {
@@ -1260,51 +1261,100 @@ function diagramSvg(d, vertical) {
   const cols = {};
   d.nodes.forEach(n => (cols[layer[n.id]] = cols[layer[n.id]] || []).push(n));
   const keys = Object.keys(cols).map(Number).sort((a, b) => a - b);
-  const W = vertical ? 150 : 170, H = vertical ? 50 : 60, GA = vertical ? 64 : 90, GB = vertical ? 24 : 40, PAD = 20;
   const maxN = Math.max(...keys.map(k => cols[k].length));
-  const across = maxN * (vertical ? W : H) + (maxN - 1) * GB;
-  const along = keys.length * (vertical ? H : W) + (keys.length - 1) * GA;
-  const vw = (vertical ? across : along) + PAD * 2, vh = (vertical ? along : across) + PAD * 2;
+  const skips = d.edges.filter(e => layer[e.dst] - layer[e.src] > 1);
+  const detourRoom = skips.length ? 18 + skips.length * 14 : 0;
+  const wrap = (label, max) => {
+    const lines = [""];
+    label.split(/\s+/).forEach(w => { const l = lines[lines.length - 1]; if ((l + " " + w).trim().length > max && l) lines.push(w); else lines[lines.length - 1] = (l + " " + w).trim(); });
+    return lines;
+  };
+  // Wide enough to lay the layers side by side with room for the verbs between them?
+  const WH = 160, NEED_GAP = 96;
+  const vertical = availW - 2 * PAD - keys.length * WH < (keys.length - 1) * NEED_GAP;
+  const W = vertical ? Math.min(180, Math.floor((availW - 2 * PAD - (maxN - 1) * GB) / maxN)) : WH;
+  const lines = {}; let maxLines = 1;
+  d.nodes.forEach(n => { lines[n.id] = wrap(n.label, Math.max(8, Math.floor((W - 16) / 9))); maxLines = Math.max(maxLines, lines[n.id].length); });
+  const H = Math.max(vertical ? 52 : 56, maxLines * 19 + 18);
+  const LA = vertical ? H : W, LB = vertical ? W : H;           // box size along / across the layers
+  const GA = vertical ? 64 : Math.max(NEED_GAP, Math.floor((availW - 2 * PAD - keys.length * W) / Math.max(1, keys.length - 1)));
+  const across = maxN * LB + (maxN - 1) * GB;
+  const along = keys.length * LA + (keys.length - 1) * GA;
+  const vw = vertical ? Math.max(availW, across + 2 * PAD + detourRoom) : along + 2 * PAD;
+  const vh = (vertical ? along : across + detourRoom) + 2 * PAD;
+  const P = (a, b) => vertical ? { x: b, y: a } : { x: a, y: b };
   const pos = {};
+  const bShift = vertical ? Math.max(0, (vw - detourRoom - across) / 2 - PAD) : 0;
   keys.forEach((k, li) => {
     const list = cols[k];
-    const span = list.length * (vertical ? W : H) + (list.length - 1) * GB;
+    const span = list.length * LB + (list.length - 1) * GB;
     list.forEach((n, ni) => {
-      const a = PAD + li * ((vertical ? H : W) + GA);
-      const b = PAD + (across - span) / 2 + ni * ((vertical ? W : H) + GB);
-      pos[n.id] = vertical ? { x: b, y: a } : { x: a, y: b };
+      const a = PAD + li * (LA + GA);
+      const b = PAD + bShift + (across - span) / 2 + ni * (LB + GB);
+      pos[n.id] = { a, b, x: P(a, b).x, y: P(a, b).y };
     });
   });
-  const ctr = id => ({ x: pos[id].x + W / 2, y: pos[id].y + H / 2 });
-  const clip = (c, o) => { // where the line from centre c toward o leaves c's box
+  const ctr = id => ({ x: pos[id].x + (vertical ? LB : LA) / 2, y: pos[id].y + (vertical ? LA : LB) / 2 });
+  const BW = W, BH = H;
+  const clip = (c, o) => {
     const dx = o.x - c.x, dy = o.y - c.y;
-    const t = Math.min(dx ? (W / 2) / Math.abs(dx) : Infinity, dy ? (H / 2) / Math.abs(dy) : Infinity);
+    const t = Math.min(dx ? (BW / 2) / Math.abs(dx) : Infinity, dy ? (BH / 2) / Math.abs(dy) : Infinity);
     return { x: c.x + dx * t, y: c.y + dy * t };
   };
-  let out = `<svg viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(d.caption)}"><defs><marker id="sk-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f4d3a"/></marker></defs>`;
+  const hits = (p, q, id) => { // does the segment p-q cross node id's box (with a margin)?
+    const r = pos[id];
+    for (let i = 0; i <= 40; i++) {
+      const x = p.x + (q.x - p.x) * i / 40, y = p.y + (q.y - p.y) * i / 40;
+      if (x > r.x - 6 && x < r.x + BW + 6 && y > r.y - 6 && y < r.y + BH + 6) return true;
+    }
+    return false;
+  };
+  let out = `<svg width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(d.caption)}"><defs><marker id="sk-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f4d3a"/></marker></defs>`;
+  let verbs = "", detour = 0;
   d.edges.forEach(e => {
     const a = ctr(e.src), b = ctr(e.dst);
-    const p = clip(a, b), q = clip(b, a);
-    out += `<line class="sk-edge" x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" marker-end="url(#sk-arrow)"/>`;
-    out += `<text class="sk-verb" x="${(p.x + q.x) / 2}" y="${(p.y + q.y) / 2 - (vertical ? 0 : 9)}">${esc(e.verb)}</text>`;
+    let p = clip(a, b), q = clip(b, a), mid, pts;
+    const blocked = layer[e.dst] - layer[e.src] > 1 &&
+      d.nodes.some(n => layer[n.id] > layer[e.src] && layer[n.id] < layer[e.dst] && hits(a, b, n.id));
+    if (blocked) { // elbow around the nodes in between, through the free channel past the last node
+      const ch = PAD + bShift + across + 14 + 14 * detour++;
+      const sa = pos[e.src].a + LA, ta = pos[e.dst].a;
+      const s = P(sa, pos[e.src].b + LB / 2), g1 = P(sa + 14, pos[e.src].b + LB / 2), c1 = P(sa + 14, ch),
+        c2 = P(ta - 14, ch), g2 = P(ta - 14, pos[e.dst].b + LB * 0.8), t = P(ta, pos[e.dst].b + LB * 0.8);
+      pts = [s, g1, c1, c2, g2, t];
+      mid = { x: (c1.x + c2.x) / 2, y: (c1.y + c2.y) / 2 };
+    } else {
+      pts = [p, q];
+      mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+    }
+    out += `<polyline class="sk-edge" points="${pts.map(r => r.x + "," + r.y).join(" ")}" marker-end="url(#sk-arrow)"/>`;
+    const tw = Math.ceil(e.verb.length * 7.4 + 12);
+    verbs += `<rect x="${mid.x - tw / 2}" y="${mid.y - 11}" width="${tw}" height="22" fill="#fff"/>` +
+      `<text class="sk-verb" x="${mid.x}" y="${mid.y}">${esc(e.verb)}</text>`;
   });
   d.nodes.forEach(n => {
-    const { x, y } = pos[n.id];
-    const words = n.label.split(/\s+/); const lines = [""];
-    words.forEach(w => { const l = lines[lines.length - 1]; if ((l + " " + w).trim().length > 15 && l) lines.push(w); else lines[lines.length - 1] = (l + " " + w).trim(); });
-    out += `<rect class="sk-box" x="${x}" y="${y}" width="${W}" height="${H}"/>`;
-    out += `<text class="sk-node" x="${x + W / 2}" y="${y + H / 2 - (lines.length - 1) * 9}">` +
-      lines.map((l, i) => `<tspan x="${x + W / 2}" dy="${i ? 18 : 0}">${esc(l)}</tspan>`).join("") + `</text>`;
+    const { x, y } = pos[n.id], ls = lines[n.id];
+    out += `<rect class="sk-box" x="${x}" y="${y}" width="${BW}" height="${BH}"/>`;
+    out += `<text class="sk-node" x="${x + BW / 2}" y="${y + BH / 2 - (ls.length - 1) * 9.5}">` +
+      ls.map((l, i) => `<tspan x="${x + BW / 2}" dy="${i ? 19 : 0}">${esc(l)}</tspan>`).join("") + `</text>`;
   });
-  return out + "</svg>";
+  return out + verbs + "</svg>";
 }
 function sketchEl(d) {
   const fig = document.createElement("figure");
   fig.className = "sketch";
-  const mq = window.matchMedia("(max-width: 560px)");
-  const draw = () => { fig.innerHTML = diagramSvg(d, mq.matches) + `<figcaption>${esc(d.caption)}</figcaption>`; };
-  draw();
-  mq.addEventListener("change", draw);
+  let lastW = 0;
+  const draw = w => {
+    lastW = w;
+    fig.innerHTML = diagramSvg(d, w) + `<figcaption>${esc(d.caption)}</figcaption>`;
+  };
+  draw(Math.max(300, Math.min(1000, window.innerWidth - 80)) - 32);
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(() => {
+      const w = Math.floor(fig.clientWidth - 32);
+      if (w > 200 && Math.abs(w - lastW) > 1) draw(w);
+    }).observe(fig);
+  }
   return fig;
 }
 
@@ -1718,7 +1768,7 @@ function dispatch(event, p) {
     const dom = DOMAINS.find(d => d.id === document.getElementById("domain").value);
     const sn = lastStep?.step_number;
     card.innerHTML = `<p class="where">${esc(dom ? dom.label : "")}${sn ? " · piece " + sn + (totalSteps ? " of " + totalSteps : "") : ""}</p>` +
-      (lastStep ? `<h1 class="lesson-h1">${esc(humanizeConcept(lastStep.concept_id))}</h1>` : "") +
+      (lastStep ? `<h1 class="lesson-h1">${esc(humanizeConcept(lastStep.concept_id).replace(/^./, c => c.toUpperCase()))}</h1>` : "") +
       `<div class="body"><p>${inline(p.text || "")}</p></div>`;
     (card.querySelector(".lesson-h1") || card.querySelector(".where")).after(fmtSwitchEl(card));
     if (p.diagram) {
