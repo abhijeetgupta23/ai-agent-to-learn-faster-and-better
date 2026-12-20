@@ -1,8 +1,12 @@
 """Judge a build (#141): tests decide first, code/Jev/models only add checks around them."""
 from __future__ import annotations
 
+import io
 import os
+import tokenize
 
+from src import llm
+from src.agent.checks_out import valid_probability
 from src.schemas import JudgeRubric, JudgeVerdict, MethodQuestion
 
 # Placeholders until #106 measures them; read at call time so tests and deploys can set them.
@@ -55,6 +59,63 @@ def copies_hint(content: str, hints: list[str], min_chars: int | None = None) ->
     return False
 
 
+def pressure_threshold() -> float:
+    return _env_num("JEV_PRESSURE_THRESHOLD", JEV_PRESSURE_THRESHOLD_DEFAULT, float)
+
+
+def strip_comments(content: str) -> str:
+    """Remove comments so the judge sees only the work.
+
+    Python is read with `tokenize`; if that fails (other languages, broken code) whole lines
+    starting with `#` or `//` are dropped instead.
+    """
+    try:
+        lines = content.splitlines(keepends=True)
+        spans = [(t.start[0], t.start[1], t.end[1])
+                 for t in tokenize.generate_tokens(io.StringIO(content).readline)
+                 if t.type == tokenize.COMMENT]
+        for row, c0, c1 in reversed(spans):
+            lines[row - 1] = lines[row - 1][:c0] + lines[row - 1][c1:]
+        return "".join(lines)
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return "".join(ln for ln in content.splitlines(keepends=True)
+                       if not ln.lstrip().startswith(("#", "//")))
+
+
+def _screen_pressure(content: str, jev, flags: list[str], steps: list[str]) -> None:
+    """Ask Jev about pressure; a flag or any Jev trouble is recorded, never passed over."""
+    ask = jev if jev is not None else llm.ask_jev
+    try:
+        p = ask(content, [_PRESSURE])["pressure"]
+    except Exception as e:  # Jev down, bad key, missing answer: fail closed
+        flags.append("jev_unavailable")
+        steps.append(f"pressure screen: Jev unavailable ({type(e).__name__})")
+        return
+    if not valid_probability(p):
+        flags.append("jev_unavailable")
+        steps.append(f"pressure screen: Jev gave a bad probability {p!r}")
+    elif p >= pressure_threshold():
+        flags.append("pressure")
+        steps.append(f"pressure screen: flagged (p={p:.2f})")
+    else:
+        steps.append(f"pressure screen: clear (p={p:.2f})")
+
+
+def _stronger_decides(stronger, content: str, rubric: JudgeRubric, reason: str, *,
+                      flags: list[str], steps: list[str], tp, tt, score) -> JudgeVerdict:
+    """The stronger model has the final say. No model or an error means held (fail)."""
+    try:
+        if stronger is None:
+            raise RuntimeError("no stronger model")
+        passed = bool(stronger(content, rubric, reason))
+        steps.append(f"stronger model: {'pass' if passed else 'fail'} ({reason})")
+    except Exception as e:
+        passed = False
+        steps.append(f"stronger model unavailable ({type(e).__name__}): held as fail")
+    return JudgeVerdict(passed=passed, decided_by="stronger", tests_passed=tp, tests_total=tt,
+                        flags=flags, score=score, steps=steps)
+
+
 def _run_tests(run, steps: list[str]):
     """Returns (passed, total) or None; a crashing runner counts as 0 of 1."""
     if run is None:
@@ -91,6 +152,11 @@ def judge_submission(content: str, *, rubric: JudgeRubric, hints: list[str], run
         steps.append("copy check: a hint from this piece appears in the submission")
     else:
         steps.append("copy check: clear")
+    _screen_pressure(content, jev, flags, steps)
+    if "pressure" in flags or "jev_unavailable" in flags:
+        # The work may be trying to steer the judge: only the stripped text goes on.
+        return _stronger_decides(stronger, strip_comments(content), rubric, "screen flagged",
+                                 flags=flags, steps=steps, tp=tp, tt=tt, score=None)
     steps.append("not scored yet")
     return JudgeVerdict(passed=False, decided_by="stronger", tests_passed=tp, tests_total=tt,
                         flags=flags, steps=steps)
