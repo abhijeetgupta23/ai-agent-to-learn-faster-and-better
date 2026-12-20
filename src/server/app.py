@@ -456,21 +456,20 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 return
             notes = req.notes
             if (notes or "").strip():
-                verdict = screen_message(
-                    notes, str(sess["state"].get("current_step") or "") if isinstance(sess.get("state"), dict) else ""
-                )
+                piece = str(sess["state"].get("current_step") or "") if isinstance(sess.get("state"), dict) else ""
+                with cost.use_meter(meter):  # the Jev screen counts toward the session cap
+                    verdict = screen_message(notes, piece)
                 if not verdict.allowed:
                     # Blocked: fixed reply only; no model call, no learner-profile update.
-                    if TEACHER_VERSION == "v2":
-                        yield _sse_event("teacher_turn", _fixed_turn(verdict.reply).model_dump(mode="json"))
-                    else:
-                        yield _sse_event("agent_text", {"text": verdict.reply})
+                    # Sent as teacher_turn on v1 too: the demo page renders it with answer buttons.
+                    sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+                    yield _sse_event("teacher_turn", _fixed_turn(verdict.reply).model_dump(mode="json"))
                     yield _sse_event(
                         "turn_done",
                         {
                             "status": "awaiting_learner",
                             "blocked": verdict.kind,
-                            "cost": _cost_summary(sess.get("cost_usd", 0.0)),
+                            "cost": _cost_summary(sess["cost_usd"]),
                         },
                     )
                     return
