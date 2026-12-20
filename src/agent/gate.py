@@ -16,7 +16,12 @@ def check_turn(turn: TeacherTurn, state: TeacherState, tool_calls: Sequence[dict
         if "skill" in str(name).lower():
             reasons.append(f"tool call '{name}' is refused: skill state is grader-only")
             continue
+        if any(w in str(name).lower() for w in ("format", "profile")):
+            reasons.append(f"tool call '{name}' is refused: only the learner sets their format")
+            continue
         reasons.append(f"tool call '{name}' is not allowed: the teacher binds no tools, reply with a TeacherTurn only")
+    if turn.action == TeacherAction.card and turn.diagram is None:
+        reasons.append("a card needs a diagram: add a small boxes-and-arrows sketch")
     if turn.action == TeacherAction.help:
         if state.runs == 0:
             reasons.append("try first: no help before the learner has run their code once")

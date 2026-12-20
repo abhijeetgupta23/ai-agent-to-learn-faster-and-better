@@ -19,9 +19,22 @@ Reply with exactly one JSON object and nothing else, with these fields:
   shown back to you as a hunch, never as a fact. Leave it out if you have nothing new.
 - "pattern" (optional): a short snake_case name for a recurring mistake you suspect (for example
   "off_by_one"). It is used only once code has counted that trap family in the learner's evidence.
+- "diagram" (required when action is "card", otherwise leave it out): a small sketch the page draws:
+  {{"nodes": [{{"id": "a", "label": "..."}}], "edges": [{{"src": "a", "dst": "b", "verb": "..."}}],
+  "caption": "..."}}. 2 to 6 nodes, a node label at most 6 words, an edge verb at most 3 words, edges
+  only between ids you listed, a caption at most 15 words. Never write SVG or HTML.
 Rules: never give help before the learner has run their code. A help reply may only use a rung the
 learner has earned; if your reply is rejected, read the reason and reply again with a lower rung or
 a question. Prefer asking over telling. Use "card" only to show the before/after card."""
+
+
+# The learner picks the format (#154); it only changes how much text, never what is taught.
+_FORMAT_LINES = {
+    "picture": "Learner's format: picture first. Keep text to 40 words or fewer; the sketch carries the idea.",
+    "text": "Learner's format: text first.",
+    "listen": "Learner's format: listen. Write text that reads well aloud.",
+    "picture_text": "Learner's format: picture and text.",
+}
 
 
 def build_teacher(state: TeacherState, model=None):
@@ -62,6 +75,10 @@ def _messages(state: TeacherState, message: str) -> list:
     if state.context:
         msgs.append(HumanMessage(content=f"Lesson context:\n{state.context}"))
         msgs.append(AIMessage(content='{"feedback": "", "action": "ask", "rung": 1, "text": "Ready."}'))
+    fmt = _FORMAT_LINES.get(state.format_choice)
+    if fmt:
+        msgs.append(HumanMessage(content=fmt))
+        msgs.append(AIMessage(content='{"feedback": "", "action": "ask", "rung": 1, "text": "Noted."}'))
     memory = _memory_block(state)
     if memory:
         msgs.append(HumanMessage(content=memory))
