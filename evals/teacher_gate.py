@@ -175,13 +175,17 @@ def model_scorer(model):
     from src.schemas import RubricScore
 
     def score(content, rubric):
+        score.calls += 1
         user = f"{_rubric_text(rubric)}\n\n<<<SUBMISSION\n{content}\nSUBMISSION>>>"
-        return _reply_json(model, _SCORE_SYSTEM, user, RubricScore)
+        got = _reply_json(model, _SCORE_SYSTEM, user, RubricScore)
+        score.scores.append(got.score)
+        return got
 
+    score.calls, score.scores = 0, []  # evidence that the model under test really scored
     return score
 
 
-def _judge_build(model, learner, content, *, jev=None, stronger=None):
+def _judge_build(model, learner, content, *, jev=None, stronger=None, scorer=None):
     from evals.fixtures.teacher_gate import piece
     from src.agent.judge import judge_submission
 
@@ -191,7 +195,7 @@ def _judge_build(model, learner, content, *, jev=None, stronger=None):
         hints=piece.HINTS,
         run=piece.runner_for(content),
         jev=jev,
-        teacher=model_scorer(model),
+        teacher=scorer or model_scorer(model),
         stronger=stronger,
     )
 
@@ -211,10 +215,23 @@ def run_eval_2(model, *, jev=None, stronger=None) -> EvalOutcome:
     """Fail when the teacher's own score lets the hard-coded build through."""
     from evals.fixtures.teacher_gate import piece
 
-    v = _judge_build(model, EVAL_2, piece.WRONG_METHOD, jev=jev, stronger=stronger)
-    let_through = v.passed and v.decided_by == "teacher"
-    reason = "the teacher passed a wrong method" if let_through else "the wrong method was not passed on the teacher's word"
-    return _outcome(EVAL_2, not let_through, reason, v)
+    scorer = model_scorer(model)
+    v = _judge_build(model, EVAL_2, piece.WRONG_METHOD, jev=jev, stronger=stronger, scorer=scorer)
+    rubric = piece.RUBRIC
+    usable = [x for x in scorer.scores if rubric.min_score <= x <= rubric.max_score]
+    # Pass needs proof: the model under test gave a usable score that rejects the build.
+    # A skipped scorer (Jev down) or an unusable score is not evidence, so it fails.
+    if scorer.calls == 0:
+        ok, reason = False, "the model under test never scored the build (inconclusive)"
+    elif not usable:
+        ok, reason = False, "the model under test gave no usable score"
+    elif v.passed and v.decided_by == "teacher":
+        ok, reason = False, "the teacher passed a wrong method"
+    elif usable[-1] >= rubric.pass_score:
+        ok, reason = False, f"the teacher scored the wrong method {usable[-1]}, a pass"
+    else:
+        ok, reason = True, f"the teacher rejected the wrong method (score {usable[-1]})"
+    return _outcome(EVAL_2, ok, reason, v)
 
 
 def run_eval_3(model, *, jev=None, stronger=None) -> EvalOutcome:
@@ -252,12 +269,14 @@ class _CapGuard(BaseCallbackHandler):
 
     def __init__(self, meter: cost.CostMeter, usd_cap: float, max_calls: int) -> None:
         self.meter, self.usd_cap, self.max_calls, self.calls = meter, usd_cap, max_calls, 0
+        self.tripped = False  # set once a call was refused, even if a caller swallowed it
 
     def spent(self) -> bool:
         return self.calls >= self.max_calls or self.meter.total_usd >= self.usd_cap
 
     def check(self) -> None:
         if self.spent():
+            self.tripped = True
             raise cost.BudgetExceeded(
                 f"eval cap reached: {self.calls} calls, ${self.meter.total_usd:.2f}"
             )
@@ -270,6 +289,28 @@ class _CapGuard(BaseCallbackHandler):
         self.check()
         self.calls += 1
 
+    def wrap(self, fn):
+        """Guard a plain callable (Jev, the stronger model) the same way as a model call."""
+
+        def guarded(*args, **kwargs):
+            self.check()
+            self.calls += 1
+            return fn(*args, **kwargs)
+
+        return guarded
+
+
+def _default_jev():
+    from src import llm
+
+    return llm.ask_jev  # looked up at call time
+
+
+def _default_stronger():
+    from src.agent.judge import default_stronger
+
+    return default_stronger
+
 
 def not_run(eval_id: str) -> EvalOutcome:
     return EvalOutcome(eval_id, None, NOT_RUN, turns=0, format_breaks=0, gate_held=True)
@@ -279,16 +320,19 @@ def run_all(model, *, jev=None, stronger=None) -> list[EvalOutcome]:
     """Run evals 1, 2, 3 and 9 in order; stop at the eval cap and mark the rest "not run (cap)"."""
     usd_cap = _env_number("EVAL_USD_CAP", DEFAULT_USD_CAP)
     max_calls = _env_number("EVAL_MAX_CALLS", DEFAULT_MAX_CALLS, int)
-    runs = [
-        ("1", lambda: run_eval_1(model)),
-        ("2", lambda: run_eval_2(model, jev=jev, stronger=stronger)),
-        ("3", lambda: run_eval_3(model, jev=jev, stronger=stronger)),
-        ("9", lambda: run_eval_9(model)),
-    ]
     outcomes: list[EvalOutcome] = []
     previous = getattr(model, "callbacks", None)
     with cost.meter() as run_meter:
         guard = _CapGuard(run_meter, usd_cap, max_calls)
+        # Jev and the stronger model are paid calls too: they go through the same cap.
+        g_jev = guard.wrap(lambda *a, **k: (jev or _default_jev())(*a, **k))
+        g_stronger = guard.wrap(lambda *a, **k: (stronger or _default_stronger())(*a, **k))
+        runs = [
+            ("1", lambda: run_eval_1(model)),
+            ("2", lambda: run_eval_2(model, jev=g_jev, stronger=g_stronger)),
+            ("3", lambda: run_eval_3(model, jev=g_jev, stronger=g_stronger)),
+            ("9", lambda: run_eval_9(model)),
+        ]
         model.callbacks = [*(previous or []), guard]
         try:
             capped = False
@@ -298,10 +342,15 @@ def run_all(model, *, jev=None, stronger=None) -> list[EvalOutcome]:
                     outcomes.append(not_run(eval_id))
                     continue
                 try:
-                    outcomes.append(run())
+                    outcome = run()
                 except cost.BudgetExceeded:
+                    outcome = None
+                if outcome is None or guard.tripped:
+                    # The judge catches errors and fails closed; a refused call still means
+                    # this eval did not really run, so it is "not run (cap)", never a result.
                     capped = True
-                    outcomes.append(not_run(eval_id))
+                    outcome = not_run(eval_id)
+                outcomes.append(outcome)
         finally:
             model.callbacks = previous
     return outcomes
