@@ -129,3 +129,26 @@ def test_a_loop_is_rejected_but_a_one_way_chain_is_fine():
     with pytest.raises(ValidationError):
         _diagram([("c", "s", "asks"), ("s", "d", "queries"), ("d", "c", "notifies")])
     assert _diagram([("c", "s", "asks"), ("s", "d", "queries"), ("c", "d", "logs")])
+
+
+def test_queued_format_is_dropped_when_the_session_is_abandoned():
+    src = _src()
+    resets = [m.start() for m in re.finditer(r"currentSessionId = null;", src) if not src[m.start() - 4:m.start()] == "let "]
+    assert resets
+    for i in resets:
+        line = src[i:src.index("\n", i)]
+        assert "pendingFormat = null" in line, line
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_crossing_edges_keep_separate_verb_labels():
+    src = _src()
+    fn = src[src.index("let sketchSeq = 0;"):src.index("function sketchEl(")]
+    js = (_esc_source() + "\n" + fn + "\nconst d={nodes:[{id:'a',label:'A'},{id:'b',label:'B'},{id:'c',label:'C'},{id:'d',label:'D'}],"
+          "edges:[{src:'a',dst:'c',verb:'one'},{src:'a',dst:'d',verb:'two'},{src:'b',dst:'c',verb:'three'},{src:'b',dst:'d',verb:'four'}],caption:'x'};"
+          "for (const w of [600, 340]) { const out=diagramSvg(d,w);"
+          "const pts=[...out.matchAll(/<text class=\"sk-verb\" x=\"([-\\d.]+)\" y=\"([-\\d.]+)\"/g)].map(m=>m[1]+','+m[2]);"
+          "if (pts.length!==4 || new Set(pts).size!==4) { process.stdout.write('dup '+pts.join(' ')); process.exit(0);} }"
+          "process.stdout.write('ok');")
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+    assert out == "ok", out

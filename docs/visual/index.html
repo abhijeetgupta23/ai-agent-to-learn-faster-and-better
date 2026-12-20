@@ -935,7 +935,7 @@ function setStatus(s) { document.getElementById("status").textContent = s; }
 let streamCtl = null; // lets "change topic" stop a stream that is still running
 function resetToSetup() {
   if (streamCtl) { streamCtl.abort(); streamCtl = null; }
-  currentSessionId = null; totalSteps = 0; pendingSeed = null;
+  currentSessionId = null; pendingFormat = null; // a queued tap belongs to the abandoned session totalSteps = 0; pendingSeed = null;
   setThinking(null);
   document.getElementById("feed").innerHTML = "";
   document.getElementById("feed").hidden = true;
@@ -1330,6 +1330,19 @@ function diagramSvg(d, availW) {
   const aid = "sk-arrow-" + (++sketchSeq); // one marker id per sketch: ids stay unique when cards repeat
   let out = `<svg width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(d.caption)}"><defs><marker id="${aid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f4d3a"/></marker></defs>`;
   let verbs = "", detour = 0;
+  const placed = [];  // verb label boxes already drawn
+  const pointAt = (ps, t) => {  // the point a fraction t along a polyline
+    const segs = ps.slice(1).map((r, i) => Math.hypot(r.x - ps[i].x, r.y - ps[i].y));
+    let want = segs.reduce((a, b) => a + b, 0) * t;
+    for (let i = 0; i < segs.length; i++) {
+      if (want <= segs[i] || i === segs.length - 1) {
+        const f = segs[i] ? Math.min(1, want / segs[i]) : 0;
+        return { x: ps[i].x + (ps[i + 1].x - ps[i].x) * f, y: ps[i].y + (ps[i + 1].y - ps[i].y) * f };
+      }
+      want -= segs[i];
+    }
+    return ps[0];
+  };
   d.edges.forEach(e => {
     const a = ctr(e.src), b = ctr(e.dst);
     let p = clip(a, b), q = clip(b, a), mid, pts;
@@ -1348,8 +1361,23 @@ function diagramSvg(d, availW) {
     }
     out += `<polyline class="sk-edge" points="${pts.map(r => r.x + "," + r.y).join(" ")}" marker-end="url(#${aid})"/>`;
     const tw = Math.ceil(e.verb.length * 7.4 + 12);
-    verbs += `<rect x="${mid.x - tw / 2}" y="${mid.y - 11}" width="${tw}" height="22" fill="#fff"/>` +
-      `<text class="sk-verb" x="${mid.x}" y="${mid.y}">${esc(e.verb)}</text>`;
+    // Place the verb at the middle of its edge; if that spot is taken by another verb (edges that
+    // cross), slide it along the edge until it is free, so every relationship stays readable.
+    const free = c => !placed.some(r => Math.abs(r.x - c.x) < (r.w + tw) / 2 + 4 && Math.abs(r.y - c.y) < 24);
+    let at = null;
+    for (const t of [0.5, 0.32, 0.68, 0.2, 0.8, 0.42, 0.58]) {
+      const c = t === 0.5 ? mid : pointAt(pts, t);
+      if (free(c)) { at = c; break; }
+    }
+    // Short crossing edges may have no free spot along them: step sideways, then down, until free.
+    for (let k = 1; !at && k <= 12; k++) {
+      const c = { x: mid.x + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (tw / 2 + 8), y: mid.y + (k > 8 ? 24 : 0) };
+      if (free(c)) at = c;
+    }
+    at = at || mid;
+    placed.push({ x: at.x, y: at.y, w: tw });
+    verbs += `<rect x="${at.x - tw / 2}" y="${at.y - 11}" width="${tw}" height="22" fill="#fff"/>` +
+      `<text class="sk-verb" x="${at.x}" y="${at.y}">${esc(e.verb)}</text>`;
   });
   d.nodes.forEach(n => {
     const { x, y } = pos[n.id], ls = lines[n.id];
@@ -1572,7 +1600,7 @@ function showDone(res) {
   b.onclick = () => startSession();
   card.appendChild(b);
   feed.appendChild(card);
-  currentSessionId = null;
+  currentSessionId = null; pendingFormat = null; // a queued tap belongs to the abandoned session
   card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -1656,7 +1684,7 @@ function startSession() {
   GV_NODES = null; GV_TARGET = null; GV_KNOWN = new Set(); drawBoardMap();
   document.getElementById("plan-host").innerHTML = "";
   flowReset();
-  currentSessionId = null; totalSteps = 0;
+  currentSessionId = null; pendingFormat = null; // a queued tap belongs to the abandoned session totalSteps = 0;
   setStatus("connecting…");
 
   const user = document.getElementById("user").value || "learner";
