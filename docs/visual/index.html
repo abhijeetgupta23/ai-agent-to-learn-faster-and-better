@@ -935,7 +935,9 @@ function setStatus(s) { document.getElementById("status").textContent = s; }
 let streamCtl = null; // lets "change topic" stop a stream that is still running
 function resetToSetup() {
   if (streamCtl) { streamCtl.abort(); streamCtl = null; }
-  currentSessionId = null; pendingFormat = null; // a queued tap belongs to the abandoned session totalSteps = 0; pendingSeed = null;
+  // a queued format tap belongs to the abandoned session
+  currentSessionId = null; totalSteps = 0; pendingSeed = null; pendingFormat = null;
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel(); // Listen stops with its lesson
   setThinking(null);
   document.getElementById("feed").innerHTML = "";
   document.getElementById("feed").hidden = true;
@@ -1729,7 +1731,9 @@ function startSession() {
   GV_NODES = null; GV_TARGET = null; GV_KNOWN = new Set(); drawBoardMap();
   document.getElementById("plan-host").innerHTML = "";
   flowReset();
-  currentSessionId = null; pendingFormat = null; // a queued tap belongs to the abandoned session totalSteps = 0;
+  // a queued format tap belongs to the abandoned session
+  currentSessionId = null; totalSteps = 0; pendingFormat = null;
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel(); // a new session starts silent
   setStatus("connecting…");
 
   const user = document.getElementById("user").value || "learner";

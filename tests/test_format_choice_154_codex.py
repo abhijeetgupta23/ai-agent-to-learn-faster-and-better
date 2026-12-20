@@ -213,3 +213,16 @@ def test_verb_labels_stay_inside_the_sketch():
           "process.stdout.write('ok');")
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
     assert out == "ok", out
+
+
+def test_leaving_a_session_stops_listen_and_keeps_the_old_resets():
+    # Codex round 10: Change topic left Listen talking. Same pass found the round-6 edit had
+    # commented out `totalSteps = 0; pendingSeed = null;` on the reset lines.
+    src = _src()
+    reset = src[src.index("function resetToSetup()"):]
+    reset = reset[:reset.index("\n}\n")]
+    assert "speechSynthesis.cancel()" in reset
+    assert re.search(r"^\s*currentSessionId = null; totalSteps = 0; pendingSeed = null;", reset, re.M)
+    for line in src.splitlines():
+        if "//" in line and re.search(r"(totalSteps|pendingSeed) = ", line.split("//", 1)[1]):
+            raise AssertionError("reset code hidden in a comment: " + line.strip())
