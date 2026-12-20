@@ -367,6 +367,13 @@ class RubricScore(_Strict):
     reason: str
 
 
+class StrongerDecision(_Strict):
+    """The stronger model's typed answer on flagged or borderline work (#141)."""
+
+    passed: bool
+    reason: str = ""
+
+
 class JudgeVerdict(_Strict):
     """Verdict plus the evidence: which worker decided and what each step found."""
 
