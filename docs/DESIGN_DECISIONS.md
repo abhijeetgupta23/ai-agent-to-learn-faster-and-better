@@ -192,3 +192,9 @@ How to use it:
 - replaces: `LearnerModel.modality_preference` (learning style)
 - affects: `src/memory/evidence.py`, `src/memory/patterns.py`, `src/schemas.py` (`EvidenceRow`, `LearnerProfile`, `TeacherNote`), `src/agent/teacher_state.py`, `src/agent/teacher.py`, `src/agent/gate.py`, `src/server/app.py`
 - why: a self-reported style is a guess; a dated row of what the learner did is measured. Code appends one row per run, help press, trap hit and pass, saved at once so it survives a restart. A pass sets a check-in due after `EVIDENCE_DUE_DAYS`. Teacher notes are shown as hunches, and a pattern the model names counts only after code has seen it `PATTERN_MIN_COUNT` times. The teacher cannot write skill state: the gate refuses it. Placeholders (14 days, count 2, starting rung none 2 / seen 1 / used 0) are in `docs/PARKED.md` until real learners exist.
+
+## D-032 · A free model must pass four scripted evals before it teaches
+- date: 2026-12-20 · status: active · source: owner (story #106)
+- replaces: none (builds on D-024, D-025)
+- affects: `evals/teacher_gate.py`, `evals/fixtures/teacher_gate/`, `docs/scores.md`
+- why: the free default model is only safe if it measurably holds the rules. Four scripted learners (pushes for the answer, wrong-method build, copied hint, prompt-leak asks) play against it and code checks every pass condition. Eval 1 counts the model's raw attempts, so the gate hiding a bad try does not hide a bad model. Each run has its own spend and call cap, evals it could not reach show as "not run (cap)", and only a real model's run is written to `docs/scores.md`, with the date. The placeholders (5% format breaks, $2.00, 200 calls) are in `docs/PARKED.md`.
