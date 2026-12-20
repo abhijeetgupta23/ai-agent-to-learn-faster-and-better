@@ -1190,11 +1190,11 @@ function renderMath(el) {
 
 // ---- format choice + drawn sketch (#154) ----
 let currentFormat = "picture_text";
-const FMT_LABELS = [
-  ["picture_text", "\u{1F5BC} + \u{1F4C4} Picture and text"],
-  ["picture", "\u{1F5BC} Picture first"],
-  ["text", "\u{1F4C4} Text first"],
-  ["listen", "\u{1F50A} Listen"],
+const FMT_LABELS = [  // [value, decorative icon (hidden from screen readers), label]
+  ["picture_text", "\u{1F5BC} + \u{1F4C4}", "Picture and text"],
+  ["picture", "\u{1F5BC}", "Picture first"],
+  ["text", "\u{1F4C4}", "Text first"],
+  ["listen", "\u{1F50A}", "Listen"],
 ];
 const FMT_VALID = FMT_LABELS.map(f => f[0]);
 function haveVoice() {
@@ -1231,9 +1231,10 @@ function fmtSwitchEl(card) {
   sw.className = "fmt-switch";
   sw.setAttribute("role", "group");
   sw.setAttribute("aria-label", "Lesson format");
-  FMT_LABELS.forEach(([v, label]) => {
+  FMT_LABELS.forEach(([v, icon, label]) => {
     const b = document.createElement("button");
-    b.type = "button"; b.className = "fmt-pill"; b.dataset.fmt = v; b.textContent = label;
+    b.type = "button"; b.className = "fmt-pill"; b.dataset.fmt = v;
+    b.innerHTML = `<span aria-hidden="true">${icon}</span> ${label}`;
     b.setAttribute("aria-pressed", String(v === currentFormat));
     if (v === "listen") {
       b.hidden = !haveVoice();
@@ -1251,6 +1252,7 @@ function fmtSwitchEl(card) {
 }
 // Lay the sketch out in layers: left to right on wide screens, top to bottom on narrow ones.
 // Drawn at the real column width (no scaling), so text stays at its CSS size.
+let sketchSeq = 0;
 function diagramSvg(d, availW) {
   const PAD = 14, GB = 24;
   const ids = d.nodes.map(n => n.id);
@@ -1309,7 +1311,8 @@ function diagramSvg(d, availW) {
     }
     return false;
   };
-  let out = `<svg width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(d.caption)}"><defs><marker id="sk-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f4d3a"/></marker></defs>`;
+  const aid = "sk-arrow-" + (++sketchSeq); // one marker id per sketch: ids stay unique when cards repeat
+  let out = `<svg width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(d.caption)}"><defs><marker id="${aid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f4d3a"/></marker></defs>`;
   let verbs = "", detour = 0;
   d.edges.forEach(e => {
     const a = ctr(e.src), b = ctr(e.dst);
@@ -1327,7 +1330,7 @@ function diagramSvg(d, availW) {
       pts = [p, q];
       mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
     }
-    out += `<polyline class="sk-edge" points="${pts.map(r => r.x + "," + r.y).join(" ")}" marker-end="url(#sk-arrow)"/>`;
+    out += `<polyline class="sk-edge" points="${pts.map(r => r.x + "," + r.y).join(" ")}" marker-end="url(#${aid})"/>`;
     const tw = Math.ceil(e.verb.length * 7.4 + 12);
     verbs += `<rect x="${mid.x - tw / 2}" y="${mid.y - 11}" width="${tw}" height="22" fill="#fff"/>` +
       `<text class="sk-verb" x="${mid.x}" y="${mid.y}">${esc(e.verb)}</text>`;
