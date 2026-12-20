@@ -24,6 +24,7 @@ from src.harness import cost
 from src.harness.retry import call_with_retries
 from src.llm import _THINKING, DEFAULT_MODEL, _thinking_sink, get_client
 from src.memory.store import MemoryStore
+from src.redact import redact
 from src.schemas import (
     LearnerModel,
     LearningGraph,
@@ -321,7 +322,10 @@ def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], N
     """
     client = get_client()
     messages: list = state["messages"]
-    messages.append({"role": "user", "content": user_message})
+    red = redact(user_message)  # keys, emails, phones, cards, IPs never reach the model or history
+    if red.counts:
+        emit("redacted", {"counts": dict(red.counts)})
+    messages.append({"role": "user", "content": red.text})
     sink = _thinking_sink.get()
 
     tool_calls = 0
