@@ -221,6 +221,26 @@ Code: `src/agent/skills.py`. The `load_skill` action that calls it is wired in #
 
 ---
 
+## Checks on the way in
+
+**In plain words:** Before a learner's note reaches the teacher or their profile, code blanks out keys, emails, phones, cards and IPs, and Jev checks it for tricks and off-topic chat. A blocked note gets a fixed reply and the model is never called.
+
+```
+note ──▶ redact ──▶ Jev: injection? off-topic? ──▶ teacher model + learner profile
+                     │ yes ──▶ fixed reply, 1 log line (kind + counts, no text)
+                     │ Jev down / bad answer ──▶ "try again"
+```
+
+| Part | Where | Rule |
+|---|---|---|
+| `redact` | `src/redact.py` | Keys, email, card (Luhn), IPv4/IPv6, phone become `[API_KEY]`, `[EMAIL]`, `[CARD]`, `[IP]`, `[PHONE]`. Keeps `localhost`, `127.0.0.1` and version numbers. Running it twice changes nothing |
+| `screen_message` | `src/agent/guard_in.py` | Jev questions `injection` and `off_topic`; threshold `JEV_INPUT_THRESHOLD` (placeholder 0.5); fails closed |
+| Respond route | `src/server/app.py` | Screens `notes` first; the Jev call counts toward the session cap |
+| Second layer | `run_agent_turn`, `run_teacher_turn` | Both redact their input again before the model and history |
+| Method check | `src/course.py` | `check_method` sends Jev redacted code |
+
+---
+
 ## Checks on the way out
 
 **In plain words:** Before a hint or a chart reaches the learner, code checks it. A hint must not give away the fix. A chart must match the real run. If a check can't run, nothing goes out unchecked. The code is in `src/agent/checks_out.py`; the turn loop (#140) will call it.
