@@ -197,6 +197,32 @@
   .body code { background: var(--paper-2); padding: 1px 6px; border-radius: 0; font-size: 16px; }
   .body ul { margin: 8px 0 16px; padding-left: 24px; }
   .body li { margin-bottom: 6px; }
+  /* Format switch + drawn sketch (#154) */
+  .fmt-switch { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+  .fmt-pill { min-height: 44px; padding: 0 18px; border: 2px solid var(--board); border-radius: 999px; background: transparent;
+    color: var(--board); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .fmt-pill:hover { background: var(--paper-2); }
+  .fmt-pill:focus-visible { outline: 3px solid var(--board); outline-offset: 2px; }
+  .fmt-pill[aria-pressed="true"] { background: var(--board); color: var(--on-board); }
+  .fmt-pill[hidden] { display: none; }
+  .sketch { margin: 0 0 20px; border: 1px solid var(--border); background: #fff; padding: 12px 16px 14px; }
+  .sketch svg { display: block; width: 100%; height: auto; max-height: 460px; }
+  .sketch .sk-box { fill: var(--tint); stroke: var(--board); stroke-width: 1.5; }
+  .sketch .sk-node { font-size: 16px; font-weight: 600; fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+  .sketch .sk-edge { stroke: var(--board); stroke-width: 1.5; fill: none; }
+  .sketch .sk-verb { font-size: 15px; fill: var(--ink-2); text-anchor: middle; dominant-baseline: central;
+    paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+  .sketch figcaption { font-size: 15px; color: var(--ink-2); margin-top: 8px; }
+  .tt-card { display: flex; flex-direction: column; }
+  .tt-card > * { order: 2; }
+  .tt-card > .where, .tt-card > .lesson-h1, .tt-card > .fmt-switch { order: 0; }
+  .tt-card > .sketch-wrap { order: 1; }
+  .tt-card > .respond { order: 3; }
+  .fmt-text .tt-card > .sketch-wrap { order: 2; }
+  .fmt-text .tt-card > .body { order: 1; }
+  .sketch-fold > summary { cursor: pointer; font-weight: 600; color: var(--board); min-height: 44px; display: flex; align-items: center; }
+  .sketch-fold[open] > summary { display: none; }
+  .fmt-picture .tt-card .body p { font-size: 17px; }
   .lesson-chart { margin: 16px 0 6px; }
   .lesson-chart img { width: 100%; max-width: 560px; display: block; border-radius: 0; background: var(--paper); }
   .lesson-chart figcaption { font-size: 14px; color: var(--ink-2); margin-top: 5px; font-style: italic; }
@@ -1162,6 +1188,126 @@ function renderMath(el) {
   } catch (e) { /* math is a nicety; never break the lesson */ }
 }
 
+
+// ---- format choice + drawn sketch (#154) ----
+let currentFormat = "picture_text";
+const FMT_LABELS = [
+  ["picture_text", "\u{1F5BC} + \u{1F4C4} Picture and text"],
+  ["picture", "\u{1F5BC} Picture first"],
+  ["text", "\u{1F4C4} Text first"],
+  ["listen", "\u{1F50A} Listen"],
+];
+const FMT_VALID = FMT_LABELS.map(f => f[0]);
+function haveVoice() {
+  return "speechSynthesis" in window && window.speechSynthesis.getVoices().length > 0;
+}
+function applyFormat(fmt) {
+  if (!FMT_VALID.includes(fmt)) fmt = "picture_text";
+  currentFormat = fmt;
+  const feed = document.getElementById("feed");
+  FMT_VALID.forEach(f => feed.classList.toggle("fmt-" + f, f === fmt));
+  feed.dataset.fmt = fmt;
+  document.querySelectorAll(".fmt-pill").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fmt === fmt)));
+  document.querySelectorAll(".sketch-fold").forEach(d => { d.open = fmt !== "text"; });
+}
+function speakCard(card) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const txt = (card.querySelector(".body")?.textContent || "") + " " + (card.querySelector(".sketch figcaption")?.textContent || "");
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(txt.trim()));
+}
+function chooseFormat(fmt, card) {
+  applyFormat(fmt);
+  if (fmt === "listen") speakCard(card);
+  else if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  if (currentSessionId) {
+    fetch(`/agent/sessions/${currentSessionId}/format`, {
+      method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ format_choice: fmt }),
+    }).catch(() => {});
+  }
+}
+function fmtSwitchEl(card) {
+  const sw = document.createElement("div");
+  sw.className = "fmt-switch";
+  sw.setAttribute("role", "group");
+  sw.setAttribute("aria-label", "Lesson format");
+  FMT_LABELS.forEach(([v, label]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "fmt-pill"; b.dataset.fmt = v; b.textContent = label;
+    b.setAttribute("aria-pressed", String(v === currentFormat));
+    if (v === "listen") {
+      b.hidden = !haveVoice();
+      if ("speechSynthesis" in window) {
+        // Voices load late in some browsers: wait up to 2 s before giving up.
+        const show = () => { if (haveVoice()) b.hidden = false; };
+        window.speechSynthesis.addEventListener("voiceschanged", show);
+        setTimeout(show, 2000);
+      }
+    }
+    b.onclick = () => chooseFormat(v, card);
+    sw.appendChild(b);
+  });
+  return sw;
+}
+// Lay the sketch out in layers: left to right on wide screens, top to bottom on narrow ones.
+function diagramSvg(d, vertical) {
+  const ids = d.nodes.map(n => n.id);
+  const layer = {}; ids.forEach(i => layer[i] = 0);
+  for (let k = 0; k < ids.length; k++) {
+    d.edges.forEach(e => { if (layer[e.dst] <= layer[e.src] && layer[e.src] + 1 < ids.length) layer[e.dst] = layer[e.src] + 1; });
+  }
+  const cols = {};
+  d.nodes.forEach(n => (cols[layer[n.id]] = cols[layer[n.id]] || []).push(n));
+  const keys = Object.keys(cols).map(Number).sort((a, b) => a - b);
+  const W = vertical ? 150 : 170, H = vertical ? 50 : 60, GA = vertical ? 64 : 90, GB = vertical ? 24 : 40, PAD = 20;
+  const maxN = Math.max(...keys.map(k => cols[k].length));
+  const across = maxN * (vertical ? W : H) + (maxN - 1) * GB;
+  const along = keys.length * (vertical ? H : W) + (keys.length - 1) * GA;
+  const vw = (vertical ? across : along) + PAD * 2, vh = (vertical ? along : across) + PAD * 2;
+  const pos = {};
+  keys.forEach((k, li) => {
+    const list = cols[k];
+    const span = list.length * (vertical ? W : H) + (list.length - 1) * GB;
+    list.forEach((n, ni) => {
+      const a = PAD + li * ((vertical ? H : W) + GA);
+      const b = PAD + (across - span) / 2 + ni * ((vertical ? W : H) + GB);
+      pos[n.id] = vertical ? { x: b, y: a } : { x: a, y: b };
+    });
+  });
+  const ctr = id => ({ x: pos[id].x + W / 2, y: pos[id].y + H / 2 });
+  const clip = (c, o) => { // where the line from centre c toward o leaves c's box
+    const dx = o.x - c.x, dy = o.y - c.y;
+    const t = Math.min(dx ? (W / 2) / Math.abs(dx) : Infinity, dy ? (H / 2) / Math.abs(dy) : Infinity);
+    return { x: c.x + dx * t, y: c.y + dy * t };
+  };
+  let out = `<svg viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(d.caption)}"><defs><marker id="sk-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f4d3a"/></marker></defs>`;
+  d.edges.forEach(e => {
+    const a = ctr(e.src), b = ctr(e.dst);
+    const p = clip(a, b), q = clip(b, a);
+    out += `<line class="sk-edge" x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" marker-end="url(#sk-arrow)"/>`;
+    out += `<text class="sk-verb" x="${(p.x + q.x) / 2}" y="${(p.y + q.y) / 2 - (vertical ? 0 : 9)}">${esc(e.verb)}</text>`;
+  });
+  d.nodes.forEach(n => {
+    const { x, y } = pos[n.id];
+    const words = n.label.split(/\s+/); const lines = [""];
+    words.forEach(w => { const l = lines[lines.length - 1]; if ((l + " " + w).trim().length > 15 && l) lines.push(w); else lines[lines.length - 1] = (l + " " + w).trim(); });
+    out += `<rect class="sk-box" x="${x}" y="${y}" width="${W}" height="${H}"/>`;
+    out += `<text class="sk-node" x="${x + W / 2}" y="${y + H / 2 - (lines.length - 1) * 9}">` +
+      lines.map((l, i) => `<tspan x="${x + W / 2}" dy="${i ? 18 : 0}">${esc(l)}</tspan>`).join("") + `</text>`;
+  });
+  return out + "</svg>";
+}
+function sketchEl(d) {
+  const fig = document.createElement("figure");
+  fig.className = "sketch";
+  const mq = window.matchMedia("(max-width: 560px)");
+  const draw = () => { fig.innerHTML = diagramSvg(d, mq.matches) + `<figcaption>${esc(d.caption)}</figcaption>`; };
+  draw();
+  mq.addEventListener("change", draw);
+  return fig;
+}
+
 // A teaching chart (PNG data URL) arrived for a lesson — slot it into that card.
 function attachChart(stepNo, dataUrl) {
   let card = document.querySelector('.lesson[data-step="' + stepNo + '"]');
@@ -1568,10 +1714,28 @@ function dispatch(event, p) {
     setThinking(null);
     if (p.feedback) noteLine("adapt", "tutor", inline(p.feedback));
     const card = document.createElement("div");
-    card.className = "lesson teacher-turn";
-    card.innerHTML = `<div class="body"><p>${inline(p.text || "")}</p></div>`;
+    card.className = "lesson teacher-turn tt-card";
+    const dom = DOMAINS.find(d => d.id === document.getElementById("domain").value);
+    const sn = lastStep?.step_number;
+    card.innerHTML = `<p class="where">${esc(dom ? dom.label : "")}${sn ? " · piece " + sn + (totalSteps ? " of " + totalSteps : "") : ""}</p>` +
+      (lastStep ? `<h1 class="lesson-h1">${esc(humanizeConcept(lastStep.concept_id))}</h1>` : "") +
+      `<div class="body"><p>${inline(p.text || "")}</p></div>`;
+    (card.querySelector(".lesson-h1") || card.querySelector(".where")).after(fmtSwitchEl(card));
+    if (p.diagram) {
+      const wrap = document.createElement("details");
+      wrap.className = "sketch-wrap sketch-fold";
+      wrap.open = currentFormat !== "text";
+      wrap.innerHTML = "<summary>Show the sketch</summary>";
+      wrap.appendChild(sketchEl(p.diagram));
+      card.appendChild(wrap);
+    }
     document.getElementById("feed").appendChild(card);
+    applyFormat(currentFormat);
     addRespond(card, lastStep, null); // the learner can answer again
+    return;
+  }
+  if (event === "profile") {
+    applyFormat(p.format_choice);
     return;
   }
   if (event === "agent_text") {
