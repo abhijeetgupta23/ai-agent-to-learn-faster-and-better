@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from src.memory.store import MemoryStore
-from src.schemas import LearnerModel, Modality, SessionTurn
+from src.schemas import LearnerModel, SessionTurn
 
 
 # Guardrails: clamp difficulty to keep the agent from trivializing or overwhelming.
@@ -31,15 +31,6 @@ def update_learner_model(
     elif turn.correct is False:
         if turn.concept_id not in learner.struggling_concepts:
             learner.struggling_concepts.append(turn.concept_id)
-
-    # Modality preference: weighted slide toward the modality that worked
-    # for the most recent CORRECT turns.
-    recent_correct = [t for t in learner.session_history[-10:] if t.correct]
-    if recent_correct:
-        modalities = [t.modality for t in recent_correct]
-        # Pick the modality used most often in recent successes.
-        top = max(set(modalities), key=modalities.count)
-        learner.modality_preference = top if isinstance(top, Modality) else Modality(top)
 
     # Difficulty ceiling/floor adjustment.
     recent = learner.session_history[-5:]

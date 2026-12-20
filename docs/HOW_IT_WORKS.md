@@ -303,3 +303,20 @@ run_tests ──▶ _runner() ──▶ ModalRunner ──▶ box (no network, 5
 | Junit id guard | Test ids are read from the tests with `ast` on the web machine; an unknown or missing id in the report fails the run; reports over 1 MB fail |
 | `RunUnavailable` | Raised when the box can't be created or the provider fails; never falls back to local |
 | Live check | Manual workflow `sandbox-escape.yml` tries socket, env, file, fork bomb, memory and timeout escapes against real Modal |
+
+---
+
+## Memory
+
+Code, not the model, keeps the record. Every run, help press, trap hit and pass becomes one dated row in `evidence/<user>.jsonl` under the store dir (git-ignored), written the moment it happens.
+
+```
+learner acts -> EvidenceStore row (dated) -> starting rung, due check-ins, counted patterns
+teacher note -> shown as a "hunch", last 5 only
+```
+
+- **Starting help:** a new piece starts with less help for concepts the rows show the learner has used (none 2, seen 1, used 0). Try-first still applies.
+- **Check-ins:** a pass sets each concept due `EVIDENCE_DUE_DAYS` (14) later.
+- **Patterns:** the model may name one, but it is used only once code has counted it `PATTERN_MIN_COUNT` (2) times.
+- **Skill state is grader-only:** the store has no writer for it, and the gate refuses a teacher tool call that tries.
+- **Old profiles:** a saved file with `modality_preference` still loads; the field is ignored.

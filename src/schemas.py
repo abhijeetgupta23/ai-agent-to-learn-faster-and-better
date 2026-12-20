@@ -93,7 +93,6 @@ class LearnerModel(BaseModel):
     domain_id: str
     mastered_concepts: list[str] = Field(default_factory=list)
     struggling_concepts: list[str] = Field(default_factory=list)
-    modality_preference: Modality = Modality.READING
     difficulty_level: int = Field(default=1, ge=1, le=5)
     session_history: list[SessionTurn] = Field(default_factory=list)
 
@@ -315,6 +314,49 @@ class TutorMoveLog(_Strict):
     cost_usd: float = Field(ge=0)
 
 
+EvidenceKind = Literal["run", "help", "trap", "pass", "due"]
+NOTE_MAX_WORDS = 30
+
+
+def _cap_words(v: str | None) -> str | None:
+    if v is not None and len(v.split()) > NOTE_MAX_WORDS:
+        raise ValueError(f"over {NOTE_MAX_WORDS} words")
+    return v
+
+
+class EvidenceRow(_Strict):
+    """One dated fact the code saw: a run, a help press, a trap hit, a pass or a due check-in."""
+
+    user_id: str = Id
+    kind: EvidenceKind
+    piece_id: str = Id
+    concept_ids: list[str] = Field(min_length=1)
+    at: UtcTime
+    tests_passed: int | None = Field(default=None, ge=0)
+    tests_total: int | None = Field(default=None, ge=0)
+    rung: int | None = Field(default=None, ge=1, le=5)
+    trap_family: str | None = Field(default=None, min_length=1)
+    due_at: UtcTime | None = None  # only for kind="due"
+
+
+class LearnerProfile(_Strict):
+    stack: list[str] = Field(default_factory=list)
+    tools: list[str] = Field(default_factory=list)
+    minutes_per_day: int | None = Field(default=None, ge=1)
+
+
+class TeacherNote(_Strict):
+    """A hunch the teacher wrote about the learner. Shown back as a hunch, never as a fact."""
+
+    text: str = Id
+    at: UtcTime
+
+    @field_validator("text")
+    @classmethod
+    def _cap(cls, v: str) -> str:
+        return _cap_words(v)
+
+
 class TutorHelpLog(_Strict):
     session_id: str = Id
     task_id: str = Id
@@ -466,6 +508,13 @@ class TeacherTurn(_Strict):
     action: TeacherAction
     rung: int = Field(ge=1, le=5)
     text: str
+    note: str | None = None  # a hunch about the learner, max 30 words
+    pattern: str | None = Field(default=None, min_length=1)  # a named habit; used only once counted
+
+    @field_validator("note")
+    @classmethod
+    def _note_cap(cls, v: str | None) -> str | None:
+        return _cap_words(v)
 
     @field_validator("feedback")
     @classmethod

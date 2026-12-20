@@ -134,7 +134,6 @@ def _seeded_learner(req: "StartSessionRequest") -> LearnerModel | None:
         domain_id=req.domain_id,
         mastered_concepts=seed.get("mastered_concepts", []),
         struggling_concepts=seed.get("struggling_concepts", []),
-        modality_preference=seed.get("modality_preference", "reading"),
         difficulty_level=seed.get("difficulty_level", 1),
         session_history=[SessionTurn(**t) for t in seed.get("session_history", [])],
     )
@@ -207,8 +206,10 @@ def _record_v2_answer(state: dict, tstate: TeacherState, correct: bool, notes: s
     v1 does this through the agent's record_observation tool; the v2 teacher
     has no tools, so code records the answer before the teacher replies.
     """
-    tstate.record_answer(correct)
     step = state.get("current_step")
+    if step is not None:
+        tstate.concept_ids = [step.concept_id]  # the evidence rows name the concept being worked on
+    tstate.record_answer(correct)
     if step is None:
         return
     turn = SessionTurn(
@@ -480,7 +481,13 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 if tstate is None:
                     st = sess["state"]
                     piece = str(st.get("current_step") or st.get("current_concept") or "default")
-                    tstate = sess["teacher_state"] = TeacherState(piece_id=piece)
+                    step = st.get("current_step")
+                    tstate = sess["teacher_state"] = TeacherState(
+                        piece_id=piece,
+                        user_id=sess.get("user_id", ""),
+                        concept_ids=[step.concept_id] if step is not None else [],
+                    )
+                    tstate.new_piece(piece)
                 yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
                 context = str(sess["state"].get("current_step") or "")
                 turn = yield from _thinking_events(

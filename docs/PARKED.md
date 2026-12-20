@@ -77,3 +77,7 @@ How many times the owner had to step in to land a PR. Claude acts through the ow
 - Plan: Claude keeps a `Human touches: N` line in each PR description: each decision the owner made for it in chat (okay, merge, an answer), plus anything done by hand on GitHub.
 - Done when: every PR merged after un-parking carries the line, and a weekly total can be read off them.
 
+
+## P-11 · Measure the memory placeholders
+
+The memory values are guesses: `EVIDENCE_DUE_DAYS` 14, `PATTERN_MIN_COUNT` 2, and the starting rung by prior level (none 2, seen 1, used 0). `record_pass` and `record_trap` also have no caller yet (no route runs the judge, no trap tags exist). Done when: real learner rows show the values hold (eval cases 4 and 5) and both hooks are wired.
