@@ -18,19 +18,22 @@ agent is the only runtime path. See src/agent/autonomous.py.
 from __future__ import annotations
 
 import contextvars
+import functools
 import json
 import os
 import queue
 import threading
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
 from src.agent.autonomous import kickoff_message, observation_message, run_agent_turn
@@ -59,9 +62,38 @@ from src.schemas import (
     LearnerProfile,
     LearningGraph,
     SessionTurn,
+    Submission,
     TeacherAction,
     TeacherTurn,
 )
+
+COURSES_DIR = Path(__file__).resolve().parents[2] / "courses"
+
+
+@functools.lru_cache(maxsize=None)
+def _load_cached(course_id: str) -> LoadedCourse:
+    return load_course(COURSES_DIR / course_id)
+
+
+def _course(course_id: str) -> LoadedCourse:
+    """Load `courses/<course_id>/course.json` once and cache it.
+
+    Only folder names directly under courses/ are accepted (no paths).
+    Raises HTTPException 404 naming the course otherwise.
+    """
+    folder = COURSES_DIR / course_id
+    if (
+        not course_id
+        or course_id != Path(course_id).name
+        or course_id in (".", "..")
+        or not folder.is_dir()
+    ):
+        raise HTTPException(status_code=404, detail=f"unknown course: {course_id}")
+    try:
+        return _load_cached(course_id)
+    except CourseError as e:
+        raise HTTPException(status_code=404, detail=f"unknown course: {course_id} ({e})")
+
 
 app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
@@ -140,6 +172,18 @@ def _seeded_learner(req: "StartSessionRequest") -> LearnerModel | None:
         difficulty_level=seed.get("difficulty_level", 1),
         session_history=[SessionTurn(**t) for t in seed.get("session_history", [])],
     )
+
+
+MAX_CODE_CHARS = 50_000
+
+
+class ActionRequest(BaseModel):
+    """Body of POST /agent/sessions/{id}/action. Unknown action or oversize code -> 422."""
+
+    action: Literal["run"]
+    course_id: str
+    milestone_id: str
+    code: str = Field(max_length=MAX_CODE_CHARS)
 
 
 class RespondRequest(BaseModel):
@@ -469,6 +513,65 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
             yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+# The run door stays shut until the sandbox (#103) lands; tests switch it on.
+RUN_ROUTE_ENABLED = False
+RUN_COUNT = 3
+run_limiter = RateLimiter(max_per_hour=60)  # own instance: separate from the session-start limit
+_run_slots = threading.Semaphore(2)  # at most 2 runs at once, so hung code can't stall other routes
+
+
+@app.post("/agent/sessions/{session_id}/action")
+def agent_action(session_id: str, req: ActionRequest, request: Request):
+    """Run the learner's code against a milestone's tests (3 runs) and report what passed."""
+    sess = SESSIONS.get(session_id)
+    if sess is None or sess.get("mode") != "agent":
+        raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+    if not RUN_ROUTE_ENABLED:
+        raise HTTPException(status_code=403, detail="running code is switched off here")
+    if not run_limiter.check(client_ip(request)):
+        raise HTTPException(status_code=429, detail="too many runs this hour")
+    course = _course(req.course_id)
+    milestone = next((m for m in course.milestones if m.id == req.milestone_id), None)
+    if milestone is None:
+        raise HTTPException(status_code=404, detail=f"unknown milestone: {req.milestone_id}")
+    if not _run_slots.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="busy, try again")
+    try:
+        submission = Submission(
+            id=str(uuid.uuid4()),
+            task_id=milestone.task.id,
+            learner_id=sess.get("user_id") or "anonymous",
+            content=req.code,
+            ts=datetime.now(timezone.utc),
+        )
+        try:
+            result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
+        except CourseError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+    finally:
+        _run_slots.release()
+
+    timed_out = any(f.test == "(timeout)" for f in result.failures)
+    if timed_out or result.total == 0:
+        tests_total, tests_passed = None, 0
+    else:
+        tests_total = result.total // RUN_COUNT
+        failed = len({f.test for f in result.failures})
+        tests_passed = max(0, tests_total - failed)
+
+    runs = sess.setdefault("runs", {})
+    entry = runs.setdefault(submission.task_id, {"count": 0})
+    entry["count"] += 1
+    entry["last_result"] = result
+    entry["last_code"] = req.code
+    return {
+        "result": result.model_dump(),
+        "tests_passed": tests_passed,
+        "tests_total": tests_total,
+        "run_count": entry["count"],
+    }
 
 
 @app.post("/agent/sessions/{session_id}/respond_stream")
