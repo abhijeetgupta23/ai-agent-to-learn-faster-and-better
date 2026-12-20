@@ -70,11 +70,21 @@ def redact(text: str) -> Redaction:
         sub(p, "api_key", "[API_KEY]")
     sub(_EMAIL, "email", "[EMAIL]")
 
-    def not_card(m: re.Match) -> bool:
-        digits = re.sub(r"\D", "", m.group(0))
-        return not (13 <= len(digits) <= 19 and _luhn(digits))
+    def cards_in(run: str) -> str:
+        # The run is greedy, so a card followed by a CVV or another number fails Luhn as a
+        # whole. Try every start digit and the longest valid end from it.
+        starts = [i for i, ch in enumerate(run) if ch.isdigit() and (i == 0 or not run[i - 1].isdigit())]
+        for a in starts:
+            ends = [j for j in range(len(run), a, -1) if run[j - 1].isdigit()
+                    and (j == len(run) or not run[j].isdigit())]
+            for b in ends:
+                digits = re.sub(r"\D", "", run[a:b])
+                if 13 <= len(digits) <= 19 and _luhn(digits):
+                    bump("card")
+                    return run[:a] + "[CARD]" + cards_in(run[b:])
+        return run
 
-    sub(_CARD, "card", "[CARD]", not_card)
+    text = _CARD.sub(lambda m: cards_in(m.group(0)), text)
 
     def keep_v4(m: re.Match) -> bool:
         parts = m.group(0).split(".")

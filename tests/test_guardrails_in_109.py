@@ -329,3 +329,9 @@ def test_python_slice_is_not_an_ipv6_address():
 def test_short_plus_number_in_code_is_not_a_phone():
     code = "return value +123"
     assert _redact(code).text == code
+
+
+def test_card_followed_by_cvv_is_still_blanked():
+    out = _redact("card 4111 1111 1111 1111 123")
+    assert "4111 1111 1111 1111" not in out.text
+    assert out.counts.get("card") == 1
