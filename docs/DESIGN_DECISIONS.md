@@ -174,3 +174,9 @@ How to use it:
 - replaces: none (builds on D-019)
 - affects: `src/agent/checks_out.py`; wired into the turn loop in #140
 - why: a hint that gives the fix, or a chart with wrong numbers, hurts the learner. Jev checks hints below rung 5; code checks chart numbers against the run, then a stronger model checks the claims. If a judge is down, the hint is blocked and the chart becomes the measured table.
+
+## D-030 · A build's verdict comes from tests first, and records who decided
+- date: 2026-12-20 · status: active · source: owner (story #141)
+- replaces: the learner's own "correct" click as the verdict
+- affects: `src/agent/judge.py`, `src/schemas.py` (`JudgeRubric` range, `RubricScore`, `JudgeVerdict`), `src/agent/teacher_state.py` (`hints`)
+- why: tests decide what they cover and no model can rescue a failing test. Code flags copied hints and Jev flags comments aimed at the judge. The teacher scores the open parts against the piece's rubric, and the stronger model takes anything flagged, borderline, out of range or with Jev down; its call is final here (disputes are #134). Thresholds (`COPY_MIN_CHARS` 40, `JEV_PRESSURE_THRESHOLD` 0.5, `JUDGE_BORDERLINE_BAND` 1) are placeholders until #106 measures them.
