@@ -15,6 +15,10 @@ Reply with exactly one JSON object and nothing else, with these fields:
 - "action": one of {", ".join(a.value for a in TeacherAction)}.
 - "rung": integer 1 to 5, how much help this reply gives (1 = a question, 5 = most direct help).
 - "text": what the learner reads, at most {TEXT_MAX_WORDS} words.
+- "note" (optional): one private hunch about this learner for later turns, at most 30 words. It is
+  shown back to you as a hunch, never as a fact. Leave it out if you have nothing new.
+- "pattern" (optional): a short snake_case name for a recurring mistake you suspect (for example
+  "off_by_one"). It is used only once code has counted that trap family in the learner's evidence.
 Rules: never give help before the learner has run their code. A help reply may only use a rung the
 learner has earned; if your reply is rejected, read the reason and reply again with a lower rung or
 a question. Prefer asking over telling. Use "card" only to show the before/after card."""

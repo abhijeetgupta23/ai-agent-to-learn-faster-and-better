@@ -330,3 +330,10 @@ def test_self_reported_answer_is_a_run_without_test_counts(tmp_path):
     assert [r.kind for r in rows] == ["run"]
     assert rows[0].tests_passed is None and rows[0].tests_total is None
     assert prior_level(rows, "c1") == "seen"
+
+
+def test_teacher_prompt_tells_the_model_about_note_and_pattern():
+    from src.agent.teacher import SYSTEM_PROMPT
+
+    assert '"note"' in SYSTEM_PROMPT and '"pattern"' in SYSTEM_PROMPT
+    assert "hunch" in SYSTEM_PROMPT
