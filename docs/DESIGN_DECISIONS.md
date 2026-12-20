@@ -175,6 +175,12 @@ How to use it:
 - affects: `src/agent/checks_out.py`; wired into the turn loop in #140
 - why: a hint that gives the fix, or a chart with wrong numbers, hurts the learner. Jev checks hints below rung 5; code checks chart numbers against the run, then a stronger model checks the claims. If a judge is down, the hint is blocked and the chart becomes the measured table.
 
+## D-029 · Learner text is cleaned and screened before any model sees it
+- date: 2026-12-20 · status: active · source: owner (story #109)
+- replaces: none (builds on D-019)
+- affects: `src/redact.py`, `src/agent/guard_in.py`, `src/course.py`, `src/agent/autonomous.py`, `src/agent/teacher.py`, `src/server/app.py`
+- why: keys, emails, phones, cards and IPs have a fixed shape, so a plain pattern removes them reliably before text leaves the server. Jev then refuses prompt injection and redirects off-topic chat with fixed replies, so neither reaches the teacher model. If Jev is down or answers badly, the note waits with "try again". The 0.5 threshold is a placeholder until #106 measures it.
+
 ## D-030 · A build's verdict comes from tests first, and records who decided
 - date: 2026-12-20 · status: active · source: owner (story #141)
 - replaces: the learner's own "correct" click as the verdict
