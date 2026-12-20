@@ -78,7 +78,11 @@ How many times the owner had to step in to land a PR. Claude acts through the ow
 - Done when: every PR merged after un-parking carries the line, and a weekly total can be read off them.
 
 
-## P-11 · Turn on the run door in production
+## P-11 · Measure the memory placeholders
+
+The memory values are guesses: `EVIDENCE_DUE_DAYS` 14, `PATTERN_MIN_COUNT` 2, and the starting rung by prior level (none 2, seen 1, used 0). `record_pass` and `record_trap` also have no caller yet (no route runs the judge, no trap tags exist). Done when: real learner rows show the values hold (eval cases 4 and 5) and both hooks are wired.
+
+## P-12 · Turn on the run door in production
 
 `POST /agent/sessions/{id}/action` (#129) runs learner code through the test runner, but `RUN_ROUTE_ENABLED` in `src/server/app.py` is `False`, so the live site answers 403. Parked 19 Dec 2026: the runner has no network or CPU/memory isolation yet (P-7, #103).
 

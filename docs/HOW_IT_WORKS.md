@@ -281,3 +281,18 @@ chart ──▶ check_chart ──▶ numbers vs the run (code) ──▶ strong
 | `leak_check` | Jev's P(gives fix) is under 0.5 | P is 0.5 or more, Jev is down, or Jev's answer is not a number from 0 to 1 | hint is held back |
 | `leak_check` at rung 5 | not checked (a tell may give the fix) | never | hint goes out |
 | `check_chart` | every label and value equals the measured run, and the stronger model agrees | a number is off, labels and values don't line up, the stronger model says no or is down | learner sees the measured table, not the chart |
+
+## Memory
+
+Code, not the model, keeps the record. Every run, help press, trap hit and pass becomes one dated row in `evidence/<user>.jsonl` under the store dir (git-ignored), written the moment it happens.
+
+```
+learner acts -> EvidenceStore row (dated) -> starting rung, due check-ins, counted patterns
+teacher note -> shown as a "hunch", last 5 only
+```
+
+- **Starting help:** a new piece starts with less help for concepts the rows show the learner has used (none 2, seen 1, used 0). Try-first still applies.
+- **Check-ins:** a pass sets each concept due `EVIDENCE_DUE_DAYS` (14) later.
+- **Patterns:** the model may name one, but it is used only once code has counted it `PATTERN_MIN_COUNT` (2) times.
+- **Skill state is grader-only:** the store has no writer for it, and the gate refuses a teacher tool call that tries.
+- **Old profiles:** a saved file with `modality_preference` still loads; the field is ignored.

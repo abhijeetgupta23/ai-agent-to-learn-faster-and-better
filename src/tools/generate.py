@@ -93,7 +93,6 @@ def generate_artifact(
         f"Step objective: {step.objective}\n"
         f"Pedagogy principle: {step.pedagogy_principle}\n"
         f"Learner difficulty level: {learner.difficulty_level}\n"
-        f"Learner modality preference: {learner.modality_preference.value}\n"
     )
     if wrap_up:
         user_context += (

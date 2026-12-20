@@ -11,8 +11,8 @@ diagnosed concept gap. The workflow's primary modality is the medium for the
 KEY teaching step; auxiliary steps may use other modalities.
 
 MODALITY SELECTION — choose the primary modality from:
-  - 'reading': conceptual material the learner hasn't seen before, or learner's
-    modality_preference is reading and the concept is expository.
+  - 'reading': conceptual material the learner hasn't seen before, or an
+    expository concept.
   - 'interactive': procedural skills, problem-solving, application. Use for
     concepts the learner has seen but hasn't practiced.
   - 'socratic': concepts with common misconceptions, or when the learner is

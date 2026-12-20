@@ -1,0 +1,50 @@
+"""Counted patterns and the starting help rung, both from measured evidence.
+
+A pattern the model names counts only if the code saw it enough times. Prior
+knowledge is read from rows, never from what the learner says.
+"""
+
+from __future__ import annotations
+
+import os
+from collections import Counter
+
+from src.schemas import EvidenceRow, PriorLevel
+
+# Placeholders until measured with real learners (see docs/PARKED.md).
+_RUNG_BY_LEVEL: dict[str, int] = {"none": 2, "seen": 1, "used": 0}
+
+
+def pattern_min_count() -> int:
+    return int(os.environ.get("PATTERN_MIN_COUNT", "2"))
+
+
+def count_patterns(rows: list[EvidenceRow]) -> dict[str, int]:
+    """How many trap rows each trap family has."""
+    return dict(Counter(r.trap_family for r in rows if r.kind == "trap" and r.trap_family))
+
+
+def usable_patterns(named: list[str], counts: dict[str, int]) -> list[str]:
+    """Keep only named patterns whose counted evidence reaches the minimum."""
+    need = max(pattern_min_count(), 1)
+    return [n for n in named if counts.get(n, 0) >= need]
+
+
+def prior_level(rows: list[EvidenceRow], concept: str) -> PriorLevel:
+    """used = all tests passed or a pass row; seen = any other row; none = no rows."""
+    mine = [r for r in rows if concept in r.concept_ids]
+    if not mine:
+        return "none"
+    for r in mine:
+        if r.kind == "pass":
+            return "used"
+        if r.kind == "run" and r.tests_total and r.tests_passed == r.tests_total:
+            return "used"
+    return "seen"
+
+
+def starting_rung(rows: list[EvidenceRow], concepts: list[str]) -> int:
+    """Least help to start with: the lowest rung over the piece's concepts."""
+    if not concepts:
+        return _RUNG_BY_LEVEL["none"]
+    return min(_RUNG_BY_LEVEL[prior_level(rows, c)] for c in concepts)
