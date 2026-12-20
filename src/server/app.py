@@ -134,7 +134,6 @@ def _seeded_learner(req: "StartSessionRequest") -> LearnerModel | None:
         domain_id=req.domain_id,
         mastered_concepts=seed.get("mastered_concepts", []),
         struggling_concepts=seed.get("struggling_concepts", []),
-        modality_preference=seed.get("modality_preference", "reading"),
         difficulty_level=seed.get("difficulty_level", 1),
         session_history=[SessionTurn(**t) for t in seed.get("session_history", [])],
     )

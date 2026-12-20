@@ -84,7 +84,6 @@ def main() -> int:
         domain_id=graph.domain_id,
         mastered_concepts=[],
         struggling_concepts=[],
-        modality_preference=Modality.READING,
         difficulty_level=1,
         session_history=[],
     )
@@ -105,7 +104,6 @@ def main() -> int:
         domain_id=graph.domain_id,
         mastered_concepts=foundational,
         struggling_concepts=[struggling_target],
-        modality_preference=Modality.READING,
         difficulty_level=3,
         session_history=[
             SessionTurn(concept_id=struggling_target, modality=Modality.READING, correct=False),
