@@ -340,3 +340,11 @@ def test_card_followed_by_cvv_is_still_blanked():
 @pytest.mark.parametrize("code", ["sample = items[::1000]", "sample = items[a::b]", "x = m[1, ::abcd]"])
 def test_slices_with_hex_like_parts_are_not_ipv6(code):
     assert _redact(code).text == code
+
+
+@pytest.mark.parametrize("raw,addr", [
+    ("connect to http://[fe80::abcd]:8080", "fe80::abcd"),
+    ("hosts: fe80::abcd, ::1234", "fe80::abcd"),
+])
+def test_bracketed_or_listed_ipv6_is_still_blanked(raw, addr):
+    assert addr not in _redact(raw).text

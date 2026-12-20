@@ -33,6 +33,27 @@ _PHONES = [
 ]
 
 
+def _inside_subscript(text: str, pos: int) -> bool:
+    """True if `pos` is inside an open `name[` / `x)[` / `y][` subscript on its line.
+
+    That is where slices (items[::1000], items[a::b], m[1, ::abcd]) live. A bracketed URL
+    host such as http://[fe80::abcd] has "/" before its "[", so it is not a subscript.
+    """
+    line_start = text.rfind("\n", 0, pos) + 1
+    depth = 0
+    for i in range(pos - 1, line_start - 1, -1):
+        ch = text[i]
+        if ch == "]":
+            depth += 1
+        elif ch == "[":
+            if depth:
+                depth -= 1
+                continue
+            prev = text[i - 1] if i > line_start else ""
+            return prev.isalnum() or prev in "_])"
+    return False
+
+
 class Redaction(BaseModel):
     text: str
     counts: dict[str, int] = Field(default_factory=dict)
@@ -105,10 +126,7 @@ def redact(text: str) -> Redaction:
         if m.group(0).count(":") < 3:
             if not _HEX_LETTER_OR_FULL_GROUP.search(m.group(0)):
                 return True
-            # Slice syntax (items[::1000], items[a::b]) sits right after "[" or before "]".
-            before = m.string[m.start() - 1:m.start()]
-            after = m.string[m.end():m.end() + 1]
-            if before == "[" or after in ("]", ","):
+            if _inside_subscript(m.string, m.start()):
                 return True
         try:
             ip = ipaddress.IPv6Address(m.group(0))
