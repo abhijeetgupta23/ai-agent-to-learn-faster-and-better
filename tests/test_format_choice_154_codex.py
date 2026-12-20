@@ -65,3 +65,22 @@ def test_v1_lesson_cards_get_the_format_switch_too():
     body = src[src.index("function renderLesson("):]
     body = body[: body.index("\n}\n")]
     assert "fmtSwitchEl(card)" in body and "applyFormat(currentFormat)" in body
+
+
+def test_a_tap_before_session_ready_is_kept_and_sent_once_the_session_exists():
+    src = _src()
+    save = src[src.index("function saveFormat("):]
+    save = save[: save.index("\n}\n")]
+    assert "pendingFormat = fmt" in save
+    ready = src[src.index('if (event === "session_ready")'):]
+    ready = ready[: ready.index("return;")]
+    assert "currentSessionId = p.session_id" in ready and "saveFormat(pendingFormat)" in ready
+
+
+def test_listen_reads_dialogue_and_questions_not_only_the_body():
+    src = _src()
+    speak = src[src.index("function speakCard("):]
+    speak = speak[: speak.index("\n}\n")]
+    assert 'querySelector(".body")' not in speak and "spokenText(card)" in speak
+    skip = re.search(r'const SPEAK_SKIP = "([^"]+)"', src).group(1)
+    assert ".fmt-switch" in skip and ".respond" in skip

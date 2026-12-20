@@ -1210,22 +1210,36 @@ function applyFormat(fmt) {
   document.querySelectorAll(".fmt-pill").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fmt === fmt)));
   document.querySelectorAll(".sketch-fold").forEach(d => { d.open = fmt !== "text"; });
 }
+// What Listen reads: the whole lesson (text, dialogue, questions and options, sketch caption),
+// never the controls around it.
+const SPEAK_SKIP = ".where, .fmt-switch, .respond, .sketch svg, summary, .tk-h";
+function spokenText(card) {
+  const copy = card.cloneNode(true);
+  copy.querySelectorAll(SPEAK_SKIP).forEach(e => e.remove());
+  copy.querySelectorAll(".turn .who").forEach(w => { w.textContent = w.textContent + ": "; });
+  copy.querySelectorAll("p, li, h1, h2, .bubble, button, figcaption").forEach(e => e.append(". "));
+  return copy.textContent.replace(/\s+/g, " ").replace(/(\.\s*){2,}/g, ". ").trim();
+}
 function speakCard(card) {
   if (!("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
-  const txt = (card.querySelector(".body")?.textContent || "") + " " + (card.querySelector(".sketch figcaption")?.textContent || "");
-  window.speechSynthesis.speak(new SpeechSynthesisUtterance(txt.trim()));
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(spokenText(card)));
+}
+// A tap before session_ready has no session to save to yet: keep it and send it once the id arrives.
+let pendingFormat = null;
+function saveFormat(fmt) {
+  if (!currentSessionId) { pendingFormat = fmt; return; }
+  pendingFormat = null;
+  fetch(`/agent/sessions/${currentSessionId}/format`, {
+    method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ format_choice: fmt }),
+  }).catch(() => {});
 }
 function chooseFormat(fmt, card) {
   applyFormat(fmt);
   if (fmt === "listen") speakCard(card);
   else if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-  if (currentSessionId) {
-    fetch(`/agent/sessions/${currentSessionId}/format`, {
-      method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ format_choice: fmt }),
-    }).catch(() => {});
-  }
+  saveFormat(fmt);
 }
 function fmtSwitchEl(card) {
   const sw = document.createElement("div");
@@ -1872,6 +1886,7 @@ function dispatch(event, p) {
     flushReasoning(); // archive the generate phase's reasoning too
     orbState("");
     currentSessionId = p.session_id;
+    if (pendingFormat) saveFormat(pendingFormat); // a tap made while the first lesson was streaming
     setStatus("Your turn");
     flowActive("observe");
     traceSection("generate", "✓ ready — waiting for your answer");
