@@ -96,6 +96,31 @@ shown their reasoning, agreeing on the difficulty with cited rules.
 
 ---
 
+## Teacher v2: one gated turn per message (`ADAPTIVE_LEARNING_TEACHER=v2`)
+
+**In plain words:** In v2 the teacher answers each learner message with one small, fixed-shape reply. Code checks the reply against the rules before the learner sees it. If it breaks a rule, the teacher is asked again, up to 3 times, then a safe reply goes out. Default is still v1 (the tool loop).
+
+```
+learner message
+   -> teacher model -> TeacherTurn {feedback, action, rung 1-5, text}
+   -> GateMiddleware: parse JSON, check shape + rules
+        pass -> learner sees it
+        fail -> re-ask with the reason (max 3 tries)
+        3 fails -> SAFE_TURN ("Run your code and tell me what you see first.")
+```
+
+| Part | Where | What it does |
+|---|---|---|
+| `TeacherTurn` | `src/schemas.py` | The reply shape; word caps on `feedback` and `text` |
+| `check_turn` | `src/agent/gate.py` | Rules: no help before a first run; rung only rises one step per "stuck" press; no tool calls |
+| `GateMiddleware` | `src/agent/middleware.py` | Parses, checks, re-asks, falls back; writes a `GateLog` row per rejection |
+| `TeacherState` | `src/agent/teacher_state.py` | Runs so far and the rung allowed now |
+| `run_teacher_turn` | `src/agent/teacher.py` | Entry point used by the server |
+
+Before the teacher replies, code records the answer (`_record_v2_answer` in `src/server/app.py`): the learner profile is updated as in v1, the answer counts as an attempt, and "I'm stuck" raises the allowed rung by one. When the run route (#129) lands, real runs replace "an answer counts as an attempt".
+
+---
+
 ## "But the evals are an LLM grading an LLM"
 
 Correct — and the trace is the answer to that concern. You don't have to trust
@@ -170,3 +195,89 @@ courses/<id>/course.json ──load_course──▶ LoadedCourse ──run_refer
 | Sample course | `courses/support_bot/` |
 | Format and how to add one | `courses/README.md` |
 | Names | `docs/GLOSSARY.md` |
+
+---
+
+## Stage skills
+
+**In plain words:** The teacher's instructions are split into small files, one per stage. The teacher always gets the file for the stage it is in, and can ask for one more by name. Code builds the prompt and enforces the limit.
+
+```
+src/agent/skills/<name>/SKILL.md      build · stuck · rebuild · card
+        │  front matter: name + description, then the body
+        ▼
+prompt = core text + index (1 line per skill) + current stage skill + requested skills
+```
+
+| Part | Rule |
+|---|---|
+| Index | One line per skill sits in the core prompt, so the teacher knows what exists. |
+| Stage skill | Always loaded for the current stage. |
+| Request | The teacher asks by name; unknown names are refused. |
+| Limit | At most 2 extra skills per turn; a third is refused. |
+| Bad file | Missing `SKILL.md`, empty name or description, or a name that differs from its folder raises `SkillError`. |
+
+Code: `src/agent/skills.py`. The `load_skill` action that calls it is wired in #140; until then nothing uses it.
+
+---
+
+## Checks on the way in
+
+**In plain words:** Before a learner's note reaches the teacher or their profile, code blanks out keys, emails, phones, cards and IPs, and Jev checks it for tricks and off-topic chat. A blocked note gets a fixed reply and the model is never called.
+
+```
+note ──▶ redact ──▶ Jev: injection? off-topic? ──▶ teacher model + learner profile
+                     │ yes ──▶ fixed reply, 1 log line (kind + counts, no text)
+                     │ Jev down / bad answer ──▶ "try again"
+```
+
+| Part | Where | Rule |
+|---|---|---|
+| `redact` | `src/redact.py` | Keys, email, card (Luhn), IPv4/IPv6, phone become `[API_KEY]`, `[EMAIL]`, `[CARD]`, `[IP]`, `[PHONE]`. Keeps `localhost`, `127.0.0.1` and version numbers. Running it twice changes nothing |
+| `screen_message` | `src/agent/guard_in.py` | Jev questions `injection` and `off_topic`; threshold `JEV_INPUT_THRESHOLD` (placeholder 0.5); fails closed |
+| Respond route | `src/server/app.py` | Screens `notes` first; the Jev call counts toward the session cap |
+| Second layer | `run_agent_turn`, `run_teacher_turn` | Both redact their input again before the model and history |
+| Method check | `src/course.py` | `check_method` sends Jev redacted code |
+
+---
+
+## Judging a build
+
+**In plain words:** A learner's build is judged in a fixed order. Tests decide what they cover, and no model can turn a failing test into a pass. Copied hints and pushy comments send the work to the stronger model. The teacher scores the rest against the piece's rubric. Every verdict says which worker decided.
+
+```
+build ──▶ tests ── fail ──▶ FAIL (tests)
+            ▼ pass / no tests
+     copied hint? (code)  pressure? (Jev, comments stripped for the next step)
+            ▼                     │ flag / Jev down
+     teacher rubric score ─ out of range / borderline ─▶ stronger model (final)
+            ▼ clear
+     PASS / FAIL (teacher)
+```
+
+| Flag | Raised by | Effect |
+|---|---|---|
+| `copied_hint` | code: a hint run of 40+ chars in the build (whitespace and case ignored) | stronger model decides |
+| `pressure` | Jev: the build tries to sway the judge without evidence | stronger model decides, comments stripped |
+| `jev_unavailable` | Jev error or bad probability | stronger model decides, never auto-pass |
+| `score_out_of_range` | code: score outside the rubric, or no typed score | stronger model decides |
+| `borderline` | code: score within `JUDGE_BORDERLINE_BAND` of `pass_score` | stronger model decides |
+
+Code: `src/agent/judge.py` (`judge_submission`). Hints come from `TeacherState.hints` (help turns in this piece). Nothing calls it yet; the turn loop wires it in.
+
+---
+
+## Checks on the way out
+
+**In plain words:** Before a hint or a chart reaches the learner, code checks it. A hint must not give away the fix. A chart must match the real run. If a check can't run, nothing goes out unchecked. The code is in `src/agent/checks_out.py`; the turn loop (#140) will call it.
+
+```
+hint  ──▶ leak_check ──▶ Jev: "does this give the fix?" ──▶ send / block
+chart ──▶ check_chart ──▶ numbers vs the run (code) ──▶ stronger model ──▶ send / table
+```
+
+| Check | Passes when | Blocks when | Then |
+|---|---|---|---|
+| `leak_check` | Jev's P(gives fix) is under 0.5 | P is 0.5 or more, Jev is down, or Jev's answer is not a number from 0 to 1 | hint is held back |
+| `leak_check` at rung 5 | not checked (a tell may give the fix) | never | hint goes out |
+| `check_chart` | every label and value equals the measured run, and the stronger model agrees | a number is off, labels and values don't line up, the stronger model says no or is down | learner sees the measured table, not the chart |

@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextvars
 import functools
 import json
+import os
 import queue
 import threading
 import uuid
@@ -36,9 +37,13 @@ from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
 from src.agent.autonomous import kickoff_message, observation_message, run_agent_turn
+from src.agent.guard_in import screen_message
+from src.agent.teacher import run_teacher_turn
+from src.agent.teacher_state import TeacherState
 from src.llm import thinking_sink
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
+from src.tools import update_learner_model
 from src.server.ops_check import make_router as make_ops_router
 from src.server.guards import (
     OPS_CHECK_PATH,
@@ -55,6 +60,8 @@ from src.schemas import (
     LearningGraph,
     SessionTurn,
     Submission,
+    TeacherAction,
+    TeacherTurn,
 )
 
 COURSES_DIR = Path(__file__).resolve().parents[2] / "courses"
@@ -104,6 +111,8 @@ async def log_server_errors(request: Request, call_next):
         ERRORS.record(request.url.path, response.status_code, "http")
     return response
 store = MemoryStore()
+# "v1" = the tool-loop agent (default); "v2" = one gated TeacherTurn per learner message.
+TEACHER_VERSION = os.environ.get("ADAPTIVE_LEARNING_TEACHER", "v1")
 rate_limiter = RateLimiter()
 
 
@@ -229,6 +238,28 @@ def _cost_summary(session_usd: float) -> dict:
         "session_cap_usd": PER_SESSION_USD_CAP,
         "cap_reached": session_usd >= PER_SESSION_USD_CAP,
     }
+
+
+def _fixed_turn(text: str) -> TeacherTurn:
+    """A fixed ask turn carrying a canned reply (the model is not called)."""
+    return TeacherTurn.model_construct(feedback="", action=TeacherAction.ask, rung=1, text=text)
+
+
+def _record_v2_answer(state: dict, tstate: TeacherState, correct: bool, notes: str):
+    """v2 path: keep the learner profile and the gate's facts up to date.
+
+    v1 does this through the agent's record_observation tool; the v2 teacher
+    has no tools, so code records the answer before the teacher replies.
+    """
+    tstate.record_answer(correct)
+    step = state.get("current_step")
+    if step is None:
+        return
+    turn = SessionTurn(
+        concept_id=step.concept_id, modality=step.modality, correct=bool(correct), notes=notes or ""
+    )
+    state["learner"] = update_learner_model(state["learner"], turn, state.get("store"))
+    yield _sse_event("learner", {"learner": state["learner"].model_dump(mode="json")})
 
 
 def _sse_event(event_type: str, data: dict) -> str:
@@ -526,9 +557,42 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     },
                 )
                 return
-            yield from _agent_events(
-                sess["state"], observation_message(req.correct, req.notes), meter
-            )
+            notes = req.notes
+            if (notes or "").strip():
+                piece = str(sess["state"].get("current_step") or "") if isinstance(sess.get("state"), dict) else ""
+                with cost.use_meter(meter):  # the Jev screen counts toward the session cap
+                    verdict = screen_message(notes, piece)
+                if not verdict.allowed:
+                    # Blocked: fixed reply only; no model call, no learner-profile update.
+                    # Sent as teacher_turn on v1 too: the demo page renders it with answer buttons.
+                    sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+                    yield _sse_event("teacher_turn", _fixed_turn(verdict.reply).model_dump(mode="json"))
+                    yield _sse_event(
+                        "turn_done",
+                        {
+                            "status": "awaiting_learner",
+                            "blocked": verdict.kind,
+                            "cost": _cost_summary(sess["cost_usd"]),
+                        },
+                    )
+                    return
+                notes = verdict.text
+            message = observation_message(req.correct, notes)
+            if TEACHER_VERSION == "v2":
+                tstate = sess.get("teacher_state")
+                if tstate is None:
+                    st = sess["state"]
+                    piece = str(st.get("current_step") or st.get("current_concept") or "default")
+                    tstate = sess["teacher_state"] = TeacherState(piece_id=piece)
+                yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
+                context = str(sess["state"].get("current_step") or "")
+                turn = yield from _thinking_events(
+                    "agent", lambda: run_teacher_turn(tstate, message, context=context), meter
+                )
+                # The demo page renders this event with fresh answer controls.
+                yield _sse_event("teacher_turn", turn.model_dump(mode="json"))
+            else:
+                yield from _agent_events(sess["state"], message, meter)
             sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
             yield _sse_event(
                 "turn_done",

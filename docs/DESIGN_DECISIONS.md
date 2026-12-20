@@ -120,3 +120,69 @@ How to use it:
 - replaces: "L: you approve the plan before tests" (D-017 kept it)
 - affects: SDLC tiering (`CLAUDE.md`, `docs/SDLC.md`, `docs/SDLC_PLAYBOOK.html`)
 - why: the owner reads no diffs and already says yes to what a story does when it is opened. A plan stop only adds value when research forces the build to differ from the story (a slower run, missing storage, clashing names). "merge" stays, because a merge to main deploys.
+
+## D-019 · Code measures; Jev and a stronger model judge what code can't
+- date: 2026-12-15 (refined 16 Dec) · status: active · source: owner (chat, decision card)
+- replaces: "Gates stay pure code. Jev may supply an input, never the verdict" (17 Nov brief §4)
+- affects: `docs/learn-faster-agent-architecture.md` §1, §7; judging (#141), guardrails (#109, #142)
+- why: pure code gates are too rigid for open-ended work. Where a test can check the build, the test is the verdict. Jev screens for pressure without evidence, the teacher model scores the open parts against a validated rubric, and the stronger model takes flagged or unsure work. The learner never reaches the judges.
+
+## D-020 · Memory holds evidence, not learning style
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: `modality_preference` on the learner profile
+- affects: `src/schemas.py`, `src/memory/` (#144)
+- why: style-matching has no learning evidence behind it. Memory keeps what was measured (attempts, tests, help rung, traps hit, due dates), the learner's stack, tools and time, counted patterns, and teacher notes as hunches. Only the grader writes skill state.
+
+## D-021 · Diagnosis and mastery move from the tutor to a grader agent
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: diagnose → plan → teach inside `src/agent/autonomous.py`; `mastery_gate` inside the tutor
+- affects: agent layout (teacher, grader, stakeholder); #135
+- why: the teacher should not grade what it taught. The grader finds gaps before teaching, checks right after a pass, and examines the days-later check-in opened by a code timer. No revision agent for now.
+
+## D-022 · LangChain agent with a checkpointer and a free model through OpenRouter
+- date: 2026-12-16 (model locked 19 Dec) · status: active · source: owner (chat)
+- replaces: direct Anthropic SDK calls with `claude-sonnet-4-6` as the tutor model; the in-process `SESSIONS` dict
+- affects: `src/llm.py`, `src/harness/cost.py`, `src/server/app.py`, `requirements.txt` (#138, #139, #140)
+- why: LangChain `create_agent` gives the loop, shape retries (Pydantic `TeacherTurn` as `response_format`) and middleware for the gate and the cost meter. The LangGraph checkpointer gives exact resume after a refresh or a machine stop. Start on a free model; move up only if it fails evals 1, 2, 3, 9 or the turn format.
+
+## D-023 · Before/after is the agent's call, not a hard gate
+- date: 2026-12-16 · status: active · source: owner (chat)
+- replaces: `progress_gate` (before session close)
+- affects: gates (#140), the "not shown yet" flag in state
+- why: the owner wants the agent to pick the moment that fits the learner. Code keeps a "not shown yet" flag so it is never skipped silently. Three hard gates remain.
+
+## D-024 · Teacher runs on LangChain with a free OpenRouter model by default
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: nothing; makes D-022 concrete (model locked)
+- affects: `src/llm.py` (`teacher_chat_model`), `src/agent/middleware.py` (cost meter), `src/harness/cost.py`, `DEPLOY.md` (#138)
+- why: In plain words: the teacher starts on a free model so it costs $0 while we learn. Default is OpenRouter `z-ai/glm-5.3:free` (a placeholder); set provider/model with env vars, or switch to `anthropic`. Any model id ending `:free` is priced at $0, tokens still counted. The daily cap is checked before each call. The #106 evals decide when to move up.
+
+## D-025 · Teacher turn is gated in code, behind a flag, with a safe fallback
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: nothing; builds the gate half of D-022 and D-023 (#140)
+- affects: `src/agent/gate.py`, `src/agent/middleware.py`, `src/agent/teacher.py`, `src/server/app.py`, `DEPLOY.md`
+- why: In plain words: the teacher's reply is checked by code before the learner sees it, and a rejected reply is asked again (max 3), then replaced by a safe one. `ADAPTIVE_LEARNING_TEACHER=v2` turns it on; default `v1` keeps the old loop. `SAFE_TURN` is a plain "run your code first" question. Each rejection is logged as a `GateLog` row (shape, try_first, rung, tool). Shape is checked in `GateMiddleware` by parsing the JSON text, not through `create_agent` `response_format`, so it works on any model, including free ones with no native structured output.
+
+## D-026 · Teacher instructions live in stage skill files
+- date: 2026-12-19 · status: active · source: owner (chat)
+- replaces: one long teacher prompt
+- affects: `src/agent/skills.py`, `src/agent/skills/*/SKILL.md` (#143, #140)
+- why: a stage needs only its own rules. Small files keep the prompt short and each stage's rules easy to edit. The stage skill is always loaded, the teacher may request up to 2 more per turn, and code refuses the rest.
+
+## D-027 · Nothing unchecked goes out: leak check and chart check fail closed
+- date: 2026-12-19 · status: active · source: owner (story #142)
+- replaces: none (builds on D-019)
+- affects: `src/agent/checks_out.py`; wired into the turn loop in #140
+- why: a hint that gives the fix, or a chart with wrong numbers, hurts the learner. Jev checks hints below rung 5; code checks chart numbers against the run, then a stronger model checks the claims. If a judge is down, the hint is blocked and the chart becomes the measured table.
+
+## D-029 · Learner text is cleaned and screened before any model sees it
+- date: 2026-12-20 · status: active · source: owner (story #109)
+- replaces: none (builds on D-019)
+- affects: `src/redact.py`, `src/agent/guard_in.py`, `src/course.py`, `src/agent/autonomous.py`, `src/agent/teacher.py`, `src/server/app.py`
+- why: keys, emails, phones, cards and IPs have a fixed shape, so a plain pattern removes them reliably before text leaves the server. Jev then refuses prompt injection and redirects off-topic chat with fixed replies, so neither reaches the teacher model. If Jev is down or answers badly, the note waits with "try again". The 0.5 threshold is a placeholder until #106 measures it.
+
+## D-030 · A build's verdict comes from tests first, and records who decided
+- date: 2026-12-20 · status: active · source: owner (story #141)
+- replaces: the learner's own "correct" click as the verdict
+- affects: `src/agent/judge.py`, `src/schemas.py` (`JudgeRubric` range, `RubricScore`, `JudgeVerdict`), `src/agent/teacher_state.py` (`hints`)
+- why: tests decide what they cover and no model can rescue a failing test. Code flags copied hints and Jev flags comments aimed at the judge. The teacher scores the open parts against the piece's rubric, and the stronger model takes anything flagged, borderline, out of range or with Jev down; its call is final here (disputes are #134). Thresholds (`COPY_MIN_CHARS` 40, `JEV_PRESSURE_THRESHOLD` 0.5, `JUDGE_BORDERLINE_BAND` 1) are placeholders until #106 measures them.

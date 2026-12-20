@@ -7,6 +7,7 @@ errors rather than swallowing malformed LLM output.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Literal
@@ -348,6 +349,41 @@ class MethodQuestion(_Strict):
 
 class JudgeRubric(_Strict):
     criteria: list[str] = Field(min_length=1)
+    min_score: int = 0
+    max_score: int = 4
+    pass_score: int = 3
+
+    @model_validator(mode="after")
+    def _range_is_sane(self):
+        if not self.min_score <= self.pass_score <= self.max_score:
+            raise ValueError("rubric needs min_score <= pass_score <= max_score")
+        return self
+
+
+class RubricScore(_Strict):
+    """The teacher model's typed score for the open parts of a build (#141)."""
+
+    score: int
+    reason: str
+
+
+class StrongerDecision(_Strict):
+    """The stronger model's typed answer on flagged or borderline work (#141)."""
+
+    passed: bool
+    reason: str = ""
+
+
+class JudgeVerdict(_Strict):
+    """Verdict plus the evidence: which worker decided and what each step found."""
+
+    passed: bool
+    decided_by: Literal["tests", "teacher", "stronger"]
+    tests_passed: int | None = None
+    tests_total: int | None = None
+    flags: list[str] = Field(default_factory=list)
+    score: int | None = None
+    steps: list[str] = Field(default_factory=list)
 
 
 class Milestone(_Strict):
@@ -407,3 +443,46 @@ class Course(_Strict):
         if missing:
             raise ValueError(f"walkthrough_questions missing kinds: {sorted(missing)}")
         return self
+
+
+# ---------------------------------------------------------------------------
+# Teacher turn (#140): one small checked move per teacher reply.
+# ---------------------------------------------------------------------------
+
+FEEDBACK_MAX_WORDS = int(os.environ.get("FEEDBACK_MAX_WORDS", "40"))
+TEXT_MAX_WORDS = int(os.environ.get("TEXT_MAX_WORDS", "120"))
+
+
+class TeacherAction(str, Enum):
+    help = "help"
+    ask = "ask"
+    card = "card"
+    chart = "chart"
+    load_skill = "load_skill"
+
+
+class TeacherTurn(_Strict):
+    feedback: str
+    action: TeacherAction
+    rung: int = Field(ge=1, le=5)
+    text: str
+
+    @field_validator("feedback")
+    @classmethod
+    def _feedback_cap(cls, v: str) -> str:
+        if len(v.split()) > FEEDBACK_MAX_WORDS:
+            raise ValueError(f"feedback is over {FEEDBACK_MAX_WORDS} words")
+        return v
+
+    @field_validator("text")
+    @classmethod
+    def _text_cap(cls, v: str) -> str:
+        if len(v.split()) > TEXT_MAX_WORDS:
+            raise ValueError(f"text is over {TEXT_MAX_WORDS} words")
+        return v
+
+
+class GateLog(_Strict):
+    gate: Literal["shape", "try_first", "rung", "tool"]
+    attempt: int
+    reason: str
