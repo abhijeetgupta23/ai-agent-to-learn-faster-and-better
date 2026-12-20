@@ -1271,11 +1271,12 @@ let sketchSeq = 0;
 function diagramSvg(d, availW) {
   const PAD = 14, GB = 24;
   const ids = d.nodes.map(n => n.id);
-  const layer = {}; ids.forEach(i => layer[i] = 0);
+  // Prototype-free maps: node ids come from the model (an id like "__proto__" must stay an ordinary key).
+  const layer = Object.create(null); ids.forEach(i => layer[i] = 0);
   for (let k = 0; k < ids.length; k++) {
     d.edges.forEach(e => { if (layer[e.dst] <= layer[e.src] && layer[e.src] + 1 < ids.length) layer[e.dst] = layer[e.src] + 1; });
   }
-  const cols = {};
+  const cols = Object.create(null);
   d.nodes.forEach(n => (cols[layer[n.id]] = cols[layer[n.id]] || []).push(n));
   const keys = Object.keys(cols).map(Number).sort((a, b) => a - b);
   const maxN = Math.max(...keys.map(k => cols[k].length));
@@ -1290,7 +1291,7 @@ function diagramSvg(d, availW) {
   const WH = 160, NEED_GAP = 96;
   const vertical = availW - 2 * PAD - keys.length * WH < (keys.length - 1) * NEED_GAP;
   const W = vertical ? Math.min(180, Math.floor((availW - 2 * PAD - (maxN - 1) * GB) / maxN)) : WH;
-  const lines = {}; let maxLines = 1;
+  const lines = Object.create(null); let maxLines = 1;
   d.nodes.forEach(n => { lines[n.id] = wrap(n.label, Math.max(8, Math.floor((W - 16) / 9))); maxLines = Math.max(maxLines, lines[n.id].length); });
   const H = Math.max(vertical ? 52 : 56, maxLines * 19 + 18);
   const LA = vertical ? H : W, LB = vertical ? W : H;           // box size along / across the layers
@@ -1300,7 +1301,7 @@ function diagramSvg(d, availW) {
   const vw = vertical ? Math.max(availW, across + 2 * PAD + detourRoom) : along + 2 * PAD;
   const vh = (vertical ? along : across + detourRoom) + 2 * PAD;
   const P = (a, b) => vertical ? { x: b, y: a } : { x: a, y: b };
-  const pos = {};
+  const pos = Object.create(null);
   const bShift = vertical ? Math.max(0, (vw - detourRoom - across) / 2 - PAD) : 0;
   keys.forEach((k, li) => {
     const list = cols[k];

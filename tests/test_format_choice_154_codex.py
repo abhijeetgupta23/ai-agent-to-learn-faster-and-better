@@ -84,3 +84,21 @@ def test_listen_reads_dialogue_and_questions_not_only_the_body():
     assert 'querySelector(".body")' not in speak and "spokenText(card)" in speak
     skip = re.search(r'const SPEAK_SKIP = "([^"]+)"', src).group(1)
     assert ".fmt-switch" in skip and ".respond" in skip
+
+
+def test_sketch_id_maps_are_prototype_free():
+    src = _src()
+    body = src[src.index("function diagramSvg("):src.index("function sketchEl(")]
+    for name in ("layer", "cols", "lines", "pos"):
+        assert re.search(rf"const {name} = Object\.create\(null\)", body), name
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_proto_node_id_renders_without_throwing():
+    src = _src()
+    fn = src[src.index("let sketchSeq = 0;"):src.index("function sketchEl(")]
+    js = (_esc_source() + "\n" + fn + "\nconst d={nodes:[{id:'__proto__',label:'proto'},{id:'object',label:'object'}],"
+          "edges:[{src:'__proto__',dst:'object',verb:'makes'}],caption:'c'};"
+          "const out=diagramSvg(d,600);process.stdout.write(String(out.includes('proto')&&!out.includes('NaN')));")
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+    assert out == "true"
