@@ -69,11 +69,9 @@ learner's STATE, never a default:
   - 'interactive' (quiz / scenario / problem set) for a procedural skill the
     learner has already seen once and needs to PRACTICE — retrieval beats
     re-reading (desirable difficulty).
-  - 'reading' for NEW conceptual material the learner hasn't met, especially
-    when their modality_preference is reading.
+  - 'reading' for NEW conceptual material the learner hasn't met.
   A struggling learner getting more reading, or a brand-new concept opened with
-  socratic, is the classic WRONG call. modality_preference is a tie-breaker,
-  not an override — demonstrated struggle outranks stated preference.
+  socratic, is the classic WRONG call. Demonstrated struggle decides the choice.
 
 - Don't call tools you don't need. Don't re-teach a concept the same way that
   already failed twice — change modality or back up the prerequisite chain.
@@ -123,8 +121,7 @@ TOOL_SCHEMAS: list[dict] = [
                         "Pick from learner state, not a default: 'socratic' for a "
                         "STRUGGLING concept or one with common misconceptions; "
                         "'interactive' to PRACTICE a procedural skill seen once; "
-                        "'reading' for NEW conceptual material. Struggle outranks "
-                        "stated modality_preference."
+                        "'reading' for NEW conceptual material."
                     ),
                 },
                 "objective": {"type": "string", "description": "What this lesson should achieve."},

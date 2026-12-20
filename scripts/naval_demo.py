@@ -92,7 +92,6 @@ def main() -> int:
         domain_id=psych_graph.domain_id,
         mastered_concepts=[foundational.concept_id],
         struggling_concepts=[downstream.concept_id],
-        modality_preference=Modality.READING,
         difficulty_level=3,
         session_history=[
             SessionTurn(concept_id=downstream.concept_id, modality=Modality.READING, correct=False),
@@ -130,7 +129,6 @@ def main() -> int:
         domain_id=pers_graph.domain_id,
         mastered_concepts=[],
         struggling_concepts=[],
-        modality_preference=Modality.READING,
         difficulty_level=1,
         session_history=[],
     )

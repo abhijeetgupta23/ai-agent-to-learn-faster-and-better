@@ -186,3 +186,9 @@ How to use it:
 - replaces: the learner's own "correct" click as the verdict
 - affects: `src/agent/judge.py`, `src/schemas.py` (`JudgeRubric` range, `RubricScore`, `JudgeVerdict`), `src/agent/teacher_state.py` (`hints`)
 - why: tests decide what they cover and no model can rescue a failing test. Code flags copied hints and Jev flags comments aimed at the judge. The teacher scores the open parts against the piece's rubric, and the stronger model takes anything flagged, borderline, out of range or with Jev down; its call is final here (disputes are #134). Thresholds (`COPY_MIN_CHARS` 40, `JEV_PRESSURE_THRESHOLD` 0.5, `JUDGE_BORDERLINE_BAND` 1) are placeholders until #106 measures them.
+
+## D-031 · Memory is dated rows written by code, not a learning-style field
+- date: 2026-12-20 · status: active · source: owner (story #144)
+- replaces: `LearnerModel.modality_preference` (learning style)
+- affects: `src/memory/evidence.py`, `src/memory/patterns.py`, `src/schemas.py` (`EvidenceRow`, `LearnerProfile`, `TeacherNote`), `src/agent/teacher_state.py`, `src/agent/teacher.py`, `src/agent/gate.py`, `src/server/app.py`
+- why: a self-reported style is a guess; a dated row of what the learner did is measured. Code appends one row per run, help press, trap hit and pass, saved at once so it survives a restart. A pass sets a check-in due after `EVIDENCE_DUE_DAYS`. Teacher notes are shown as hunches, and a pattern the model names counts only after code has seen it `PATTERN_MIN_COUNT` times. The teacher cannot write skill state: the gate refuses it. Placeholders (14 days, count 2, starting rung none 2 / seen 1 / used 0) are in `docs/PARKED.md` until real learners exist.
