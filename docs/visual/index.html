@@ -1283,13 +1283,11 @@ function diagramSvg(d, availW) {
   const keys = Object.keys(cols).map(Number).sort((a, b) => a - b);
   const maxN = Math.max(...keys.map(k => cols[k].length));
   const skips = d.edges.filter(e => layer[e.dst] - layer[e.src] > 1);
-  // A detoured verb sits on the side channel: keep room for half its longest word on each side of
-  // the channel, so even a narrow screen can fit it (one word per line) clear of the boxes.
-  let lbl = 0;
-  const roomFor = es => {
-    lbl = vertical && es.length ? Math.max(...es.map(e => Math.max(...e.verb.split(/\s+/).map(w => Math.ceil((w.length * 7.4 + 12) / 2))))) : 0;
-    return es.length ? 18 + es.length * 14 + 2 * lbl : 0;
-  };
+  const roomFor = es => es.length ? 18 + es.length * 14 : 0;
+  // A detoured verb sits on the side channel: room for half its longest word on each side lets even
+  // a narrow screen fit it (one word per line) clear of the boxes. Only spare width is used for it,
+  // so it never pushes a layer onto extra rows.
+  const lblOf = es => vertical && es.length ? Math.max(...es.map(e => Math.max(...e.verb.split(/\s+/).map(w => Math.ceil((w.length * 7.4 + 12) / 2))))) : 0;
   const wrap = (label, max) => {
     const lines = [""];
     label.split(/\s+/).forEach(w => { const l = lines[lines.length - 1]; if ((l + " " + w).trim().length > max && l) lines.push(w); else lines[lines.length - 1] = (l + " " + w).trim(); });
@@ -1303,14 +1301,18 @@ function diagramSvg(d, availW) {
   // MIN_W wide and wrap a crowded layer onto extra rows instead.
   const MIN_W = 104, ROW_GAP = 24;
   const rowsFit = room => vertical ? Math.max(1, Math.min(maxN, Math.floor((availW - 2 * PAD - room + GB) / (MIN_W + GB)))) : maxN;
-  let perRow = rowsFit(detourRoom);
+  let perRow = rowsFit(detourRoom), detourEdges = skips;
   // A wrapped layer puts boxes in the way of arrows into or out of it: those arrows may need the
   // side channel too, so make room for them (fewer per row can only keep the layer wrapped).
   if (keys.some(k => cols[k].length > perRow)) {
     const wraps = id => cols[layer[id]].length > perRow;
-    detourRoom = roomFor(d.edges.filter(e => layer[e.dst] - layer[e.src] > 1 || wraps(e.src) || wraps(e.dst)));
+    detourEdges = d.edges.filter(e => layer[e.dst] - layer[e.src] > 1 || wraps(e.src) || wraps(e.dst));
+    detourRoom = roomFor(detourEdges);
     perRow = rowsFit(detourRoom);
   }
+  const spare = vertical ? availW - 2 * PAD - detourRoom - (perRow * MIN_W + (perRow - 1) * GB) : 0;
+  const lbl = Math.max(0, Math.min(lblOf(detourEdges), Math.floor(spare / 2)));
+  detourRoom += 2 * lbl;
   const W = vertical ? Math.min(180, Math.floor((availW - 2 * PAD - detourRoom - (perRow - 1) * GB) / perRow)) : WH;
   const lines = Object.create(null); let maxLines = 1;
   d.nodes.forEach(n => { lines[n.id] = wrap(n.label, Math.max(8, Math.floor((W - 16) / 9))); maxLines = Math.max(maxLines, lines[n.id].length); });
