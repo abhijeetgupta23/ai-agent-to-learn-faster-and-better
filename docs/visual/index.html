@@ -1290,14 +1290,21 @@ function diagramSvg(d, availW) {
   // Wide enough to lay the layers side by side with room for the verbs between them?
   const WH = 160, NEED_GAP = 96;
   const vertical = availW - 2 * PAD - keys.length * WH < (keys.length - 1) * NEED_GAP;
-  const W = vertical ? Math.min(180, Math.floor((availW - 2 * PAD - (maxN - 1) * GB) / maxN)) : WH;
+  // On narrow screens a wide layer would squeeze boxes below their labels: keep boxes at least
+  // MIN_W wide and wrap a crowded layer onto extra rows instead.
+  const MIN_W = 104, ROW_GAP = 14;
+  const perRow = vertical ? Math.max(1, Math.min(maxN, Math.floor((availW - 2 * PAD - detourRoom + GB) / (MIN_W + GB)))) : maxN;
+  const W = vertical ? Math.min(180, Math.floor((availW - 2 * PAD - detourRoom - (perRow - 1) * GB) / perRow)) : WH;
   const lines = Object.create(null); let maxLines = 1;
   d.nodes.forEach(n => { lines[n.id] = wrap(n.label, Math.max(8, Math.floor((W - 16) / 9))); maxLines = Math.max(maxLines, lines[n.id].length); });
   const H = Math.max(vertical ? 52 : 56, maxLines * 19 + 18);
   const LA = vertical ? H : W, LB = vertical ? W : H;           // box size along / across the layers
   const GA = vertical ? 64 : Math.max(NEED_GAP, Math.floor((availW - 2 * PAD - keys.length * W) / Math.max(1, keys.length - 1)));
-  const across = maxN * LB + (maxN - 1) * GB;
-  const along = keys.length * LA + (keys.length - 1) * GA;
+  const across = perRow * LB + (perRow - 1) * GB;
+  const rowsOf = k => Math.ceil(cols[k].length / perRow);
+  const layerStart = [];
+  let along = 0;
+  keys.forEach((k, li) => { layerStart[li] = PAD + along; along += rowsOf(k) * LA + (rowsOf(k) - 1) * ROW_GAP + (li < keys.length - 1 ? GA : 0); });
   const vw = vertical ? Math.max(availW, across + 2 * PAD + detourRoom) : along + 2 * PAD;
   const vh = (vertical ? along : across + detourRoom) + 2 * PAD;
   const P = (a, b) => vertical ? { x: b, y: a } : { x: a, y: b };
@@ -1305,10 +1312,11 @@ function diagramSvg(d, availW) {
   const bShift = vertical ? Math.max(0, (vw - detourRoom - across) / 2 - PAD) : 0;
   keys.forEach((k, li) => {
     const list = cols[k];
-    const span = list.length * LB + (list.length - 1) * GB;
     list.forEach((n, ni) => {
-      const a = PAD + li * (LA + GA);
-      const b = PAD + bShift + (across - span) / 2 + ni * (LB + GB);
+      const row = Math.floor(ni / perRow), inRow = Math.min(perRow, list.length - row * perRow);
+      const span = inRow * LB + (inRow - 1) * GB;
+      const a = layerStart[li] + row * (LA + ROW_GAP);
+      const b = PAD + bShift + (across - span) / 2 + (ni % perRow) * (LB + GB);
       pos[n.id] = { a, b, x: P(a, b).x, y: P(a, b).y };
     });
   });

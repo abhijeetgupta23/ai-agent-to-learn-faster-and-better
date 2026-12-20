@@ -152,3 +152,21 @@ def test_crossing_edges_keep_separate_verb_labels():
           "process.stdout.write('ok');")
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
     assert out == "ok", out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_wide_layer_wraps_on_narrow_screens_instead_of_squeezing_boxes():
+    src = _src()
+    fn = src[src.index("let sketchSeq = 0;"):src.index("function sketchEl(")]
+    js = (_esc_source() + "\n" + fn + "\nconst kids=['Requests','Responses','Database','Services','Messages'];"
+          "const d={nodes:[{id:'r',label:'Router'},...kids.map((l,i)=>({id:'k'+i,label:l}))],"
+          "edges:kids.map((l,i)=>({src:'r',dst:'k'+i,verb:'sends'})),caption:'x'};"
+          "for (const w of [268, 340, 600]) { const out=diagramSvg(d,w);"
+          "const rs=[...out.matchAll(/<rect class=\"sk-box\" x=\"([-\\d.]+)\" y=\"([-\\d.]+)\" width=\"([-\\d.]+)\" height=\"([-\\d.]+)\"/g)].map(m=>m.slice(1).map(Number));"
+          "if (rs.length!==6) { process.stdout.write('count '+rs.length); process.exit(0); }"
+          "for (const [x,y,bw,bh] of rs) if (bw < 100) { process.stdout.write('narrow '+w+' '+bw); process.exit(0); }"
+          "for (let i=0;i<6;i++) for (let j=i+1;j<6;j++) { const a=rs[i], b=rs[j];"
+          "if (a[0]<b[0]+b[2] && b[0]<a[0]+a[2] && a[1]<b[1]+b[3] && b[1]<a[1]+a[3]) { process.stdout.write('overlap '+w); process.exit(0); } } }"
+          "process.stdout.write('ok');")
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+    assert out == "ok", out
