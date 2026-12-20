@@ -349,3 +349,14 @@ def test_slices_with_hex_like_parts_are_not_ipv6(code):
 ])
 def test_bracketed_or_listed_ipv6_is_still_blanked(raw, addr):
     assert addr not in _redact(raw).text
+
+
+@pytest.mark.parametrize("raw", ["call 415-555-2671 today", "call (415) 555-2671", "call 415.555.2671"])
+def test_domestic_us_phone_is_blanked(raw):
+    out = _redact(raw)
+    assert "555" not in out.text and out.counts.get("phone") == 1
+
+
+@pytest.mark.parametrize("code", ["n = 4155552671", "date = '2026-12-20'", "x = a - 123 - 4567"])
+def test_number_like_code_is_not_a_domestic_phone(code):
+    assert _redact(code).text == code

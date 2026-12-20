@@ -30,6 +30,9 @@ _VERSION_BEFORE = re.compile(r"version\w*\s*[=:]\s*[\"']?$", re.I)
 _PHONES = [
     re.compile(r"(?<![\w+])\+\d{1,3}[\s.-]?(?:\(?\d{1,5}\)?[\s.-]?){1,5}\d(?!\d)"),
     re.compile(r"(?<![\d.])(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}(?!\d)"),
+    # North American domestic form; separators are required so plain 10-digit numbers in
+    # code are left alone: 415-555-2671, (415) 555-2671, 415.555.2671.
+    re.compile(r"(?<![\w.(-])(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?![\w.-]*\d)"),
 ]
 
 
