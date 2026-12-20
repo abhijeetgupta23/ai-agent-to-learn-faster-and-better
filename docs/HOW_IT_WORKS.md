@@ -241,6 +241,32 @@ note ──▶ redact ──▶ Jev: injection? off-topic? ──▶ teacher mod
 
 ---
 
+## Judging a build
+
+**In plain words:** A learner's build is judged in a fixed order. Tests decide what they cover, and no model can turn a failing test into a pass. Copied hints and pushy comments send the work to the stronger model. The teacher scores the rest against the piece's rubric. Every verdict says which worker decided.
+
+```
+build ──▶ tests ── fail ──▶ FAIL (tests)
+            ▼ pass / no tests
+     copied hint? (code)  pressure? (Jev, comments stripped for the next step)
+            ▼                     │ flag / Jev down
+     teacher rubric score ─ out of range / borderline ─▶ stronger model (final)
+            ▼ clear
+     PASS / FAIL (teacher)
+```
+
+| Flag | Raised by | Effect |
+|---|---|---|
+| `copied_hint` | code: a hint run of 40+ chars in the build (whitespace and case ignored) | stronger model decides |
+| `pressure` | Jev: the build tries to sway the judge without evidence | stronger model decides, comments stripped |
+| `jev_unavailable` | Jev error or bad probability | stronger model decides, never auto-pass |
+| `score_out_of_range` | code: score outside the rubric, or no typed score | stronger model decides |
+| `borderline` | code: score within `JUDGE_BORDERLINE_BAND` of `pass_score` | stronger model decides |
+
+Code: `src/agent/judge.py` (`judge_submission`). Hints come from `TeacherState.hints` (help turns in this piece). Nothing calls it yet; the turn loop wires it in.
+
+---
+
 ## Checks on the way out
 
 **In plain words:** Before a hint or a chart reaches the learner, code checks it. A hint must not give away the fix. A chart must match the real run. If a check can't run, nothing goes out unchecked. The code is in `src/agent/checks_out.py`; the turn loop (#140) will call it.

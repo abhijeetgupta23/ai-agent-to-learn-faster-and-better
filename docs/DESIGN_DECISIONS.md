@@ -180,3 +180,9 @@ How to use it:
 - replaces: none (builds on D-019)
 - affects: `src/redact.py`, `src/agent/guard_in.py`, `src/course.py`, `src/agent/autonomous.py`, `src/agent/teacher.py`, `src/server/app.py`
 - why: keys, emails, phones, cards and IPs have a fixed shape, so a plain pattern removes them reliably before text leaves the server. Jev then refuses prompt injection and redirects off-topic chat with fixed replies, so neither reaches the teacher model. If Jev is down or answers badly, the note waits with "try again". The 0.5 threshold is a placeholder until #106 measures it.
+
+## D-030 · A build's verdict comes from tests first, and records who decided
+- date: 2026-12-20 · status: active · source: owner (story #141)
+- replaces: the learner's own "correct" click as the verdict
+- affects: `src/agent/judge.py`, `src/schemas.py` (`JudgeRubric` range, `RubricScore`, `JudgeVerdict`), `src/agent/teacher_state.py` (`hints`)
+- why: tests decide what they cover and no model can rescue a failing test. Code flags copied hints and Jev flags comments aimed at the judge. The teacher scores the open parts against the piece's rubric, and the stronger model takes anything flagged, borderline, out of range or with Jev down; its call is final here (disputes are #134). Thresholds (`COPY_MIN_CHARS` 40, `JEV_PRESSURE_THRESHOLD` 0.5, `JUDGE_BORDERLINE_BAND` 1) are placeholders until #106 measures them.
