@@ -45,3 +45,23 @@ def test_saved_listen_choice_reads_each_new_card():
     handler = src[src.index('if (event === "teacher_turn")'):]
     handler = handler[: handler.index("return;")]
     assert re.search(r'currentFormat === "listen".*speakCard\(card\)', handler)
+
+
+def test_self_loop_edge_is_rejected_so_the_teacher_retries():
+    from pydantic import ValidationError
+
+    from src.schemas import Diagram
+
+    with pytest.raises(ValidationError):
+        Diagram(
+            nodes=[{"id": "r", "label": "Retry"}, {"id": "d", "label": "Done"}],
+            edges=[{"src": "r", "dst": "r", "verb": "on failure"}, {"src": "r", "dst": "d", "verb": "then"}],
+            caption="Retry until it works.",
+        )
+
+
+def test_v1_lesson_cards_get_the_format_switch_too():
+    src = _src()
+    body = src[src.index("function renderLesson("):]
+    body = body[: body.index("\n}\n")]
+    assert "fmtSwitchEl(card)" in body and "applyFormat(currentFormat)" in body

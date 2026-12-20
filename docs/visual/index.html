@@ -215,9 +215,9 @@
   .tt-card { display: flex; flex-direction: column; }
   .tt-card > * { order: 2; }
   .tt-card > .where, .tt-card > .lesson-h1, .tt-card > .fmt-switch { order: 0; }
-  .tt-card > .sketch-wrap { order: 1; }
+  .tt-card > .sketch-wrap, .tt-card > .lesson-chart { order: 1; }
   .tt-card > .respond { order: 3; }
-  .fmt-text .tt-card > .sketch-wrap { order: 2; }
+  .fmt-text .tt-card > .sketch-wrap, .fmt-text .tt-card > .lesson-chart { order: 2; }
   .fmt-text .tt-card > .body { order: 1; }
   .sketch-fold > summary { cursor: pointer; font-weight: 600; color: var(--board); min-height: 44px; display: flex; align-items: center; }
   .sketch-fold[open] > summary { display: none; }
@@ -1427,6 +1427,12 @@ function renderLesson(a, step) {
     feed.appendChild(card);
     renderQuiz(card, a, step, stepNo);
   }
+  // Format switch on every lesson card (#154), on this path as well as on teacher_turn cards.
+  card.classList.add("tt-card");
+  const h1 = card.querySelector(".lesson-h1");
+  if (h1) h1.after(fmtSwitchEl(card));
+  applyFormat(currentFormat);
+  if (currentFormat === "listen" && haveVoice()) speakCard(card);
   renderMath(card);
   card.scrollIntoView({ behavior: "smooth", block: "start" });
 }

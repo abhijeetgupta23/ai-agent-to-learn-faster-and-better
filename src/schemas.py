@@ -548,6 +548,12 @@ class DiagramEdge(_Strict):
     def _verb_cap(cls, v: str) -> str:
         return _max_words(v, 3, "edge verb")
 
+    @model_validator(mode="after")
+    def _no_self_loop(self) -> "DiagramEdge":
+        if self.src == self.dst:
+            raise ValueError("an edge must join two different nodes")  # the renderer can't draw a loop
+        return self
+
 
 class Diagram(_Strict):
     """A small boxes-and-arrows sketch. The page draws it; the model never writes SVG."""
