@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from src.agent.middleware import CostMeterMiddleware, GateMiddleware, _text_of, parse_turn
 from src.agent.teacher_state import TeacherState
+from src.memory.patterns import count_patterns, usable_patterns
 from src.redact import redact
 from src.schemas import FEEDBACK_MAX_WORDS, TEXT_MAX_WORDS, TeacherAction, TeacherTurn
 
@@ -33,12 +34,34 @@ def build_teacher(state: TeacherState, model=None):
     )
 
 
+def _memory_block(state: TeacherState) -> str:
+    """Last 5 teacher notes (hunches) and named patterns the code has counted enough times."""
+    store = state.store()
+    if store is None:
+        return ""
+    lines: list[str] = []
+    notes = store.notes(state.user_id, last=5)
+    if notes:
+        lines.append("Teacher notes (hunches, not facts):")
+        lines += [f"- {redact(n.text).text}" for n in notes]
+    counts = count_patterns(store.rows(state.user_id))
+    patterns = usable_patterns(state.named_patterns, counts)
+    if patterns:
+        lines.append("Patterns seen in this learner's work (counted by code):")
+        lines += [f"- {p} ({counts[p]} times)" for p in patterns]
+    return "\n".join(lines)
+
+
 def _messages(state: TeacherState, message: str) -> list:
     """Lesson context, then the kept conversation, then the new learner message."""
     msgs: list = []
     if state.context:
         msgs.append(HumanMessage(content=f"Lesson context:\n{state.context}"))
         msgs.append(AIMessage(content='{"feedback": "", "action": "ask", "rung": 1, "text": "Ready."}'))
+    memory = _memory_block(state)
+    if memory:
+        msgs.append(HumanMessage(content=memory))
+        msgs.append(AIMessage(content='{"feedback": "", "action": "ask", "rung": 1, "text": "Noted."}'))
     for role, text in state.history:
         msgs.append(AIMessage(content=text) if role == "teacher" else HumanMessage(content=text))
     msgs.append(HumanMessage(content=message))
@@ -63,6 +86,14 @@ def run_teacher_turn(
         state.before_after_shown = True
     if turn.action == TeacherAction.help:
         state.hints.append(turn.text)  # kept so judging can flag a submission that copies it
+    if turn.pattern and turn.pattern not in state.named_patterns:
+        state.named_patterns.append(turn.pattern)  # shown to the model only once counted
+    store = state.store()
+    if store is not None and turn.note:
+        try:
+            store.add_note(state.user_id, redact(turn.note).text)
+        except OSError:
+            pass  # a note is a hunch; losing one must not fail the turn
     state.remember("learner", message)
-    state.remember("teacher", turn.model_dump_json())
+    state.remember("teacher", turn.model_dump_json(exclude={"pattern", "note"}))  # hunches only come back via the memory block
     return turn
