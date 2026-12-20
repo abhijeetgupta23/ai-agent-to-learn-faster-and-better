@@ -1,0 +1,47 @@
+"""Gates for Codex's findings on PR 156 (#154): model text can't break out of an SVG attribute; Listen reads new cards."""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+PAGE = Path(__file__).resolve().parent.parent / "docs" / "visual" / "index.html"
+
+
+def _src() -> str:
+    return PAGE.read_text()
+
+
+def _esc_source() -> str:
+    m = re.search(r"^function esc\(s\) \{.*\}$", _src(), re.M)
+    assert m, "esc() not found"
+    return m.group(0)
+
+
+def test_esc_encodes_quotes_so_captions_cannot_add_attributes():
+    body = _esc_source()
+    assert "&quot;" in body and "&#39;" in body
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_esc_output_has_no_raw_quote_for_a_hostile_caption():
+    js = _esc_source() + '\nprocess.stdout.write(esc(\'A" onload="alert(1)\' + "\'x"));'
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+    assert '"' not in out and "'" not in out
+
+
+def test_svg_attributes_built_from_model_text_go_through_esc():
+    # Every ${...} inside a quoted attribute of the sketch SVG that carries caption/label/verb text is escaped.
+    src = _src()
+    sketch = src[src.index("// ---- format choice + drawn sketch (#154) ----"):src.index("function sketchEl(")]
+    for m in re.finditer(r'(aria-label|title)="\$\{([^}]*)\}"', sketch):
+        assert m.group(2).startswith("esc("), m.group(0)
+
+
+def test_saved_listen_choice_reads_each_new_card():
+    src = _src()
+    handler = src[src.index('if (event === "teacher_turn")'):]
+    handler = handler[: handler.index("return;")]
+    assert re.search(r'currentFormat === "listen".*speakCard\(card\)', handler)

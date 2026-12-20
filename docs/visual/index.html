@@ -1135,7 +1135,8 @@ const THINKING = {
 };
 
 // ---- tiny markdown renderer (bold / italic / code / headings / lists / paras) ----
-function esc(s) { return (s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+// Escapes for text and for quoted attributes: model text (captions, labels) lands in both.
+function esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function inline(s) {
   return esc(s)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -1784,6 +1785,7 @@ function dispatch(event, p) {
     }
     document.getElementById("feed").appendChild(card);
     applyFormat(currentFormat);
+    if (currentFormat === "listen" && haveVoice()) speakCard(card); // a saved Listen choice reads each new card
     addRespond(card, lastStep, null); // the learner can answer again
     return;
   }
