@@ -38,6 +38,7 @@ from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn
 from src.agent.teacher_state import TeacherState
 from src.llm import thinking_sink
+from src.memory.evidence import EvidenceStore
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
 from src.tools import update_learner_model
@@ -53,7 +54,9 @@ from src.server.guards import (
     rate_limited_response,
 )
 from src.schemas import (
+    FormatChoice,
     LearnerModel,
+    LearnerProfile,
     LearningGraph,
     SessionTurn,
     TeacherAction,
@@ -322,6 +325,38 @@ def _agent_events(state: dict, message: str, meter: cost.CostMeter):
     return out.get("value")
 
 
+def _saved_format(user_id: str) -> str:
+    """The learner's saved format choice; the default when there is no user or no profile."""
+    if not user_id:
+        return FormatChoice.picture_text.value
+    profile = EvidenceStore().load_profile(user_id)
+    return (profile.format_choice if profile else FormatChoice.picture_text).value
+
+
+class FormatRequest(BaseModel):
+    """Only the choice. A user_id in the body is ignored: the session says who is tapping."""
+
+    format_choice: FormatChoice
+
+
+@app.post("/agent/sessions/{session_id}/format")
+def set_format(session_id: str, req: FormatRequest):
+    """The learner's tap. The only code path that writes LearnerProfile.format_choice (#154)."""
+    sess = SESSIONS.get(session_id)
+    if sess is None:
+        raise HTTPException(status_code=404, detail="Unknown session")
+    user_id = sess.get("user_id", "")
+    if user_id:
+        evidence = EvidenceStore()
+        profile = evidence.load_profile(user_id) or LearnerProfile()
+        profile.format_choice = req.format_choice
+        evidence.save_profile(user_id, profile)
+    sess["format_choice"] = req.format_choice.value
+    if sess.get("teacher_state") is not None:
+        sess["teacher_state"].format_choice = req.format_choice.value
+    return {"format_choice": req.format_choice.value}
+
+
 @app.post("/agent/sessions/start_stream")
 def agent_start_session_stream(req: StartSessionRequest, request: Request):
     """Autonomous-mode session start: the model decides each move."""
@@ -402,9 +437,12 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                 "steps_taught": 0,
             }
             session_id = uuid.uuid4().hex[:12]
+            fmt = _saved_format(req.user_id)
+            yield _sse_event("profile", {"format_choice": fmt})
             SESSIONS[session_id] = {
                 "mode": "agent",
                 "user_id": req.user_id,
+                "format_choice": fmt,
                 "domain_id": req.domain_id,
                 "state": agent_state,
                 "cost_usd": 0.0,
@@ -485,6 +523,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     tstate = sess["teacher_state"] = TeacherState(
                         piece_id=piece,
                         user_id=sess.get("user_id", ""),
+                        format_choice=sess.get("format_choice", FormatChoice.picture_text.value),
                         concept_ids=[step.concept_id] if step is not None else [],
                     )
                     tstate.new_piece(piece)
