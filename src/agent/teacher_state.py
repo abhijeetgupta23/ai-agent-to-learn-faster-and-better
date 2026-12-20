@@ -19,6 +19,7 @@ class TeacherState:
     gate_log: list[GateLog] = field(default_factory=list)
     context: str = ""  # what the learner is working on, shown to the model each turn
     history: list[tuple[str, str]] = field(default_factory=list)  # (role, text), newest last
+    hints: list[str] = field(default_factory=list)  # every help turn's text in this piece (#141)
 
     def remember(self, role: str, text: str) -> None:
         """Keep the conversation across turns, trimmed to the last MAX_HISTORY entries."""
@@ -49,3 +50,4 @@ class TeacherState:
         self.rung_allowed = 0
         self.before_after_shown = False
         self.history.clear()
+        self.hints.clear()

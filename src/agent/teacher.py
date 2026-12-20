@@ -59,6 +59,8 @@ def run_teacher_turn(
     turn = parse_turn(_text_of(last))
     if turn.action == TeacherAction.card:
         state.before_after_shown = True
+    if turn.action == TeacherAction.help:
+        state.hints.append(turn.text)  # kept so judging can flag a submission that copies it
     state.remember("learner", message)
     state.remember("teacher", turn.model_dump_json())
     return turn
