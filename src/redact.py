@@ -102,8 +102,14 @@ def redact(text: str) -> Redaction:
     def keep_v6(m: re.Match) -> bool:
         # Two colons alone also match code such as a[1::2]; only treat it as an address
         # when a group has a hex letter or four digits (fe80::abcd, ::1234).
-        if m.group(0).count(":") < 3 and not _HEX_LETTER_OR_FULL_GROUP.search(m.group(0)):
-            return True
+        if m.group(0).count(":") < 3:
+            if not _HEX_LETTER_OR_FULL_GROUP.search(m.group(0)):
+                return True
+            # Slice syntax (items[::1000], items[a::b]) sits right after "[" or before "]".
+            before = m.string[m.start() - 1:m.start()]
+            after = m.string[m.end():m.end() + 1]
+            if before == "[" or after in ("]", ","):
+                return True
         try:
             ip = ipaddress.IPv6Address(m.group(0))
         except ValueError:

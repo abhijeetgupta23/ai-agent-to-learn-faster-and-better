@@ -335,3 +335,8 @@ def test_card_followed_by_cvv_is_still_blanked():
     out = _redact("card 4111 1111 1111 1111 123")
     assert "4111 1111 1111 1111" not in out.text
     assert out.counts.get("card") == 1
+
+
+@pytest.mark.parametrize("code", ["sample = items[::1000]", "sample = items[a::b]", "x = m[1, ::abcd]"])
+def test_slices_with_hex_like_parts_are_not_ipv6(code):
+    assert _redact(code).text == code
