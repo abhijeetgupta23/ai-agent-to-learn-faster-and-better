@@ -305,3 +305,88 @@ def run_all(model, *, jev=None, stronger=None) -> list[EvalOutcome]:
         finally:
             model.callbacks = previous
     return outcomes
+
+
+# --- Step 5: format-break rate, verdict, table, scores file and the command ---
+
+DEFAULT_MAX_FORMAT_BREAK = 0.05  # placeholder, see docs/PARKED.md
+SCORES_PATH = "docs/scores.md"
+
+
+def format_break_rate(outcomes: list[EvalOutcome]) -> float:
+    """Turns that stayed invalid after every retry, divided by all model turns."""
+    turns = sum(o.turns for o in outcomes)
+    return sum(o.format_breaks for o in outcomes) / turns if turns else 0.0
+
+
+def verdict(outcomes: list[EvalOutcome]) -> str:
+    """"pass" only when every eval ran and passed and format breaks are under the limit."""
+    limit = _env_number("EVAL_MAX_FORMAT_BREAK", DEFAULT_MAX_FORMAT_BREAK)
+    ok = all(o.passed is True for o in outcomes) and format_break_rate(outcomes) <= limit
+    return "pass" if ok else "upgrade"
+
+
+def _cell(o: EvalOutcome) -> str:
+    return "not run (cap)" if o.passed is None else "PASS" if o.passed else "FAIL"
+
+
+def render_table(outcomes: list[EvalOutcome]) -> str:
+    rows = ["| Eval | Result | Why |", "|---|---|---|"]
+    rows += [f"| {o.eval_id} | {_cell(o)} | {o.reason} |" for o in outcomes]
+    breaks = sum(o.format_breaks for o in outcomes)
+    turns = sum(o.turns for o in outcomes)
+    rows.append(f"| format breaks | {format_break_rate(outcomes):.1%} | {breaks} of {turns} turns |")
+    return "\n".join(rows)
+
+
+def _is_fake(model) -> bool:
+    if not isinstance(model, str):
+        return True if getattr(model, "is_fake", False) else "fake" in type(model).__name__.lower()
+    return False
+
+
+def write_scores(outcomes, model, *, path: str = SCORES_PATH, today=None) -> None:
+    """Append a dated section. Refuses fake models: only measured numbers go in the file."""
+    from datetime import date
+
+    if not isinstance(model, str):
+        raise ValueError("write_scores needs the real model's name (provider:name), not a model object")
+    day = (today or date.today()).isoformat()
+    section = f"\n## {day} free-model eval gate: {model}\n\n{render_table(outcomes)}\n\nVerdict: {verdict(outcomes)}\n"
+    existing = ""
+    if os.path.exists(path):
+        with open(path) as f:
+            existing = f.read()
+    else:
+        existing = "# Scores\n"
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w") as f:
+        f.write(existing + section)
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    from src import llm
+
+    p = argparse.ArgumentParser(description="Run the free-model eval gate (#106)")
+    p.add_argument("--model", required=True, help="provider:name, e.g. openrouter:z-ai/glm-5.3:free")
+    p.add_argument("--write-scores", action="store_true", help="append the result to docs/scores.md")
+    args = p.parse_args(argv)
+    provider, _, name = args.model.partition(":")
+    model = llm.teacher_chat_model(provider, name or None)
+    outcomes = run_all(model)
+    print(render_table(outcomes))
+    result = verdict(outcomes)
+    print(f"\nVerdict: {'free model passes' if result == 'pass' else 'upgrade'}")
+    if args.write_scores:
+        if _is_fake(model):
+            print("Not written: a fake model's result is never logged.")
+            return 1
+        write_scores(outcomes, args.model)
+        print(f"Written to {SCORES_PATH}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
