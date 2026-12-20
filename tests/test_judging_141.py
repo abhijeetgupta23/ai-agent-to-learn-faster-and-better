@@ -196,3 +196,64 @@ def test_teacher_state_hints_start_empty_and_clear_on_new_piece():
 def test_rubric_defaults_keep_existing_course_json_loading():
     r = JudgeRubric(criteria=["a"])
     assert (r.min_score, r.max_score, r.pass_score) == (0, 4, 3)
+
+
+# ---- Codex review on PR 152 ------------------------------------------------
+
+def test_runner_timeout_after_passing_runs_is_a_fail_by_tests():
+    # run_tests adds a TestFailure but no counts for a timed-out repetition.
+    teacher = Spy(RubricScore(score=10, reason="great"))
+    v = _judge(run=lambda: (2, 2, ["timeout"]), jev=lambda c, q: {"pressure": 0.0}, teacher=teacher)
+    assert v.passed is False and v.decided_by == "tests"
+    assert teacher.calls == []
+
+
+def test_stronger_model_ignores_teacher_model_override(monkeypatch):
+    from src import llm
+    from src.agent import judge
+
+    seen = {}
+
+    def fake_model(provider=None, model=None):
+        seen["provider"], seen["model"] = provider, model
+        raise RuntimeError("stop before any call")
+
+    monkeypatch.setenv("ADAPTIVE_LEARNING_TEACHER_MODEL", "z-ai/glm-5.3:free")
+    monkeypatch.delenv("STRONGER_MODEL", raising=False)
+    monkeypatch.setattr(llm, "teacher_chat_model", fake_model)
+    with pytest.raises(RuntimeError):
+        judge.default_stronger(CLEAN, _rubric(), "borderline")
+    assert seen == {"provider": "anthropic", "model": llm.TEACHER_DEFAULT_MODELS["anthropic"]}
+
+
+def test_judge_model_calls_are_capped_and_metered(monkeypatch):
+    from langchain_core.messages import AIMessage
+
+    from src.agent import judge
+    from src.harness import cost
+    from src.server import guards
+
+    class FakeModel:
+        model_name = "fake"
+        calls = 0
+
+        def invoke(self, msgs):
+            FakeModel.calls += 1
+            return AIMessage(content='{"score": 7, "reason": "ok"}',
+                             usage_metadata={"input_tokens": 10, "output_tokens": 5,
+                                             "total_tokens": 15})
+
+    recorded = []
+    monkeypatch.setattr(cost, "record", lambda name, usage: recorded.append(name) or 0.0)
+    monkeypatch.setattr(guards, "DAILY_USD_CAP", 100.0)
+    monkeypatch.setattr(cost, "check_daily_cap", lambda cap: None)
+    got = judge._reply_json(FakeModel(), "sys", "user", RubricScore)
+    assert got.score == 7 and recorded == ["fake"]
+
+    def over(cap):
+        raise cost.BudgetExceeded("cap")
+
+    monkeypatch.setattr(cost, "check_daily_cap", over)
+    with pytest.raises(cost.BudgetExceeded):
+        judge._reply_json(FakeModel(), "sys", "user", RubricScore)
+    assert FakeModel.calls == 1  # no call once the cap is reached

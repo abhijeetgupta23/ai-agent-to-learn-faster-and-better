@@ -38,12 +38,21 @@ def borderline_band() -> int:
 
 
 def _reply_json(model, system: str, user: str, schema):
-    """One chat call, parsed into `schema`; prose that is not JSON raises."""
+    """One metered chat call, parsed into `schema`; prose that is not JSON raises.
+
+    Same accounting as CostMeterMiddleware: the daily cap is checked before the call
+    (BudgetExceeded raises, which the callers treat as fail-closed) and usage is recorded.
+    """
     from langchain_core.messages import HumanMessage, SystemMessage
 
-    from src.agent.middleware import _text_of
+    from src.agent.middleware import _text_of, _usage_dict
+    from src.harness import cost
+    from src.server import guards  # late: read the live cap
 
+    cost.check_daily_cap(guards.DAILY_USD_CAP)
     reply = model.invoke([SystemMessage(content=system), HumanMessage(content=user)])
+    name = getattr(model, "model_name", None) or getattr(model, "model", None) or "unknown"
+    cost.record(name, _usage_dict(reply))
     text = _text_of(reply)
     return schema.model_validate_json(text[text.index("{"):text.rindex("}") + 1])
 
@@ -67,7 +76,9 @@ def default_stronger(content: str, rubric: JudgeRubric, reason: str) -> bool:
               'Reply with one JSON object: {"passed": <true|false>, "reason": "<short>"}.')
     user = (f"{_rubric_text(rubric)}\nWhy you were asked: {reason}\n\n"
             f"<<<SUBMISSION\n{content}\nSUBMISSION>>>")
-    model = llm.teacher_chat_model("anthropic", os.environ.get("STRONGER_MODEL") or None)
+    # Explicit fallback: never inherit ADAPTIVE_LEARNING_TEACHER_MODEL (an OpenRouter name).
+    name = os.environ.get("STRONGER_MODEL") or llm.TEACHER_DEFAULT_MODELS["anthropic"]
+    model = llm.teacher_chat_model("anthropic", name)
     return _reply_json(model, system, user, StrongerDecision).passed
 
 
@@ -172,6 +183,12 @@ def _run_tests(run, steps: list[str]):
         steps.append("tests: none for this piece")
         return None
     passed, total = result[0], result[1]
+    failures = result[2] if len(result) > 2 else None
+    if failures and passed >= total:
+        # A timed-out run adds a failure but no counts; it is still a failing run.
+        steps.append(f"tests: {passed} of {total} passed but the runner reported "
+                     f"{len(failures)} failure(s)")
+        return passed, total + len(failures)
     steps.append(f"tests: {passed} of {total} passed")
     return passed, total
 
