@@ -22,7 +22,8 @@ Reply with exactly one JSON object and nothing else, with these fields:
 - "diagram" (required when action is "card", otherwise leave it out): a small sketch the page draws:
   {{"nodes": [{{"id": "a", "label": "..."}}], "edges": [{{"src": "a", "dst": "b", "verb": "..."}}],
   "caption": "..."}}. 2 to 6 nodes, a node label at most 6 words, an edge verb at most 3 words, edges
-  only between ids you listed, a caption at most 15 words. Never write SVG or HTML.
+  only between ids you listed, at most one arrow per pair of nodes, arrows flowing one way (no loops),
+  a caption at most 15 words. Never write SVG or HTML.
 Rules: never give help before the learner has run their code. A help reply may only use a rung the
 learner has earned; if your reply is rejected, read the reason and reply again with a lower rung or
 a question. Prefer asking over telling. Use "card" only to show the before/after card."""

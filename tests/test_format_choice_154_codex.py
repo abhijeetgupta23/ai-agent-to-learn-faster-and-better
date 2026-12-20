@@ -102,3 +102,30 @@ def test_proto_node_id_renders_without_throwing():
           "const out=diagramSvg(d,600);process.stdout.write(String(out.includes('proto')&&!out.includes('NaN')));")
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
     assert out == "true"
+
+
+def _diagram(edges):
+    from src.schemas import Diagram
+
+    return Diagram(
+        nodes=[{"id": "c", "label": "Client"}, {"id": "s", "label": "Server"}, {"id": "d", "label": "Database"}],
+        edges=[{"src": a, "dst": b, "verb": v} for a, b, v in edges],
+        caption="A request and its reply.",
+    )
+
+
+def test_two_arrows_between_the_same_pair_are_rejected():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        _diagram([("c", "s", "requests"), ("s", "c", "responds")])
+    with pytest.raises(ValidationError):
+        _diagram([("c", "s", "requests"), ("c", "s", "retries")])
+
+
+def test_a_loop_is_rejected_but_a_one_way_chain_is_fine():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        _diagram([("c", "s", "asks"), ("s", "d", "queries"), ("d", "c", "notifies")])
+    assert _diagram([("c", "s", "asks"), ("s", "d", "queries"), ("c", "d", "logs")])

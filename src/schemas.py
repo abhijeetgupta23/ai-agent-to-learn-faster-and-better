@@ -575,6 +575,25 @@ class Diagram(_Strict):
         for e in self.edges:
             if e.src not in ids or e.dst not in ids:
                 raise ValueError("edge points at a node that does not exist")
+        pairs = [frozenset((e.src, e.dst)) for e in self.edges]
+        if len(set(pairs)) != len(pairs):
+            raise ValueError("two arrows join the same pair of nodes: keep one")
+        # The page draws the sketch in layers, so arrows must flow one way (no cycles).
+        out: dict[str, list[str]] = {i: [] for i in ids}
+        for e in self.edges:
+            out[e.src].append(e.dst)
+        state: dict[str, int] = {}
+
+        def cyclic(n: str) -> bool:
+            state[n] = 1
+            for m in out[n]:
+                if state.get(m) == 1 or (m not in state and cyclic(m)):
+                    return True
+            state[n] = 2
+            return False
+
+        if any(n not in state and cyclic(n) for n in ids):
+            raise ValueError("arrows form a loop: the sketch must flow one way")
         return self
 
 
