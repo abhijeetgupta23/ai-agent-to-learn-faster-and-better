@@ -34,6 +34,7 @@ from pydantic import BaseModel
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
 from src.agent.autonomous import kickoff_message, observation_message, run_agent_turn
+from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn
 from src.agent.teacher_state import TeacherState
 from src.llm import thinking_sink
@@ -55,6 +56,8 @@ from src.schemas import (
     LearnerModel,
     LearningGraph,
     SessionTurn,
+    TeacherAction,
+    TeacherTurn,
 )
 
 app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
@@ -191,6 +194,11 @@ def _cost_summary(session_usd: float) -> dict:
         "session_cap_usd": PER_SESSION_USD_CAP,
         "cap_reached": session_usd >= PER_SESSION_USD_CAP,
     }
+
+
+def _fixed_turn(text: str) -> TeacherTurn:
+    """A fixed ask turn carrying a canned reply (the model is not called)."""
+    return TeacherTurn.model_construct(feedback="", action=TeacherAction.ask, rung=1, text=text)
 
 
 def _record_v2_answer(state: dict, tstate: TeacherState, correct: bool, notes: str):
@@ -446,14 +454,35 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     },
                 )
                 return
-            message = observation_message(req.correct, req.notes)
+            notes = req.notes
+            if (notes or "").strip():
+                verdict = screen_message(
+                    notes, str(sess["state"].get("current_step") or "") if isinstance(sess.get("state"), dict) else ""
+                )
+                if not verdict.allowed:
+                    # Blocked: fixed reply only; no model call, no learner-profile update.
+                    if TEACHER_VERSION == "v2":
+                        yield _sse_event("teacher_turn", _fixed_turn(verdict.reply).model_dump(mode="json"))
+                    else:
+                        yield _sse_event("agent_text", {"text": verdict.reply})
+                    yield _sse_event(
+                        "turn_done",
+                        {
+                            "status": "awaiting_learner",
+                            "blocked": verdict.kind,
+                            "cost": _cost_summary(sess.get("cost_usd", 0.0)),
+                        },
+                    )
+                    return
+                notes = verdict.text
+            message = observation_message(req.correct, notes)
             if TEACHER_VERSION == "v2":
                 tstate = sess.get("teacher_state")
                 if tstate is None:
                     st = sess["state"]
                     piece = str(st.get("current_step") or st.get("current_concept") or "default")
                     tstate = sess["teacher_state"] = TeacherState(piece_id=piece)
-                yield from _record_v2_answer(sess["state"], tstate, req.correct, req.notes)
+                yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
                 context = str(sess["state"].get("current_step") or "")
                 turn = yield from _thinking_events(
                     "agent", lambda: run_teacher_turn(tstate, message, context=context), meter
