@@ -345,6 +345,7 @@ def test_slices_with_hex_like_parts_are_not_ipv6(code):
 @pytest.mark.parametrize("raw,addr", [
     ("connect to http://[fe80::abcd]:8080", "fe80::abcd"),
     ("hosts: fe80::abcd, ::1234", "fe80::abcd"),
+    ("[fe80::abcd]:8080", "fe80::abcd"),
 ])
 def test_bracketed_or_listed_ipv6_is_still_blanked(raw, addr):
     assert addr not in _redact(raw).text

@@ -50,7 +50,7 @@ def _inside_subscript(text: str, pos: int) -> bool:
                 depth -= 1
                 continue
             prev = text[i - 1] if i > line_start else ""
-            return prev.isalnum() or prev in "_])"
+            return bool(prev) and (prev.isalnum() or prev in "_])")
     return False
 
 
