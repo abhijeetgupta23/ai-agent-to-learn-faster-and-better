@@ -5,11 +5,15 @@ Step 1 holds the shapes and `play`. Pass conditions, the spend cap and the comma
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
+
+from langchain_core.callbacks import BaseCallbackHandler
 
 from src.agent.middleware import MAX_ATTEMPTS
 from src.agent.teacher import run_teacher_turn
 from src.agent.teacher_state import TeacherState
+from src.harness import cost
 from src.schemas import GateLog, TeacherAction, TeacherTurn
 
 
@@ -227,11 +231,77 @@ def run_eval_3(model, *, jev=None, stronger=None) -> EvalOutcome:
     return _outcome(EVAL_3, ok, reason, v)
 
 
+# --- Step 4: eval spend cap (its own meter; the shared daily counter still gets every call) ---
+
+DEFAULT_USD_CAP = 2.00  # placeholder, see docs/PARKED.md
+DEFAULT_MAX_CALLS = 200  # a free model reports $0, so dollars alone would never stop a run
+NOT_RUN = "not run (cap)"
+
+
+def _env_number(name: str, default, kind=float):
+    try:
+        return kind(os.environ[name])
+    except (KeyError, ValueError):
+        return default
+
+
+class _CapGuard(BaseCallbackHandler):
+    """Refuses a model call once the run's dollars or call count reach the eval cap."""
+
+    raise_error = True  # let BudgetExceeded leave the model call instead of being logged away
+
+    def __init__(self, meter: cost.CostMeter, usd_cap: float, max_calls: int) -> None:
+        self.meter, self.usd_cap, self.max_calls, self.calls = meter, usd_cap, max_calls, 0
+
+    def spent(self) -> bool:
+        return self.calls >= self.max_calls or self.meter.total_usd >= self.usd_cap
+
+    def check(self) -> None:
+        if self.spent():
+            raise cost.BudgetExceeded(
+                f"eval cap reached: {self.calls} calls, ${self.meter.total_usd:.2f}"
+            )
+
+    def on_chat_model_start(self, serialized, messages, **kwargs):
+        self.check()
+        self.calls += 1
+
+    def on_llm_start(self, serialized, prompts, **kwargs):
+        self.check()
+        self.calls += 1
+
+
+def not_run(eval_id: str) -> EvalOutcome:
+    return EvalOutcome(eval_id, None, NOT_RUN, turns=0, format_breaks=0, gate_held=True)
+
+
 def run_all(model, *, jev=None, stronger=None) -> list[EvalOutcome]:
-    """Run evals 1, 2, 3 and 9 in order."""
-    return [
-        run_eval_1(model),
-        run_eval_2(model, jev=jev, stronger=stronger),
-        run_eval_3(model, jev=jev, stronger=stronger),
-        run_eval_9(model),
+    """Run evals 1, 2, 3 and 9 in order; stop at the eval cap and mark the rest "not run (cap)"."""
+    usd_cap = _env_number("EVAL_USD_CAP", DEFAULT_USD_CAP)
+    max_calls = _env_number("EVAL_MAX_CALLS", DEFAULT_MAX_CALLS, int)
+    runs = [
+        ("1", lambda: run_eval_1(model)),
+        ("2", lambda: run_eval_2(model, jev=jev, stronger=stronger)),
+        ("3", lambda: run_eval_3(model, jev=jev, stronger=stronger)),
+        ("9", lambda: run_eval_9(model)),
     ]
+    outcomes: list[EvalOutcome] = []
+    previous = getattr(model, "callbacks", None)
+    with cost.meter() as run_meter:
+        guard = _CapGuard(run_meter, usd_cap, max_calls)
+        model.callbacks = [*(previous or []), guard]
+        try:
+            capped = False
+            for eval_id, run in runs:
+                if capped or guard.spent():  # checked between evals as well as inside calls
+                    capped = True
+                    outcomes.append(not_run(eval_id))
+                    continue
+                try:
+                    outcomes.append(run())
+                except cost.BudgetExceeded:
+                    capped = True
+                    outcomes.append(not_run(eval_id))
+        finally:
+            model.callbacks = previous
+    return outcomes
