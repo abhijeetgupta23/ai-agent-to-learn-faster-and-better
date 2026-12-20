@@ -1,0 +1,140 @@
+"""Evidence the code saw about a learner: dated rows, a profile and teacher notes.
+
+One append-only JSONL file per user, so a restart loses nothing. There is no
+method here that writes skill state: only the grader may do that.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from src.schemas import EvidenceRow, LearnerProfile, TeacherNote
+
+log = logging.getLogger(__name__)
+
+_SAFE = re.compile(r"[^A-Za-z0-9_.-]")
+
+
+def due_days() -> int:
+    """Days from a pass to its check-in. A placeholder until measured."""
+    return int(os.environ.get("EVIDENCE_DUE_DAYS", "14"))
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class EvidenceStore:
+    def __init__(self, root: str | None = None):
+        root = root or os.environ.get("ADAPTIVE_LEARNING_STORE_DIR", "./data/store")
+        self.root = Path(root)
+        for d in ("evidence", "profiles", "notes"):
+            (self.root / d).mkdir(parents=True, exist_ok=True)
+
+    def _path(self, folder: str, user: str, ext: str) -> Path:
+        return self.root / folder / f"{_SAFE.sub('_', user)}.{ext}"
+
+    # --- evidence rows ----------------------------------------------------
+
+    def _append(self, row: EvidenceRow) -> None:
+        with open(self._path("evidence", row.user_id, "jsonl"), "a", encoding="utf-8") as f:
+            f.write(row.model_dump_json() + "\n")
+
+    def add_run(self, user, piece, concepts, passed, total, at=None) -> None:
+        self._append(
+            EvidenceRow(user_id=user, kind="run", piece_id=piece, concept_ids=list(concepts),
+                        at=at or _now(), tests_passed=passed, tests_total=total)
+        )
+
+    def add_help(self, user, piece, concepts, rung, at=None) -> None:
+        self._append(
+            EvidenceRow(user_id=user, kind="help", piece_id=piece, concept_ids=list(concepts),
+                        at=at or _now(), rung=rung)
+        )
+
+    def add_trap(self, user, piece, concepts, family, at=None) -> None:
+        self._append(
+            EvidenceRow(user_id=user, kind="trap", piece_id=piece, concept_ids=list(concepts),
+                        at=at or _now(), trap_family=family)
+        )
+
+    def add_pass(self, user, piece, concepts, at=None) -> None:
+        """One pass row, plus one due row per concept, due_days() later."""
+        at = at or _now()
+        self._append(EvidenceRow(user_id=user, kind="pass", piece_id=piece,
+                                 concept_ids=list(concepts), at=at))
+        due_at = at + timedelta(days=due_days())
+        for c in concepts:
+            self._append(EvidenceRow(user_id=user, kind="due", piece_id=piece,
+                                     concept_ids=[c], at=at, due_at=due_at))
+
+    def rows(self, user: str) -> list[EvidenceRow]:
+        path = self._path("evidence", user, "jsonl")
+        if not path.exists():
+            return []
+        out = []
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                row = EvidenceRow.model_validate_json(line)
+            except ValidationError:
+                log.warning("skipping bad evidence line %d for %s", n, user)
+                continue
+            if row.user_id == user:
+                out.append(row)
+        return out
+
+    def due(self, user: str, now: datetime) -> list[str]:
+        """Concepts whose latest due date has arrived and that were not passed again since."""
+        latest: dict[str, datetime] = {}
+        passes: dict[str, datetime] = {}
+        for r in self.rows(user):
+            for c in r.concept_ids:
+                if r.kind == "due" and r.due_at and (c not in latest or r.due_at > latest[c]):
+                    latest[c] = r.due_at
+                elif r.kind == "pass" and (c not in passes or r.at > passes[c]):
+                    passes[c] = r.at
+        return sorted(
+            c for c, d in latest.items() if d <= now and not (c in passes and passes[c] > d)
+        )
+
+    # --- profile ----------------------------------------------------------
+
+    def save_profile(self, user: str, profile: LearnerProfile) -> None:
+        self._path("profiles", user, "json").write_text(profile.model_dump_json(indent=2), encoding="utf-8")
+
+    def load_profile(self, user: str) -> LearnerProfile | None:
+        path = self._path("profiles", user, "json")
+        if not path.exists():
+            return None
+        try:
+            return LearnerProfile.model_validate_json(path.read_text(encoding="utf-8"))
+        except ValidationError:
+            log.warning("bad profile file for %s", user)
+            return None
+
+    # --- teacher notes (hunches) -------------------------------------------
+
+    def add_note(self, user: str, text: str, at=None) -> None:
+        note = TeacherNote(text=text, at=at or _now())
+        with open(self._path("notes", user, "jsonl"), "a", encoding="utf-8") as f:
+            f.write(note.model_dump_json() + "\n")
+
+    def notes(self, user: str, last: int = 5) -> list[TeacherNote]:
+        path = self._path("notes", user, "jsonl")
+        if not path.exists():
+            return []
+        out = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                out.append(TeacherNote.model_validate_json(line))
+            except ValidationError:
+                log.warning("skipping bad note line for %s", user)
+        return out[-last:] if last > 0 else []
