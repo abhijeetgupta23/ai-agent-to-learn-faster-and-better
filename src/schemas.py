@@ -339,10 +339,29 @@ class EvidenceRow(_Strict):
     due_at: UtcTime | None = None  # only for kind="due"
 
 
+class FormatChoice(str, Enum):
+    """How the learner wants cards shown. Set only by the learner's tap (#154)."""
+
+    picture_text = "picture_text"
+    picture = "picture"
+    text = "text"
+    listen = "listen"
+
+
 class LearnerProfile(_Strict):
     stack: list[str] = Field(default_factory=list)
     tools: list[str] = Field(default_factory=list)
     minutes_per_day: int | None = Field(default=None, ge=1)
+    format_choice: FormatChoice = FormatChoice.picture_text
+
+    @field_validator("format_choice", mode="before")
+    @classmethod
+    def _lenient_format(cls, v: object) -> object:
+        # An unknown stored value falls back to the default; it must not drop the profile.
+        try:
+            return FormatChoice(v)
+        except ValueError:
+            return FormatChoice.picture_text
 
 
 class TeacherNote(_Strict):
@@ -503,6 +522,56 @@ class TeacherAction(str, Enum):
     load_skill = "load_skill"
 
 
+def _max_words(v: str, n: int, what: str) -> str:
+    if len(v.split()) > n:
+        raise ValueError(f"{what} is over {n} words")
+    return v
+
+
+class DiagramNode(_Strict):
+    id: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+
+    @field_validator("label")
+    @classmethod
+    def _label_cap(cls, v: str) -> str:
+        return _max_words(v, 6, "node label")
+
+
+class DiagramEdge(_Strict):
+    src: str = Field(min_length=1)
+    dst: str = Field(min_length=1)
+    verb: str = Field(min_length=1)
+
+    @field_validator("verb")
+    @classmethod
+    def _verb_cap(cls, v: str) -> str:
+        return _max_words(v, 3, "edge verb")
+
+
+class Diagram(_Strict):
+    """A small boxes-and-arrows sketch. The page draws it; the model never writes SVG."""
+
+    nodes: list[DiagramNode] = Field(min_length=2, max_length=6)
+    edges: list[DiagramEdge] = Field(default_factory=list)
+    caption: str = Field(min_length=1)
+
+    @field_validator("caption")
+    @classmethod
+    def _caption_cap(cls, v: str) -> str:
+        return _max_words(v, 15, "caption")
+
+    @model_validator(mode="after")
+    def _edges_point_at_nodes(self) -> "Diagram":
+        ids = {n.id for n in self.nodes}
+        if len(ids) != len(self.nodes):
+            raise ValueError("duplicate node id")
+        for e in self.edges:
+            if e.src not in ids or e.dst not in ids:
+                raise ValueError("edge points at a node that does not exist")
+        return self
+
+
 class TeacherTurn(_Strict):
     feedback: str
     action: TeacherAction
@@ -510,6 +579,7 @@ class TeacherTurn(_Strict):
     text: str
     note: str | None = None  # a hunch about the learner, max 30 words
     pattern: str | None = Field(default=None, min_length=1)  # a named habit; used only once counted
+    diagram: Diagram | None = None  # boxes-and-arrows sketch for a card (#154)
 
     @field_validator("note")
     @classmethod
