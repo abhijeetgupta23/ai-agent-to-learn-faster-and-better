@@ -1,0 +1,99 @@
+"""Blank out fixed-shape personal data and secrets before text leaves the server.
+
+Pure standard library plus Pydantic; no model calls. Only things with a fixed shape are
+found here (brief §14); fuzzy things such as names are left for a Jev question.
+The result holds the redacted text and a count per kind, never an original value.
+"""
+
+import ipaddress
+import re
+
+from pydantic import BaseModel, Field
+
+_NOT_WORD = r"(?<![A-Za-z0-9_])"
+
+_KEY_PATTERNS = [
+    re.compile(_NOT_WORD + r"sk-ant-[A-Za-z0-9_-]{20,}"),
+    re.compile(_NOT_WORD + r"sk-[A-Za-z0-9_-]{20,}"),
+    re.compile(_NOT_WORD + r"github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(_NOT_WORD + r"gh[pousr]_[A-Za-z0-9]{30,}"),
+    re.compile(_NOT_WORD + r"(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])"),
+    re.compile(_NOT_WORD + r"xox[abeprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"(?<=Bearer )[A-Za-z0-9._~+/=-]{8,}"),
+]
+_EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+_CARD = re.compile(r"(?<![\d])\d(?:[ -]?\d){12,18}(?!\d)")
+_IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)(?!\.\d)")
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+_VERSION_BEFORE = re.compile(r"version\w*\s*[=:]\s*[\"']?$", re.I)
+_PHONES = [
+    re.compile(r"(?<![\w+])\+\d{1,3}[\s.-]?(?:\(?\d{1,5}\)?[\s.-]?){1,5}\d(?!\d)"),
+    re.compile(r"(?<![\d.])(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}(?!\d)"),
+]
+
+
+class Redaction(BaseModel):
+    text: str
+    counts: dict[str, int] = Field(default_factory=dict)
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        n = int(ch)
+        if i % 2:
+            n = n * 2 - 9 if n > 4 else n * 2
+        total += n
+    return total % 10 == 0
+
+
+def redact(text: str) -> Redaction:
+    """Replace emails, phones, cards, keys and IPs with fixed placeholders."""
+    counts: dict[str, int] = {}
+
+    def bump(kind: str) -> None:
+        counts[kind] = counts.get(kind, 0) + 1
+
+    def sub(pattern: re.Pattern, kind: str, placeholder: str, keep=None) -> None:
+        nonlocal text
+
+        def repl(m: re.Match) -> str:
+            if keep is not None and keep(m):
+                return m.group(0)
+            bump(kind)
+            return placeholder
+
+        text = pattern.sub(repl, text)
+
+    for p in _KEY_PATTERNS:
+        sub(p, "api_key", "[API_KEY]")
+    sub(_EMAIL, "email", "[EMAIL]")
+
+    def not_card(m: re.Match) -> bool:
+        digits = re.sub(r"\D", "", m.group(0))
+        return not (13 <= len(digits) <= 19 and _luhn(digits))
+
+    sub(_CARD, "card", "[CARD]", not_card)
+
+    def keep_v4(m: re.Match) -> bool:
+        parts = m.group(0).split(".")
+        if any(int(x) > 255 for x in parts):
+            return True
+        ip = ipaddress.IPv4Address(m.group(0))
+        if ip.is_loopback or ip.is_unspecified:
+            return True
+        return bool(_VERSION_BEFORE.search(m.string[max(0, m.start() - 24):m.start()]))
+
+    sub(_IPV4, "ip", "[IP]", keep_v4)
+
+    def keep_v6(m: re.Match) -> bool:
+        try:
+            ip = ipaddress.IPv6Address(m.group(0))
+        except ValueError:
+            return True
+        return ip.is_loopback or ip.is_unspecified
+
+    sub(_IPV6, "ip", "[IP]", keep_v6)
+    for p in _PHONES:
+        sub(p, "phone", "[PHONE]")
+    return Redaction(text=text, counts=counts)
