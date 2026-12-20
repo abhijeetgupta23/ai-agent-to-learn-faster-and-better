@@ -199,13 +199,13 @@
   .body li { margin-bottom: 6px; }
   /* Format switch + drawn sketch (#154) */
   .fmt-switch { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
-  .fmt-pill { min-height: 44px; padding: 0 18px; border: 2px solid var(--board); border-radius: 999px; background: transparent;
+  .fmt-pill { min-height: 44px; padding: 0 18px; border: 2px solid var(--board); border-radius: 0; background: transparent;
     color: var(--board); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
   .fmt-pill:hover { background: var(--paper-2); }
   .fmt-pill:focus-visible { outline: 3px solid var(--board); outline-offset: 2px; }
   .fmt-pill[aria-pressed="true"] { background: var(--board); color: var(--on-board); }
   .fmt-pill[hidden] { display: none; }
-  .sketch { margin: 0 0 20px; border: 1px solid var(--border); background: #fff; padding: 12px 16px 14px; }
+  .sketch { margin: 0 0 20px; background: #fff; padding: 12px 16px 14px; }
   .sketch svg { display: block; width: 100%; height: auto; max-height: 460px; }
   .sketch .sk-box { fill: var(--tint); stroke: var(--board); stroke-width: 1.5; }
   .sketch .sk-node { font-size: 16px; font-weight: 600; fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
