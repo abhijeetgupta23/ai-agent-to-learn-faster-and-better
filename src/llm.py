@@ -451,6 +451,55 @@ def complete_text(
     return text
 
 
+_openrouter_client = None
+
+
+def _generate_messages(*, model: str, max_tokens: int, messages: list[dict]) -> tuple[str, dict]:
+    """One non-streamed round-trip for a chat-messages list; provider chosen by model name.
+
+    Names with a "/" (e.g. "z-ai/glm-5.3:free") go to OpenRouter, "deepseek*" to DeepSeek,
+    anything else to Anthropic. Returns (text, usage_dict).
+    """
+    global _openrouter_client
+    if model.startswith("deepseek") or "/" in model:
+        if model.startswith("deepseek"):
+            client = get_deepseek_client()
+        else:
+            key = os.environ.get("OPENROUTER_API_KEY")
+            if not key:
+                raise ConfigError("OPENROUTER_API_KEY is not set")
+            if _openrouter_client is None:
+                from openai import OpenAI
+
+                _openrouter_client = OpenAI(api_key=key, base_url=OPENROUTER_BASE_URL)
+            client = _openrouter_client
+        resp = client.chat.completions.create(model=model, max_tokens=max_tokens, messages=messages)
+        u = resp.usage
+        usage = {
+            "input_tokens": getattr(u, "prompt_tokens", 0) or 0,
+            "output_tokens": getattr(u, "completion_tokens", 0) or 0,
+        }
+        return resp.choices[0].message.content or "", usage
+    system = "\n".join(m["content"] for m in messages if m["role"] == "system")
+    chat = [{"role": m["role"], "content": m["content"]} for m in messages if m["role"] != "system"]
+    kwargs = {"system": system} if system else {}
+    resp = get_client().messages.create(model=model, max_tokens=max_tokens, messages=chat, **kwargs)
+    text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+    return text, _usage_dict(resp)
+
+
+def complete_messages(
+    messages: list[dict], *, model: str, max_tokens: int = 1000, label: str = "gateway"
+) -> str:
+    """Chat-messages in, text out; cost goes to the active meters and the daily total."""
+    text, usage = call_with_retries(
+        lambda: _generate_messages(model=model, max_tokens=max_tokens, messages=messages),
+        label=f"llm:{label}",
+    )
+    cost.record(model, usage)
+    return text
+
+
 # ---------------------------------------------------------------------------
 # Charts via Anthropic code execution (model-written code): the model WRITES matplotlib
 # code and runs it in Anthropic's hosted sandbox; we retrieve the rendered PNG.

@@ -47,6 +47,7 @@ from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
 from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
 from src.tools import update_learner_model
+from src.server.gateway import make_router as make_gateway_router
 from src.server.ops_check import make_router as make_ops_router
 from src.server.guards import (
     OPS_CHECK_PATH,
@@ -99,6 +100,7 @@ def _course(course_id: str) -> LoadedCourse:
 
 app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
+app.include_router(make_gateway_router())  # POST /gateway/v1/chat/completions, for Run boxes
 app.include_router(make_ops_router())  # GET /ops/llm-check, the uptime job's model check
 
 
