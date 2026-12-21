@@ -304,6 +304,23 @@ run_tests ──▶ _runner() ──▶ ModalRunner ──▶ box (no network, 5
 | `RunUnavailable` | Raised when the box can't be created or the provider fails; never falls back to local |
 | Live check | Manual workflow `sandbox-escape.yml` tries socket, env, file, fork bomb, memory and timeout escapes against real Modal |
 
+### Model calls from a Run
+
+**In plain words:** Some pieces teach calling a model, so the learner's code needs one during Run. The box still holds no key: it can reach only our gateway and carries a one-Run token. When the Run ends the token stops working.
+
+```
+piece.calls_model ──▶ ModalRunner ──▶ box (outbound: gateway host only, token in env)
+                                         └─▶ /gateway/v1/chat/completions ──▶ model
+                                              checks token, model list, $ and call caps
+```
+
+| Piece | What it does |
+|---|---|
+| Outbound policy | Modal `OutboundPolicy`: TLS to the gateway host allowed, all else blocked; pieces without `calls_model` use `block_network=True` |
+| Box env | `LF_GATEWAY_URL`, `LF_RUN_TOKEN`, `OPENAI_BASE_URL`, `OPENAI_API_KEY` (the token); no real key |
+| Gateway | Token lookup, `GATEWAY_MODELS` allowlist, per-Run caps, daily budget |
+| Token | Issued per Run, held in the web process, revoked when the Run ends |
+
 ---
 
 ## Memory

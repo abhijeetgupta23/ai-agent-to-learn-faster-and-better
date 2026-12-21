@@ -58,6 +58,7 @@ def _is_open_path(path: str) -> bool:
 # Not under /health: that prefix is open. This path skips the demo token only because
 # it checks its own, stronger one (ops_token_ok), and fails closed when that is unset.
 OPS_CHECK_PATH = "/ops/llm-check"
+GATEWAY_PATH = "/gateway/v1/chat/completions"  # reached by a Run box; has its own token check
 OPS_TOKEN_HEADER = "x-ops-token"
 OPS_MIN_INTERVAL_S = 30   # the job retries after 60 s, so 30 s never blocks it
 OPS_MAX_PER_HOUR = 6      # a run, its retry and a few manual runs
@@ -96,7 +97,7 @@ class DemoTokenMiddleware(BaseHTTPMiddleware):
     """Require X-Demo-Token on protected endpoints when DEMO_TOKEN is set."""
 
     async def dispatch(self, request: Request, call_next):
-        if not DEMO_TOKEN or _is_open_path(request.url.path) or request.url.path == OPS_CHECK_PATH:
+        if not DEMO_TOKEN or _is_open_path(request.url.path) or request.url.path in (OPS_CHECK_PATH, GATEWAY_PATH):
             return await call_next(request)
         supplied = request.headers.get("x-demo-token") or request.query_params.get("token")
         if supplied != DEMO_TOKEN:

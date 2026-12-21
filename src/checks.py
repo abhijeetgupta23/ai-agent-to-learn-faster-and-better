@@ -16,10 +16,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from src.schemas import TestFailure
+from src.server import run_tokens
 
 
 def _first_line(text: str | None) -> str:
@@ -31,6 +33,23 @@ def _env(tmp: Path) -> dict[str, str]:
     return {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"),
             "HOME": str(tmp), "PYTHONPATH": str(tmp), "CI": "1", "COLUMNS": "200",
             "PYTHONDONTWRITEBYTECODE": "1"}
+
+
+def _gateway_url() -> str:
+    url = os.environ.get("ADAPTIVE_LEARNING_GATEWAY_URL", "").strip()
+    if not url:
+        app = os.environ.get("FLY_APP_NAME", "").strip()
+        if not app:
+            raise RunUnavailable("Run unavailable: the model gateway address is not set")
+        url = f"https://{app}.fly.dev"
+    return url.rstrip("/")
+
+
+def _gateway_env(token: str) -> dict[str, str]:
+    """The only variables a model-calling box gets: the gateway and this Run's token."""
+    url = _gateway_url() + "/gateway/v1"
+    return {"LF_GATEWAY_URL": url, "LF_RUN_TOKEN": token,
+            "OPENAI_BASE_URL": url, "OPENAI_API_KEY": token}
 
 
 def _parse_junit(xml_path: Path, stems: set[str]) -> list[tuple[str, str | None]]:
@@ -83,8 +102,16 @@ class LocalRunner:
     """Today's subprocess runner. Offline tests only; refused in production."""
 
     def run(self, test_files: list[Path], submission_file: str, content: str, *,
-            runs: int, timeout: int) -> Result:
-        return _run_local(test_files, submission_file, content, runs=runs, timeout=timeout)
+            runs: int, timeout: int, calls_model: bool = False) -> Result:
+        if not calls_model:
+            return _run_local(test_files, submission_file, content, runs=runs, timeout=timeout)
+        run_id = secrets.token_hex(8)
+        token = run_tokens.issue(run_id, timeout * runs + 30)
+        try:
+            return _run_local(test_files, submission_file, content, runs=runs, timeout=timeout,
+                              extra_env=_gateway_env(token))
+        finally:
+            run_tokens.finish(run_id)
 
 
 BOX_MEMORY_MB = 512
@@ -138,10 +165,23 @@ def _stopped() -> TestFailure:
 
 
 class ModalRunner:
-    """One throwaway Modal box per call: no network, no secrets, capped, always terminated."""
+    """One throwaway Modal box per call: no network (or the gateway only), no secrets, capped,
+    always terminated."""
 
     def run(self, test_files: list[Path], submission_file: str, content: str, *,
-            runs: int, timeout: int) -> Result:
+            runs: int, timeout: int, calls_model: bool = False) -> Result:
+        if not calls_model:
+            return self._run(test_files, submission_file, content, runs=runs, timeout=timeout)
+        run_id = secrets.token_hex(8)
+        token = run_tokens.issue(run_id, runs * timeout + BOX_SETUP_S)  # as long as the box lives
+        try:
+            return self._run(test_files, submission_file, content, runs=runs, timeout=timeout,
+                             gateway_env=_gateway_env(token))
+        finally:
+            run_tokens.finish(run_id)
+
+    def _run(self, test_files: list[Path], submission_file: str, content: str, *,
+             runs: int, timeout: int, gateway_env: dict[str, str] | None = None) -> Result:
         try:
             import modal
         except ImportError as e:
@@ -153,13 +193,19 @@ class ModalRunner:
             try:
                 app = modal.App.lookup("learn-faster-sandbox", create_if_missing=True)
                 image = modal.Image.debian_slim().pip_install(PYTEST_PIN)
-                box = modal.Sandbox.create(app=app, image=image, block_network=True,
+                net: dict = {"block_network": True}
+                if gateway_env is not None:  # the gateway host only; everything else blocked
+                    host = urllib.parse.urlparse(gateway_env["LF_GATEWAY_URL"]).hostname
+                    net = {"outbound_policy": modal.OutboundPolicy(routes=[
+                        modal.OutboundRoute.tls(domains=[host]),
+                        modal.OutboundRoute.any().block()])}
+                box = modal.Sandbox.create(app=app, image=image, **net,
                                            memory=(BOX_MEMORY_MB, BOX_MEMORY_MB), cpu=(BOX_CPU, BOX_CPU),
                                            timeout=runs * timeout + BOX_SETUP_S)  # (request, hard limit)
             except Exception as e:
                 raise RunUnavailable("Run unavailable: could not start the sandbox") from e
             return self._run_in_box(box, timeouts, test_files, submission_file, content,
-                                    runs=runs, timeout=timeout)
+                                    runs=runs, timeout=timeout, env=gateway_env)
         except RunUnavailable:
             raise
         except Exception as e:
@@ -172,7 +218,7 @@ class ModalRunner:
                     pass
 
     def _run_in_box(self, box, timeouts, test_files, submission_file, content, *,
-                    runs: int, timeout: int) -> Result:
+                    runs: int, timeout: int, env: dict[str, str] | None = None) -> Result:
         names = []
         for f in test_files:
             self._write(box, f"{BOX_DIR}/{Path(f).name}", Path(f).read_text())
@@ -188,7 +234,7 @@ class ModalRunner:
             try:
                 proc = box.exec("python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
                                 f"--junitxml={report}", *names,
-                                workdir=BOX_DIR, timeout=timeout)
+                                workdir=BOX_DIR, timeout=timeout, **({"env": env} if env else {}))
                 code = proc.wait()
             except timeouts as e:
                 if self._box_stopped(box, e):
@@ -276,12 +322,13 @@ def _runner():
 
 
 def run_tests(test_files: list[Path], submission_file: str, content: str, *,
-              runs: int = 3, timeout: int = 60) -> Result:
+              runs: int = 3, timeout: int = 60, calls_model: bool = False) -> Result:
     """Run `test_files` against `content` saved as `submission_file`, `runs` times.
 
     Returns (passed test-runs, total test-runs, one TestFailure per failing test).
     """
-    return _runner().run(test_files, submission_file, content, runs=runs, timeout=timeout)
+    return _runner().run(test_files, submission_file, content, runs=runs, timeout=timeout,
+                         calls_model=calls_model)
 
 
 def _aggregate(outcomes: dict[str, list[str | None]], failures: list[TestFailure]) -> tuple[int, int]:
@@ -303,7 +350,7 @@ def _aggregate(outcomes: dict[str, list[str | None]], failures: list[TestFailure
 
 
 def _run_local(test_files: list[Path], submission_file: str, content: str, *,
-               runs: int, timeout: int) -> Result:
+               runs: int, timeout: int, extra_env: dict[str, str] | None = None) -> Result:
     tmp = Path(tempfile.mkdtemp(prefix="lf-check-"))
     try:
         names = []
@@ -318,7 +365,7 @@ def _run_local(test_files: list[Path], submission_file: str, content: str, *,
             xml_path = tmp / f"run{i}.xml"
             cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                    f"--junitxml={xml_path}", *names]
-            proc = subprocess.Popen(cmd, cwd=tmp, env=_env(tmp), start_new_session=True,
+            proc = subprocess.Popen(cmd, cwd=tmp, env={**_env(tmp), **(extra_env or {})}, start_new_session=True,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 proc.wait(timeout=timeout)

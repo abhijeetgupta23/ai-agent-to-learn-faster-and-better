@@ -222,3 +222,9 @@ How to use it:
 - replaces: the "stays off until the escape workflow passes" line of the sandbox entry (#103)
 - affects: `src/server/app.py`, `docs/PARKED.md` (P-13), `.github/workflows/sandbox-escape.yml`
 - why: In plain words: Run now always runs, in its own sealed Modal box. The switch was removed: the `RUN_ROUTE_ENABLED` constant and its 403 are gone; no constant or env var turns the route off. The safety is the sandbox itself: if it is down or has no token the learner sees "Run unavailable" (503) and the code is never run on the web machine. The manual escape workflow is run after any change to the sandbox, and had to pass before this merged.
+
+## D-037 · A Run that calls a model goes through our gateway, nothing else
+- date: 2026-12-21 · status: active · source: owner (story #162)
+- replaces: none (relaxes "no network in a Run" from D-028 only for pieces flagged `calls_model`)
+- affects: `src/checks.py` (`ModalRunner`, `_gateway_env`), `src/server/gateway.py`, `src/server/run_tokens.py`, `src/course.py`, `src/schemas.py`, `scripts/sandbox_escape.py`, `DEPLOY.md`
+- why: a piece that teaches calling a model needs a model during Run, but the box must never hold a real key. The box gets a Modal `OutboundPolicy` that allows TLS to the gateway host only and blocks everything else, plus a per-Run token in place of a key. The gateway checks the token, allows only the models in `GATEWAY_MODELS`, and caps each Run at `GATEWAY_RUN_USD_CAP` and `GATEWAY_RUN_MAX_CALLS`; it also honours the daily budget. The token dies when the Run ends. Pieces without `calls_model` keep a fully blocked network. The escape script has a `gateway_only` case that proves example.com is unreachable and the gateway is reachable. Caps (0.05 USD, 20 calls) are placeholders in `docs/PARKED.md`.

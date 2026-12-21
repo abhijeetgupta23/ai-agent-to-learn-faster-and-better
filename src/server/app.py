@@ -48,7 +48,9 @@ from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
 from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
 from src.tools import update_learner_model
+from src.server.gateway import make_router as make_gateway_router
 from src.server.ops_check import make_router as make_ops_router
+from src.server import run_tokens
 from src.server.guards import (
     OPS_CHECK_PATH,
     PER_SESSION_USD_CAP,
@@ -100,6 +102,7 @@ def _course(course_id: str) -> LoadedCourse:
 
 app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
+app.include_router(make_gateway_router())  # POST /gateway/v1/chat/completions, for Run boxes
 app.include_router(make_ops_router())  # GET /ops/llm-check, the uptime job's model check
 
 
@@ -691,12 +694,26 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
             content=req.code,
             ts=datetime.now(timezone.utc),
         )
-        try:
-            result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
-        except CourseError as e:
-            raise HTTPException(status_code=404, detail=str(e))
-        except RunUnavailable as e:  # sandbox down: say so; never run the code here
-            raise HTTPException(status_code=503, detail=str(e))
+        # Model spend from this Run's box (via the gateway) belongs to this session and
+        # stops at what the session has left under its cap.
+        usd_left = PER_SESSION_USD_CAP - sess.get("cost_usd", 0.0)
+        with run_tokens.owned_by(session_id, usd_left) as owner:
+            try:
+                result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
+            except BaseException as e:
+                # The Run failed (no result to save below), but its box may already have
+                # spent through the gateway: charge the session and save it before raising.
+                spent = owner.settle()
+                if spent:
+                    sess["cost_usd"] = sess.get("cost_usd", 0.0) + spent
+                    _save_session(session_id, sess)
+                if isinstance(e, CourseError):
+                    raise HTTPException(status_code=404, detail=str(e))
+                if isinstance(e, RunUnavailable):  # sandbox down: say so; never run the code here
+                    raise HTTPException(status_code=503, detail=str(e))
+                raise
+            # settle(): a gateway call can outlive the box; wait for it to record its cost.
+            sess["cost_usd"] = sess.get("cost_usd", 0.0) + owner.settle()
     finally:
         _run_slots.release()
 
