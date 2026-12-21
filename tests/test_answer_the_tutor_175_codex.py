@@ -3,7 +3,7 @@
 import re
 
 import src.server.app as app_mod
-from tests.test_answer_the_tutor_175 import HTML, _client, _env, _fake_teach, _session, _teacher  # noqa: F401
+from test_answer_the_tutor_175 import HTML, _client, _env, _fake_teach, _session, _teacher  # noqa: F401
 
 
 def test_quiz_score_note_still_advances(monkeypatch):
