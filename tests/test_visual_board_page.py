@@ -636,8 +636,8 @@ def test_reading_and_socratic_lessons_have_one_main_button_and_one_quiet_one():
     texts = [re.sub(r"<[^>]+>", "", t).strip() for _a, t in btns]
     assert texts[0].replace("’", "'") == "I've got it"
     assert texts[1].replace("’", "'") == "I'm stuck, explain it differently"
-    assert "submitResponse(true" in btns[0][0] and "submitResponse(false" in btns[1][0]
-    assert "getNotes()" in btns[0][0] and "getNotes()" in btns[1][0]
+    # #175 (Codex): buttons call respondWith, which reads the notes before removing the box
+    assert "respondWith(this, true)" in btns[0][0] and "respondWith(this, false)" in btns[1][0]
     classes = [re.search(r"""class=["']([^"']+)""", a).group(1).split() for a, _t in btns]
     main, quiet = (_props("button", c) for c in classes)
     assert _is_chalk(_bg(main)), "'I've got it' is the chalk-filled button"

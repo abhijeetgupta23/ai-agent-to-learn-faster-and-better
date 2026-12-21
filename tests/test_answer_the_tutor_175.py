@@ -226,5 +226,6 @@ def test_answer_box_placeholder_invites_an_answer_or_note():
 
 
 def test_typed_text_is_still_sent_as_notes():
-    assert "submitResponse(true, getNotes(), true)" in HTML
-    assert "submitResponse(false, getNotes(), true)" in HTML
+    assert 'onclick="respondWith(this, true)"' in HTML
+    assert 'onclick="respondWith(this, false)"' in HTML
+    assert "submitResponse(correct, notes, true)" in HTML

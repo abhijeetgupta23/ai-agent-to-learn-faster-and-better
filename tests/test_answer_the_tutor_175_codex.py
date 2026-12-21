@@ -30,3 +30,10 @@ def test_page_quiz_continue_does_not_mark_its_note_as_typed():
     call = re.search(r"cont\.onclick = \(\) => \{[^}]*submitResponse\(([^;]*)\);", HTML).group(1)
     assert call.count(",") == 1, call  # (correct, note) only: typed defaults to false
     assert "typed: Boolean(typed && notes)" in HTML
+
+
+def test_typed_text_is_read_before_the_answer_box_is_removed():
+    """Codex P2 round 2: removing .respond first took #resp-notes with it, so notes were always empty."""
+    body = re.search(r"function respondWith\(btn, correct\) \{(.*?)\n\}", HTML, re.S).group(1)
+    assert body.index("getNotes()") < body.index(".remove()") < body.index("submitResponse(")
+    assert "getNotes()" not in re.search(r'class="btns">(.*?)</div>', HTML, re.S).group(1)

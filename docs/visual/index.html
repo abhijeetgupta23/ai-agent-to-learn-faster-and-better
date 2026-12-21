@@ -1631,8 +1631,8 @@ function addRespond(card, step, artifact) {
     <div class="ask">How did that land? Be honest. It changes what you get next.</div>
     <input class="txt" id="resp-notes" placeholder="Type your answer or a note (optional)" />
     <div class="btns">
-      <button class="good" onclick="this.closest('.respond').remove(); submitResponse(true, getNotes(), true)">I’ve got it</button>
-      <button class="quiet" onclick="this.closest('.respond').remove(); submitResponse(false, getNotes(), true)">I’m stuck, explain it differently</button>
+      <button class="good" onclick="respondWith(this, true)">I’ve got it</button>
+      <button class="quiet" onclick="respondWith(this, false)">I’m stuck, explain it differently</button>
     </div>`;
   card.appendChild(r);
   r.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -1642,6 +1642,12 @@ function restoreRespond() {
   const cards = document.querySelectorAll("#feed .lesson");
   const last = cards[cards.length - 1];
   if (last && !last.querySelector(".respond")) addRespond(last, null, null);
+}
+// Read the typed text before the controls (and the box inside them) are removed (Codex, PR 176).
+function respondWith(btn, correct) {
+  const notes = getNotes();
+  btn.closest(".respond").remove();
+  submitResponse(correct, notes, true);
 }
 function getNotes() { const e = document.getElementById("resp-notes"); return e ? e.value.trim() : ""; }
 
