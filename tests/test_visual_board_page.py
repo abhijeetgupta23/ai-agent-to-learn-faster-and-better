@@ -410,7 +410,7 @@ def test_replay_excerpt_has_learner_tutor_and_a_board_coloured_why_line():
 def test_replay_run_function_is_unchanged():
     body = _fn_body("runFeatured")
     assert "startSession()" in body
-    assert re.search(r"""getElementById\(\s*["']user["']\s*\)\.value\s*=\s*f\.user_id""", body)
+    assert "f.user_id" in body  # #171: the demo id is passed for that run, not written to #user
     assert len(re.findall(r"""user_id\s*:\s*["']demo-""", SCRIPT)) == 3
 
 

@@ -108,5 +108,5 @@ def test_demo_uses_its_own_id_and_never_changes_the_visitor_id():
     assert "localStorage" not in feat
     assert 'getElementById("user")' not in feat
     # the normal id is only ever written inside visitorId()
-    writes = re.findall(r"localStorage\.setItem", HTML)
-    assert len(writes) == _function_source("visitorId").count("localStorage.setItem")
+    # the learner id key is written only inside visitorId()
+    assert HTML.count("LEARNER_KEY") == 1 + _function_source("visitorId").count("LEARNER_KEY")

@@ -683,8 +683,6 @@ function showView(name) {
 let pendingSeed = null;
 let pendingDemoId = null; // a featured demo's own id; never stored, never reused
 const LEARNER_KEY = "lf_learner_id";
-// other keys (demo token, session) write through here; the learner id is written only in visitorId()
-function storeSet(k, v) { Storage.prototype.setItem.call(localStorage, k, v); }
 function visitorId() {
   try {
     const kept = localStorage.getItem(LEARNER_KEY);
@@ -938,7 +936,7 @@ function renderEvals(d) {
 const DEMO_TOKEN = (() => {
   const fromUrl = new URLSearchParams(location.search).get("token");
   try {
-    if (fromUrl) { storeSet("demo_token", fromUrl); return fromUrl; }
+    if (fromUrl) { localStorage.setItem("demo_token", fromUrl); return fromUrl; }
     return localStorage.getItem("demo_token") || "";
   } catch (e) { return fromUrl || ""; }
 })();
@@ -947,10 +945,10 @@ function authHeaders(h) { return DEMO_TOKEN ? { ...h, "X-Demo-Token": DEMO_TOKEN
 
 // The open lesson survives a refresh: its id is kept here and reopened on load.
 const SESSION_KEY = "lf.session";
-function rememberSession(id) { try { storeSet(SESSION_KEY, id); } catch (e) {} }
+function rememberSession(id) { try { localStorage.setItem(SESSION_KEY, id); } catch (e) {} }
 function forgetSession() { try { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY + ".piece"); } catch (e) {} }
 // The card's heading ("piece 3 of 6") comes from the plan, which a later turn does not resend.
-function rememberPiece() { try { storeSet(SESSION_KEY + ".piece", JSON.stringify({ lastStep, totalSteps })); } catch (e) {} }
+function rememberPiece() { try { localStorage.setItem(SESSION_KEY + ".piece", JSON.stringify({ lastStep, totalSteps })); } catch (e) {} }
 
 function setStatus(s) { document.getElementById("status").textContent = s; }
 let streamCtl = null; // lets "change topic" stop a stream that is still running
