@@ -161,7 +161,7 @@ How to use it:
 - date: 2026-12-19 · status: active · source: owner (chat)
 - replaces: nothing; builds the gate half of D-022 and D-023 (#140)
 - affects: `src/agent/gate.py`, `src/agent/middleware.py`, `src/agent/teacher.py`, `src/server/app.py`, `DEPLOY.md`
-- why: In plain words: the teacher's reply is checked by code before the learner sees it, and a rejected reply is asked again (max 3), then replaced by a safe one. `ADAPTIVE_LEARNING_TEACHER=v2` turns it on; default `v1` keeps the old loop. `SAFE_TURN` is a plain "run your code first" question. Each rejection is logged as a `GateLog` row (shape, try_first, rung, tool). Shape is checked in `GateMiddleware` by parsing the JSON text, not through `create_agent` `response_format`, so it works on any model, including free ones with no native structured output.
+- why: In plain words: the teacher's reply is checked by code before the learner sees it, and a rejected reply is asked again (max 3), then replaced by a safe one. It was first behind `ADAPTIVE_LEARNING_TEACHER=v2`; D-035 removed that switch. `SAFE_TURN` is a plain "run your code first" question. Each rejection is logged as a `GateLog` row (shape, try_first, rung, tool). Shape is checked in `GateMiddleware` by parsing the JSON text, not through `create_agent` `response_format`, so it works on any model, including free ones with no native structured output.
 
 ## D-026 · Teacher instructions live in stage skill files
 - date: 2026-12-19 · status: active · source: owner (chat)
@@ -217,3 +217,9 @@ How to use it:
 - affects: `src/server/session_store.py`, `src/server/app.py`, `src/agent/teacher_state.py`, `docs/visual/index.html`
 - why: the site runs one machine with one volume, so a file on `/data` keeps every session through restarts with no new service, secret or bill. The teacher's state (rung, runs, hints, last result) is not LangGraph graph state, so a LangGraph checkpointer would only have saved chat messages; a small store saves the whole session instead. Each turn loads first and saves once at the end; if the reply fails after the answer was recorded, the session is still saved so it matches the evidence log, and the tap is not claimed so it can be retried. A store that is down answers 503 before any model call. One request at a time per session (an in-process lock, fine for one machine). A refresh reopens the lesson: the page keeps the session id and replays the last turn the server saved. Repeated action ids return the saved answer. Supabase (Postgres) is the planned next store: issue #157, `docs/PARKED.md` P-15.
 
+
+## D-035 · No v1/v2 teacher switch: every reply gets the gated teacher
+- date: 2026-12-21 · status: active · source: owner (story #161: "I hate switches")
+- replaces: the switch sentence in D-025 (`ADAPTIVE_LEARNING_TEACHER=v2` turns it on; default `v1`)
+- affects: `src/server/app.py`, `DEPLOY.md`, `docs/HOW_IT_WORKS.md`, `docs/PARKED.md`
+- why: a hidden switch meant the live site still ran the old teacher. The `TEACHER_VERSION` constant and the v1 reply branch are deleted; every learner reply runs `run_teacher_turn`. A missing model key or a failed call gives the existing error event (502 shape), never the old teacher. The lesson kickoff (diagnose and plan) still runs the v1 tool loop; that is parked. Sessions saved before this change resume into the gated teacher without v1 message history.
