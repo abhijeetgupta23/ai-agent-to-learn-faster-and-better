@@ -1,7 +1,7 @@
 """Issue #129: POST /agent/sessions/{id}/action with action "run".
 
 Assumed public interface (from the issue's Interface section):
-  - src.server.app.RUN_ROUTE_ENABLED (default False; 403 when off, nothing runs)
+  - no on/off switch (removed in #159)
   - body {action, course_id, milestone_id, code}; code max 50,000 chars
   - 404 unknown session/course/milestone (names it); 422 bad action / oversize code;
     429 over 60 runs/hour/IP or 2 runs in progress; none of these call the runner
@@ -30,7 +30,6 @@ _ip = itertools.count(1)
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setattr(app_mod, "RUN_ROUTE_ENABLED", True, raising=False)
     monkeypatch.setattr(guards, "DEMO_TOKEN", "", raising=False)
     app_mod.SESSIONS["s129"] = {"mode": "agent", "user_id": "u", "domain_id": "d",
                                 "state": {}, "cost_usd": 0.0}
@@ -56,14 +55,6 @@ def post(body=None, sid="s129", ip=None, headers=None, **over):
             **(body or {}), **over}
     h = {"x-forwarded-for": ip or f"10.1.0.{next(_ip)}", **(headers or {})}
     return TestClient(app_mod.app).post(URL.format(sid), json=body, headers=h)
-
-
-def test_route_is_off_by_default_and_runs_nothing(monkeypatch, calls):
-    monkeypatch.undo()  # drop the fixture's switch-on
-    assert app_mod.RUN_ROUTE_ENABLED is False
-    app_mod.SESSIONS["s129"] = {"mode": "agent", "state": {}}
-    assert post().status_code == 403
-    assert calls == []
 
 
 def test_unknown_action_is_rejected_and_nothing_runs(calls):

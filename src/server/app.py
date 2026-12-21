@@ -34,6 +34,7 @@ from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from src.checks import RunUnavailable
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
@@ -658,8 +659,6 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
-# The run door stays shut until the sandbox (#103) lands; tests switch it on.
-RUN_ROUTE_ENABLED = False
 RUN_COUNT = 3
 run_limiter = RateLimiter(max_per_hour=60)  # own instance: separate from the session-start limit
 _run_slots = threading.Semaphore(2)  # at most 2 runs at once, so hung code can't stall other routes
@@ -676,8 +675,6 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
     sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
-    if not RUN_ROUTE_ENABLED:
-        raise HTTPException(status_code=403, detail="running code is switched off here")
     seen = _saved_answer(sess, req.action_id)
     if seen is not None:  # a double tap: same answer, nothing counted, no run budget used
         return seen
@@ -712,6 +709,8 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
                     _save_session(session_id, sess)
                 if isinstance(e, CourseError):
                     raise HTTPException(status_code=404, detail=str(e))
+                if isinstance(e, RunUnavailable):  # sandbox down: say so; never run the code here
+                    raise HTTPException(status_code=503, detail=str(e))
                 raise
             # settle(): a gateway call can outlive the box; wait for it to record its cost.
             sess["cost_usd"] = sess.get("cost_usd", 0.0) + owner.settle()
