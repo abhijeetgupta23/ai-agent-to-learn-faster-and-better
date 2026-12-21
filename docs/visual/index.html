@@ -1557,6 +1557,14 @@ function renderLesson(a, step) {
     feed.appendChild(card);
     renderQuiz(card, a, step, stepNo);
   }
+  if (a.diagram) {
+    const wrap = document.createElement("details");
+    wrap.className = "sketch-wrap sketch-fold";
+    wrap.open = currentFormat !== "text";
+    wrap.innerHTML = "<summary>Show the sketch</summary>";
+    wrap.appendChild(sketchEl(a.diagram));
+    card.appendChild(wrap);
+  }
   // Format switch on every lesson card (#154), on this path as well as on teacher_turn cards.
   card.classList.add("tt-card");
   const h1 = card.querySelector(".lesson-h1");
