@@ -44,7 +44,7 @@ class LoadedCourse(Course):
         passed, total, failures = run_tests([self._root / t for t in m.tests],
                                             m.submission_file, content,
                                             runs=runs, timeout=timeout,
-                                            calls_model=calls_model)
+                                            **({"calls_model": True} if calls_model else {}))
         return TestResult(submission_id=sid, passed=passed, total=total, failures=failures)
 
     def _run_reference(self, m) -> TestResult:
