@@ -108,7 +108,6 @@ def test_warmup_block_is_removed_after_the_lesson_renders():
 
 
 def test_guess_is_page_only_not_sent_or_stored():
-    code = _warmup_code() + _branch("artifact")
     for banned in ("fetch(", "localStorage", "sessionStorage", "sendBeacon", "XMLHttpRequest"):
         assert banned not in _warmup_functions(), banned
     start = _function("startSession")
