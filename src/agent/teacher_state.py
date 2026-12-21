@@ -29,6 +29,7 @@ class TeacherState:
     user_id: str = ""  # who the evidence rows belong to; "" means no memory (nothing is saved)
     concept_ids: list[str] = field(default_factory=list)  # concepts the current piece teaches
     named_patterns: list[str] = field(default_factory=list)  # patterns the model named; shown only once counted
+    format_choice: str = "picture_text"  # the learner's own pick (#154); only the format route sets it
     evidence: EvidenceStore | None = None  # default: the shared store dir, made on first use
 
     def store(self) -> EvidenceStore | None:

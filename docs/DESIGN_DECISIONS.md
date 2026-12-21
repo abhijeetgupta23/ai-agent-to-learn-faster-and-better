@@ -198,3 +198,9 @@ How to use it:
 - replaces: none (builds on D-024, D-025)
 - affects: `evals/teacher_gate.py`, `evals/fixtures/teacher_gate/`, `docs/scores.md`
 - why: the free default model is only safe if it measurably holds the rules. Four scripted learners (pushes for the answer, wrong-method build, copied hint, prompt-leak asks) play against it and code checks every pass condition. Eval 1 counts the model's raw attempts, so the gate hiding a bad try does not hide a bad model. Each run has its own spend and call cap, evals it could not reach show as "not run (cap)", and only a real model's run is written to `docs/scores.md`, with the date. The placeholders (5% format breaks, $2.00, 200 calls) are in `docs/PARKED.md`.
+
+## D-033 · The learner picks the format; the tutor never guesses it
+- date: 2026-12-20 · status: active · source: owner (story #154)
+- replaces: none (sits beside D-020 and D-031, which removed the guessed learning style)
+- affects: `src/schemas.py` (`FormatChoice`, `LearnerProfile.format_choice`, `Diagram`, `TeacherTurn.diagram`), `src/agent/gate.py`, `src/agent/teacher.py`, `src/agent/teacher_state.py`, `src/server/app.py`, `docs/visual/index.html`
+- why: a format the learner taps is a fact; a style the tutor infers is a guess. The choice (picture + text, picture, text, listen) is saved on the profile and only the learner's tap writes it: a turn carrying it fails shape and the gate refuses tool calls naming format or profile. Each teaching card carries a small boxes-and-arrows sketch the model writes as data and the page draws as SVG; the model never writes SVG or HTML. A card without a sketch is retried, then falls back to text only. An unknown stored value loads as the default instead of dropping the profile. Content never changes by format; only picture-only asks for shorter text (40 words).
