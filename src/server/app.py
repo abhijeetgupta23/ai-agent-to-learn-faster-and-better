@@ -594,11 +594,16 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
             }
             _save_session(session_id, sess)  # before the first teaching turn: no saving, no lesson
 
-            yield from _agent_events(
+            first_turn: list[str] = []
+            for event in _agent_events(
                 agent_state, kickoff_message(learner, graph), session_meter
-            )
+            ):
+                if not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):
+                    first_turn.append(event)
+                yield event
 
             sess["cost_usd"] = session_meter.total_usd
+            sess["last_events"] = first_turn  # what a reopened page replays
             _save_session(session_id, sess)
             yield _sse_event(
                 "session_ready",
@@ -721,6 +726,8 @@ def get_session(session_id: str):
         "runs": ts.runs if ts is not None else sum(e.get("count", 0) for e in runs.values()),
         "last_result": _last_result(sess),
         "paused": _is_paused(sess),
+        "format_choice": sess.get("format_choice"),
+        "last_events": sess.get("last_events") or [],
     }
 
 
@@ -755,6 +762,7 @@ def _respond_stream_locked(session_id: str, req: RespondRequest, lock: threading
                 if event.startswith("event: turn_done"):
                     # The turn finished: save once, before the page hears it is done.
                     _remember_action(sess, req.action_id, recorded + [event])
+                    sess["last_events"] = recorded + [event]  # what a reopened page replays
                     _save_session(session_id, sess)
                 elif not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):
                     recorded.append(event)
