@@ -77,3 +77,25 @@ def test_reopen_returns_the_last_turn_and_the_page_restores_it(monkeypatch):
     page = (Path(__file__).resolve().parents[1] / "docs" / "visual" / "index.html").read_text()
     assert "lf.session" in page and "localStorage" in page
     assert "/agent/sessions/" in page and "last_events" in page
+
+
+def test_a_failed_reply_still_saves_the_recorded_answer(monkeypatch):
+    # Round 2, P2: a teacher error after the answer was recorded left the saved session behind
+    # the evidence log (runs and rung lost, evidence rows kept).
+    store = MemorySessionStore()
+    monkeypatch.setattr(app_mod, "STORE", store)
+    monkeypatch.setattr(app_mod, "TEACHER_VERSION", "v2")
+
+    def boom(*a, **k):
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(app_mod, "run_teacher_turn", boom)
+    store["s1"] = _session()  # runs=2, rung 2
+    c = TestClient(app_mod.app, raise_server_exceptions=False)
+    r = c.post("/agent/sessions/s1/respond_stream", json={"correct": False, "action_id": "t1"})
+    assert "event: error" in r.text and "turn_done" not in r.text
+    saved = get(c, "s1").json()
+    assert saved["runs"] == 3 and saved["rung"] == 3
+    # The failed tap is not claimed: trying again runs again.
+    r2 = c.post("/agent/sessions/s1/respond_stream", json={"correct": False, "action_id": "t1"})
+    assert "event: error" in r2.text and get(c, "s1").json()["runs"] == 4

@@ -761,15 +761,25 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 if again is not None:  # the same tap finished while this one waited
                     yield from again
                     return
+                done = False
                 for event in turn_events():
                     if event.startswith("event: turn_done"):
                         # The turn finished: save once, before the page hears it is done.
                         _remember_action(sess, req.action_id, recorded + [event])
                         sess["last_events"] = recorded + [event]  # what a reopened page replays
                         _save_session(session_id, sess)
+                        done = True
                     elif not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):
                         recorded.append(event)
                     yield event
+                if not done:
+                    # The reply failed after the answer was recorded (attempt, rung, evidence rows):
+                    # keep the session in step with the evidence. The action id is not claimed, so
+                    # the learner can try again; the page sends a new id per tap anyway.
+                    try:
+                        _save_session(session_id, sess)
+                    except StoreUnavailable:
+                        pass  # the turn already reported its own error
             except StoreUnavailable:
                 ERRORS.record("/agent/sessions/respond_stream", 503, "StoreUnavailable")
                 yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
