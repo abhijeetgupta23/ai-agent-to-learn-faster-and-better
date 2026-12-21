@@ -57,5 +57,12 @@ def test_run_replies_from_a_left_course_or_milestone_are_dropped():
 def test_opening_a_course_cancels_a_pending_lesson_restore():
     """Codex round 3: a slow restore must not replay the old lesson over the course."""
     body = HTML[HTML.index("async function openCourse"):][:2500]
-    assert body.index("restoreGen++") < body.index("fetch(")
+    assert body.index("const gen = ++restoreGen;") < body.index("fetch(")
     assert '["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });' in body
+
+
+def test_a_lesson_started_while_the_course_loads_wins():
+    """Codex round 4: a late course response must not hide a lesson started meanwhile."""
+    body = HTML[HTML.index("async function openCourse"):][:2500]
+    check = body.index("if (gen !== restoreGen) { doors.forEach")
+    assert check < body.index("courseView = view;") < body.index("courseSession = sid;")

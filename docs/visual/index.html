@@ -2270,7 +2270,9 @@ function showMilestone(i) {
   setTests(m.test_names.map(n => ({ name: n, state: "idle" })));
 }
 async function openCourse(courseId) {
-  restoreGen++; // a saved lesson still loading must not reappear over the course (Codex, PR 181)
+  // A saved lesson still loading must not reappear over the course, and a lesson started while
+  // the course loads wins over it (Codex, PR 181): both sides check this one generation.
+  const gen = ++restoreGen;
   const doors = document.querySelectorAll(".course-door");
   doors.forEach(b => { b.disabled = true; });
   const hint = document.querySelector("#learn-view .hint");
@@ -2282,10 +2284,13 @@ async function openCourse(courseId) {
         body: JSON.stringify({ user_id: visitorId() }) }),
     ]);
     if (!cv.ok || !sv.ok) throw new Error("status " + (cv.ok ? sv.status : cv.status));
-    courseView = await cv.json();
-    courseSession = (await sv.json()).session_id;
+    const view = await cv.json(), sid = (await sv.json()).session_id;
+    if (gen !== restoreGen) { doors.forEach(b => { b.disabled = false; }); return; } // the learner went elsewhere
+    courseView = view;
+    courseSession = sid;
   } catch (e) {
     doors.forEach(b => { b.disabled = false; });
+    if (gen !== restoreGen) return;
     if (hint) hint.textContent = "Couldn't open that course. Try again in a moment.";
     return;
   }
