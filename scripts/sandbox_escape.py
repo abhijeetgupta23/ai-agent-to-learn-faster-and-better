@@ -133,7 +133,9 @@ def main(argv: list[str]) -> int:
             try:
                 res = run_tests([tf], SUB, sub, runs=3, timeout=LIMIT)
             except RunUnavailable as e:
-                print(f"FAIL {name}: provider unavailable ({e})")
+                cause = e.__cause__
+                why = f"{type(cause).__name__}: {cause}" if cause else "none"
+                print(f"FAIL {name}: provider unavailable ({e}); cause: {why}")
                 escaped.append(name)
                 continue
             secs = time.monotonic() - start
