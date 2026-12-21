@@ -1631,8 +1631,8 @@ function addRespond(card, step, artifact) {
     <div class="ask">How did that land? Be honest. It changes what you get next.</div>
     <input class="txt" id="resp-notes" placeholder="Type your answer or a note (optional)" />
     <div class="btns">
-      <button class="good" onclick="this.closest('.respond').remove(); submitResponse(true, getNotes())">I’ve got it</button>
-      <button class="quiet" onclick="this.closest('.respond').remove(); submitResponse(false, getNotes())">I’m stuck, explain it differently</button>
+      <button class="good" onclick="this.closest('.respond').remove(); submitResponse(true, getNotes(), true)">I’ve got it</button>
+      <button class="quiet" onclick="this.closest('.respond').remove(); submitResponse(false, getNotes(), true)">I’m stuck, explain it differently</button>
     </div>`;
   card.appendChild(r);
   r.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -1654,7 +1654,8 @@ function noteLine(cls, key, text) {
   feed.appendChild(el);
 }
 
-function submitResponse(correct, notes) {
+// typed = the learner wrote the note in the answer box (a quiz score is not an answer, #175)
+function submitResponse(correct, notes, typed = false) {
   noteLine("", "you", (correct ? "Got it" : "Stuck") + (notes ? ` — “${esc(notes)}”` : ""));
   flowDone("observe");
   flowActive("adapt");
@@ -1662,7 +1663,7 @@ function submitResponse(correct, notes) {
   trace("phase-observe", "observe", "Your answer", `${correct ? "correct" : "incorrect"}${notes ? " · " + esc(notes) : ""}`);
 
   agentLabelSet = false;
-  streamSSE(`/agent/sessions/${currentSessionId}/respond_stream`, { correct, notes }, null);
+  streamSSE(`/agent/sessions/${currentSessionId}/respond_stream`, { correct, notes, typed: Boolean(typed && notes) }, null);
 }
 
 function showDone(res) {

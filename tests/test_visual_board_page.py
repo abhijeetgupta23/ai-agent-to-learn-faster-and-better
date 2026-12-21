@@ -650,7 +650,8 @@ def test_reading_and_socratic_lessons_have_one_main_button_and_one_quiet_one():
 def test_answer_request_body_is_unchanged():
     body = _fn_body("submitResponse")
     assert re.search(r"/agent/sessions/\$\{currentSessionId\}/respond_stream", body)
-    assert re.search(r"\{\s*correct\s*,\s*notes\s*\}", body)
+    # #175 adds `typed` (a quiz score note is not a typed answer); correct and notes stay as they were
+    assert re.search(r"\{\s*correct\s*,\s*notes\s*,\s*typed:", body)
 
 
 def test_interactive_options_are_full_width_rows_at_least_56px_tall():

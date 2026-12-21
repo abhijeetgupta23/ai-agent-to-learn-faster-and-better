@@ -94,7 +94,7 @@ def test_a_typed_answer_always_gets_a_teacher_turn_and_never_advances(monkeypatc
     monkeypatch.setattr(app_mod, "run_teacher_turn", _teacher(ctx))
     c, store = _client(monkeypatch, _session())
     r = c.post("/agent/sessions/s1/respond_stream",
-               json={"correct": correct, "notes": "the cache would serve old data"})
+               json={"correct": correct, "notes": "the cache would serve old data", "typed": True})
     assert taught == []
     assert len(ctx) == 1
     assert "event: teacher_turn" in r.text and "event: artifact" not in r.text
@@ -187,7 +187,7 @@ def test_teacher_context_is_current_step_then_lesson_context(monkeypatch):
     monkeypatch.setattr(app_mod, "run_teacher_turn", _teacher(ctx))
     s = _session(lesson_context="LESSON-CTX-MARKER")
     c, _ = _client(monkeypatch, s)
-    c.post("/agent/sessions/s1/respond_stream", json={"correct": False, "notes": "my answer"})
+    c.post("/agent/sessions/s1/respond_stream", json={"correct": False, "notes": "my answer", "typed": True})
     assert ctx == [str(s["state"]["current_step"]) + "\n" + "LESSON-CTX-MARKER"]
 
 
@@ -196,7 +196,7 @@ def test_teacher_context_is_unchanged_when_there_is_no_lesson_context(monkeypatc
     monkeypatch.setattr(app_mod, "run_teacher_turn", _teacher(ctx))
     s = _session()
     c, _ = _client(monkeypatch, s)
-    c.post("/agent/sessions/s1/respond_stream", json={"correct": False, "notes": "my answer"})
+    c.post("/agent/sessions/s1/respond_stream", json={"correct": False, "notes": "my answer", "typed": True})
     assert ctx == [str(s["state"]["current_step"])]
 
 
@@ -226,5 +226,5 @@ def test_answer_box_placeholder_invites_an_answer_or_note():
 
 
 def test_typed_text_is_still_sent_as_notes():
-    assert "submitResponse(true, getNotes())" in HTML
-    assert "submitResponse(false, getNotes())" in HTML
+    assert "submitResponse(true, getNotes(), true)" in HTML
+    assert "submitResponse(false, getNotes(), true)" in HTML

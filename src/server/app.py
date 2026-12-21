@@ -301,6 +301,7 @@ class ActionRequest(BaseModel):
 class RespondRequest(BaseModel):
     correct: bool
     notes: str = ""
+    typed: bool = False  # notes came from the learner's answer box (a quiz score is not an answer, #175)
     action_id: str | None = Field(default=None, max_length=MAX_ACTION_ID)
 
 
@@ -934,7 +935,8 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 )
                 tstate.new_piece(piece)
             yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
-            nxt = _next_planned_step(sess["state"]) if req.correct and not (notes or "").strip() else None
+            answered = req.typed and bool((notes or "").strip())  # a typed answer goes to the teacher
+            nxt = _next_planned_step(sess["state"]) if req.correct and not answered else None
             if nxt is not None:
                 yield from _advance_events(sess["state"], nxt, meter)
                 sess["teacher_state"] = None  # the next reply starts the gate afresh on the new piece
