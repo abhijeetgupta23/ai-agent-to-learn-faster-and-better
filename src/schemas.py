@@ -474,6 +474,7 @@ class Milestone(_Strict):
     tests: list[str] = Field(min_length=1)  # paths relative to the course folder
     reference_solution: str = Id  # path relative to the course folder
     submission_file: str = Id  # file name her code is saved as; the tests import it
+    starter_code: str = ""  # what the editor opens with (stub data, never a solution)
     calls_model: bool = False  # her code may call a model through the gateway during a Run
     method_questions: list[MethodQuestion] = Field(min_length=1)
 

@@ -20,6 +20,7 @@ Real courses live in the private repo. This repo holds only the sample `support_
 | `id`, `title`, `subject` | Names the course; `subject` is `code` for now |
 | `skills[]` | `id`, `course`, `needs[]` (skill ids), `must_know`, optional `first_learned_session` |
 | `milestones[]` | `id`, `order`, `title`, `task`, `submission_file`, `tests[]`, `reference_solution`, `method_questions[]` |
+| `milestones[].starter_code` | Optional. The code the editor opens with: the stub data the brief promises, never a solution |
 | `milestones[].submission_file` | The file name her code is saved as inside the throwaway test folder (e.g. `support_agent.py`) |
 | `milestones[].method_questions[]` | At least one per milestone: `id`, `question`, `wrong_answer` (`yes` or `no`); optional `yes_means`, `no_means` |
 | `milestones[].task` | `id`, `milestone` (same as the milestone id), `skill_ids[]`, `brief {why, done_looks_like, you_start_with}` |

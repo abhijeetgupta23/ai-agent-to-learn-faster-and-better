@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -721,6 +721,55 @@ run_limiter = RateLimiter(max_per_hour=60)  # own instance: separate from the se
 _run_slots = threading.Semaphore(2)  # at most 2 runs at once, so hung code can't stall other routes
 
 
+class CourseSessionRequest(BaseModel):
+    user_id: str = Field(min_length=1, max_length=200)
+
+
+@app.get("/courses")
+def list_courses():
+    """The code courses the home page can offer as doors."""
+    out = []
+    for folder in sorted(COURSES_DIR.iterdir()) if COURSES_DIR.is_dir() else []:
+        if not (folder / "course.json").is_file():
+            continue
+        try:
+            c = _course(folder.name)
+        except HTTPException:
+            continue
+        if c.subject == "code":
+            out.append({"id": c.id, "title": c.title})
+    return {"courses": out}
+
+
+@app.get("/courses/{course_id}")
+def get_course(course_id: str):
+    """A course as a learner may see it: brief, starter code, test names. No answers."""
+    return _course(course_id).public_view()
+
+
+@app.post("/courses/{course_id}/sessions")
+def start_course_session(course_id: str, req: CourseSessionRequest, request: Request):
+    """Open a saved session for a course; Run then works against it."""
+    if daily_budget_exhausted():
+        return budget_exhausted_response()
+    if not rate_limiter.check(client_ip(request)):
+        return rate_limited_response()
+    _course(course_id)
+    session_id = uuid.uuid4().hex[:12]
+    sess = {
+        "mode": "agent",
+        "kind": "course",
+        "user_id": req.user_id,
+        "course_id": course_id,
+        "cost_usd": 0.0,
+    }
+    try:
+        _save_session(session_id, sess)
+    except StoreUnavailable:
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
+    return {"session_id": session_id}
+
+
 @app.post("/agent/sessions/{session_id}/action")
 def agent_action(session_id: str, req: ActionRequest, request: Request):
     """Run the learner's code against a milestone's tests (3 runs) and report what passed."""
@@ -821,6 +870,9 @@ def get_session(session_id: str):
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
     ts = sess.get("teacher_state")
     runs = sess.get("runs") or {}
+    if sess.get("kind") == "course":
+        return {"kind": "course", "course_id": sess.get("course_id"),
+                "last_result": _last_result(sess)}
     return {
         "piece": ts.piece_id if ts is not None else "",
         "rung": ts.rung_allowed if ts is not None else 0,
@@ -833,7 +885,14 @@ def get_session(session_id: str):
     }
 
 
-@app.post("/agent/sessions/{session_id}/respond_stream")
+def _no_chat_for_course(session_id: str) -> None:
+    """A course session has no chat: say so before the body is read."""
+    sess = _load_session(session_id)
+    if sess is not None and sess.get("kind") == "course":
+        raise HTTPException(status_code=409, detail="a course session has no chat")
+
+
+@app.post("/agent/sessions/{session_id}/respond_stream", dependencies=[Depends(_no_chat_for_course)])
 def agent_respond_stream(session_id: str, req: RespondRequest):
     """Autonomous-mode learner answer: the model decides what happens next."""
     # Checked here without the lock so a bad id or a double tap answers at once. The stream

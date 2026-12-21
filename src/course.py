@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 from pydantic import PrivateAttr, ValidationError
@@ -28,6 +29,26 @@ class CourseError(Exception):
 
 class LoadedCourse(Course):
     _root: Path = PrivateAttr()
+
+    def public_view(self) -> dict:
+        """What a learner may see: brief, starter code, test names. Built from an allow-list,
+        so reference solutions, test bodies, paths, method questions and the rubric never leave."""
+        out = []
+        for m in sorted(self.milestones, key=lambda m: m.order):
+            b = m.task.brief
+            names: list[str] = []
+            for t in m.tests:
+                text = (self._root / t).read_text()
+                names += re.findall(r"^def (test_\w+)", text, flags=re.M)
+            out.append({
+                "id": m.id, "order": m.order, "title": m.title,
+                "brief": {"why": b.why, "done_looks_like": b.done_looks_like,
+                          "you_start_with": b.you_start_with},
+                "submission_file": m.submission_file,
+                "starter_code": m.starter_code,
+                "test_names": names,
+            })
+        return {"id": self.id, "title": self.title, "milestones": out}
 
     def run_reference_solution(self) -> list[TestResult]:
         """Run each milestone's tests against its reference solution (one result each)."""
