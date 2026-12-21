@@ -2270,6 +2270,7 @@ function showMilestone(i) {
   setTests(m.test_names.map(n => ({ name: n, state: "idle" })));
 }
 async function openCourse(courseId) {
+  restoreGen++; // a saved lesson still loading must not reappear over the course (Codex, PR 181)
   const doors = document.querySelectorAll(".course-door");
   doors.forEach(b => { b.disabled = true; });
   const hint = document.querySelector("#learn-view .hint");
@@ -2289,6 +2290,7 @@ async function openCourse(courseId) {
     return;
   }
   doors.forEach(b => { b.disabled = false; });
+  ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
   document.getElementById("home").style.display = "none";
   document.getElementById("work").hidden = false;
   document.getElementById("session-ctl").hidden = false;

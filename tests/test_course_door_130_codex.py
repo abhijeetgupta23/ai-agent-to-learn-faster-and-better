@@ -52,3 +52,10 @@ def test_run_replies_from_a_left_course_or_milestone_are_dropped():
     assert run.count("if (gen !== runGen) return;") >= 3
     assert "runGen++" in _fn("resetRun")
     assert "resetRun()" in _fn("leaveCourse") and "resetRun()" in _fn("showMilestone")
+
+
+def test_opening_a_course_cancels_a_pending_lesson_restore():
+    """Codex round 3: a slow restore must not replay the old lesson over the course."""
+    body = HTML[HTML.index("async function openCourse"):][:2500]
+    assert body.index("restoreGen++") < body.index("fetch(")
+    assert '["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });' in body
