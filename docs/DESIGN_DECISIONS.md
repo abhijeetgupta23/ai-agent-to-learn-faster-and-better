@@ -175,6 +175,12 @@ How to use it:
 - affects: `src/agent/checks_out.py`; wired into the turn loop in #140
 - why: a hint that gives the fix, or a chart with wrong numbers, hurts the learner. Jev checks hints below rung 5; code checks chart numbers against the run, then a stronger model checks the claims. If a judge is down, the hint is blocked and the chart becomes the measured table.
 
+## D-028 · Learner code runs in a throwaway Modal box
+- date: 2026-12-19 · status: active · source: owner (chat), plan on #103
+- replaces: running the learner's tests as a subprocess on the web machine
+- affects: `src/checks.py`, `requirements.txt`, `Dockerfile`, `DEPLOY.md`, `.github/workflows/sandbox-escape.yml` (#103)
+- why: In plain words: each Run goes to its own short-lived Modal box with no network, 512 MB, 1 CPU and no secrets, and the box is always shut down. Modal was picked because `block_network=True` cuts all network and its monthly credit covers early use; E2B's credit is one-time, and Fly Sprites cannot turn the network off. One box per Run holds all 3 pytest runs. `ADAPTIVE_LEARNING_RUNNER` is `modal` (default) or `local`; `local` is refused when `FLY_APP_NAME` is set. If the box fails, `RunUnavailable` is raised and the code is never run locally. The web machine checks the report's test ids against the tests it sent. `RUN_ROUTE_ENABLED` stays off until the manual escape workflow passes against real Modal.
+
 ## D-029 · Learner text is cleaned and screened before any model sees it
 - date: 2026-12-20 · status: active · source: owner (story #109)
 - replaces: none (builds on D-019)

@@ -15,6 +15,7 @@ dependencies = [
     "langchain-openai>=1.7,<2",
     "langchain-anthropic>=1.7,<2",
     "langgraph>=1.2,<2",
+    "modal>=1.7,<2; python_version >= \"3.11\"",
 ]
 
 [project.optional-dependencies]

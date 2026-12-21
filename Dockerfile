@@ -12,6 +12,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # App code.
 COPY src ./src
 COPY domains ./domains
+# Milestone tests are read here and sent to the sandbox box (#103); pytest itself runs only in the box.
+COPY courses ./courses
 COPY docs/visual ./docs/visual
 COPY run_server.py ./
 # /evals endpoint serves the recorded eval-harness results.

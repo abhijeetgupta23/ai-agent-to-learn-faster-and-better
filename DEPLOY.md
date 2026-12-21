@@ -32,6 +32,8 @@ full annotated list.
 | `DEMO_SESSION_USD_CAP` | no (default 1.00) | Per-session cost cap; the session ends gracefully when crossed. |
 | `DEMO_DAILY_USD_CAP` | no (default 20.00) | Daily global spend cap; session endpoints return "budget exhausted" when crossed. |
 | `DEMO_RATE_LIMIT_PER_HOUR` | no (default 5) | Per-IP new-session limit. |
+| `MODAL_TOKEN_ID` + `MODAL_TOKEN_SECRET` | yes, before Runs go live | Modal API token for the per-Run sandbox (#103). Create it in Modal under Settings > API tokens, then `fly secrets set MODAL_TOKEN_ID=... MODAL_TOKEN_SECRET=...`. Only the web app holds it; the box gets no secrets. For the manual escape test, put the same two names in the GitHub environment `sandbox-escape` (Settings > Environments), not in repo secrets, and limit that environment to the `main` branch. Without it a Run answers "Run unavailable". |
+| `ADAPTIVE_LEARNING_RUNNER` | no (default `modal`) | `local` runs pytest on the web machine for offline tests only; it is refused when `FLY_APP_NAME` is set. |
 | `ADAPTIVE_LEARNING_MAX_STEPS` | no (default 10) | Agent-loop iteration cap. |
 | `LANGSMITH_TRACING` + `LANGSMITH_API_KEY` | no | Set both to enable LangSmith tracing (config-only; no code change). |
 

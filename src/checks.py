@@ -7,7 +7,9 @@ kills everything it started. Results come from pytest's junit XML, not stdout.
 
 from __future__ import annotations
 
+import ast
 import os
+import secrets
 import shutil
 import signal
 import subprocess
@@ -32,8 +34,14 @@ def _env(tmp: Path) -> dict[str, str]:
 
 def _parse_junit(xml_path: Path, stems: set[str]) -> list[tuple[str, str | None]]:
     """One (test id, error message or None) per test case in the junit file."""
+    return _cases(ET.parse(xml_path).getroot(), stems)
+
+
+def _cases(root: ET.Element, stems: set[str],
+           unknown: list[str] | None = None) -> list[tuple[str, str | None]]:
+    """Test cases of a junit tree. Passing cases from foreign modules go to `unknown`."""
     out: list[tuple[str, str | None]] = []
-    for case in ET.parse(xml_path).getroot().iter("testcase"):
+    for case in root.iter("testcase"):
         cls, name = case.get("classname", ""), case.get("name", "")
         bad = case.find("failure")
         if bad is None:
@@ -49,6 +57,8 @@ def _parse_junit(xml_path: Path, stems: set[str]) -> list[tuple[str, str | None]
             # Collection or import error: pytest reports it against the module.
             if msg is not None:
                 out.append(("(collection)", msg))
+            elif unknown is not None:
+                unknown.append(f"{cls}::{name}")
             continue
         out.append((f"{parts[0]}.py::" + "::".join(parts[1:] + [name]), msg))
     return out
@@ -61,12 +71,192 @@ def _kill_group(proc: subprocess.Popen) -> None:
         pass
 
 
+class RunUnavailable(Exception):
+    """The box can't be created or failed at the provider. Never falls back to local."""
+
+
+Result = tuple[int, int, list[TestFailure]]
+
+
+class LocalRunner:
+    """Today's subprocess runner. Offline tests only; refused in production."""
+
+    def run(self, test_files: list[Path], submission_file: str, content: str, *,
+            runs: int, timeout: int) -> Result:
+        return _run_local(test_files, submission_file, content, runs=runs, timeout=timeout)
+
+
+BOX_MEMORY_MB = 512
+BOX_CPU = 1
+BOX_DIR = "/work"
+MAX_REPORT_BYTES = 1_000_000
+PYTEST_PIN = "pytest==8.3.4"
+
+
+def _expected_ids(test_files: list[Path]) -> set[str] | None:
+    """Test ids the files define, read by trusted code here (None if a file won't parse)."""
+    ids: set[str] = set()
+
+    def walk(body, prefix: str) -> None:
+        for node in body:
+            if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+                walk(node.body, f"{prefix}::{node.name}")
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+                ids.add(f"{prefix}::{node.name}")
+
+    for f in test_files:
+        try:
+            tree = ast.parse(Path(f).read_text())
+        except (OSError, SyntaxError, ValueError):
+            return None
+        walk(tree.body, f"{Path(f).stem}.py")
+    return ids
+
+
+def _timeout_types(modal) -> tuple[type, ...]:
+    exc = getattr(modal, "exception", None)
+    found = [getattr(exc, n, None) for n in ("TimeoutError", "SandboxTimeoutError", "ExecTimeoutError")]
+    return tuple(t for t in found if isinstance(t, type) and issubclass(t, BaseException))
+
+
+class ModalRunner:
+    """One throwaway Modal box per call: no network, no secrets, capped, always terminated."""
+
+    def run(self, test_files: list[Path], submission_file: str, content: str, *,
+            runs: int, timeout: int) -> Result:
+        try:
+            import modal
+        except ImportError as e:
+            raise RunUnavailable("Run unavailable: sandbox provider is not installed") from e
+        timeouts = _timeout_types(modal)
+        box = None
+        try:
+            try:
+                app = modal.App.lookup("learn-faster-sandbox", create_if_missing=True)
+                image = modal.Image.debian_slim().pip_install(PYTEST_PIN)
+                box = modal.Sandbox.create(app=app, image=image, block_network=True,
+                                           memory=(BOX_MEMORY_MB, BOX_MEMORY_MB), cpu=(BOX_CPU, BOX_CPU),
+                                           timeout=timeout)  # (request, hard limit)
+            except Exception as e:
+                raise RunUnavailable("Run unavailable: could not start the sandbox") from e
+            return self._run_in_box(box, timeouts, test_files, submission_file, content,
+                                    runs=runs, timeout=timeout)
+        except RunUnavailable:
+            raise
+        except Exception as e:
+            raise RunUnavailable("Run unavailable: the sandbox failed") from e
+        finally:
+            if box is not None:
+                try:
+                    box.terminate()
+                except Exception:
+                    pass
+
+    def _run_in_box(self, box, timeouts, test_files, submission_file, content, *,
+                    runs: int, timeout: int) -> Result:
+        names = []
+        for f in test_files:
+            self._write(box, f"{BOX_DIR}/{Path(f).name}", Path(f).read_text())
+            names.append(Path(f).name)
+        self._write(box, f"{BOX_DIR}/{submission_file}", content)
+        stems = {Path(n).stem for n in names}
+        expected = _expected_ids(test_files)
+        token = secrets.token_hex(8)
+        outcomes: dict[str, list[str | None]] = {}
+        failures: list[TestFailure] = []
+        for i in range(runs):
+            report = f"{BOX_DIR}/run{token}-{i}.xml"
+            try:
+                proc = box.exec("python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                                f"--junitxml={report}", *names,
+                                workdir=BOX_DIR, timeout=timeout)
+                proc.wait()
+            except timeouts:
+                failures.append(TestFailure(test="(timeout)",
+                                            message=f"timeout after {timeout}s (run {i + 1})"))
+                break
+            try:
+                raw = self._read(box, report)
+            except Exception:
+                raw = None
+            unknown: list[str] = []
+            try:
+                if raw is None or len(raw) > MAX_REPORT_BYTES:
+                    raise ValueError("no usable report")
+                cases = _cases(ET.fromstring(raw), stems, unknown)
+            except (ET.ParseError, ValueError):
+                outcomes.setdefault("(collection)", []).append("pytest produced no readable report")
+                continue
+            seen: set[str] = set()
+            for tid, msg in cases:
+                outcomes.setdefault(tid, []).append(msg)
+                seen.add(tid.split("[", 1)[0])
+            if expected is not None:
+                seen.discard("(collection)")
+                extra = sorted(seen - expected) + sorted(unknown)
+                missing = sorted(expected - seen)
+                if extra or missing:
+                    note = ("unexpected " + ", ".join(extra[:3]) if extra else
+                            "missing " + ", ".join(missing[:3]))
+                    outcomes.setdefault("(report)", []).append(
+                        f"report does not match the tests sent: {note}")
+        passed, total = _aggregate(outcomes, failures)
+        return passed, total, failures
+
+    # modal >= 1.6 removed Sandbox.open(); files go through Sandbox.filesystem.
+    @staticmethod
+    def _write(box, path: str, text: str) -> None:
+        box.filesystem.write_text(text, path)
+
+    @staticmethod
+    def _read(box, path: str) -> str | None:
+        """Read a report; None if it is over MAX_REPORT_BYTES (checked before reading)."""
+        if box.filesystem.stat(path).size > MAX_REPORT_BYTES:
+            return None
+        return box.filesystem.read_bytes(path).decode("utf-8", "replace")
+
+
+def _runner():
+    """Pick the runner from ADAPTIVE_LEARNING_RUNNER (modal by default, local for offline)."""
+    name = os.environ.get("ADAPTIVE_LEARNING_RUNNER", "modal").strip().lower() or "modal"
+    if name == "local":
+        if os.environ.get("FLY_APP_NAME"):
+            raise RunUnavailable("Run unavailable: the local runner is refused in production")
+        return LocalRunner()
+    if name == "modal":
+        return ModalRunner()
+    raise RunUnavailable(f"Run unavailable: unknown runner {name!r}")
+
+
 def run_tests(test_files: list[Path], submission_file: str, content: str, *,
-              runs: int = 3, timeout: int = 60) -> tuple[int, int, list[TestFailure]]:
+              runs: int = 3, timeout: int = 60) -> Result:
     """Run `test_files` against `content` saved as `submission_file`, `runs` times.
 
     Returns (passed test-runs, total test-runs, one TestFailure per failing test).
     """
+    return _runner().run(test_files, submission_file, content, runs=runs, timeout=timeout)
+
+
+def _aggregate(outcomes: dict[str, list[str | None]], failures: list[TestFailure]) -> tuple[int, int]:
+    """Count passes and add one TestFailure per failing (or flaky) test id."""
+    passed = total = 0
+    for tid, results in outcomes.items():
+        total += len(results)
+        passed += sum(1 for r in results if r is None)
+        errors = [r for r in results if r is not None]
+        if not errors:
+            continue
+        if len(errors) == len(results):
+            failures.append(TestFailure(test=tid, message=errors[0]))
+        else:
+            failures.append(TestFailure(
+                test=tid, message=f"flaky: passed {len(results) - len(errors)} of "
+                                  f"{len(results)} runs; last error: {errors[-1]}"))
+    return passed, total
+
+
+def _run_local(test_files: list[Path], submission_file: str, content: str, *,
+               runs: int, timeout: int) -> Result:
     tmp = Path(tempfile.mkdtemp(prefix="lf-check-"))
     try:
         names = []
@@ -99,19 +289,7 @@ def run_tests(test_files: list[Path], submission_file: str, content: str, *,
                 continue
             for tid, msg in cases:
                 outcomes.setdefault(tid, []).append(msg)
-        passed = total = 0
-        for tid, results in outcomes.items():
-            total += len(results)
-            passed += sum(1 for r in results if r is None)
-            errors = [r for r in results if r is not None]
-            if not errors:
-                continue
-            if len(errors) == len(results):
-                failures.append(TestFailure(test=tid, message=errors[0]))
-            else:
-                failures.append(TestFailure(
-                    test=tid, message=f"flaky: passed {len(results) - len(errors)} of "
-                                      f"{len(results)} runs; last error: {errors[-1]}"))
+        passed, total = _aggregate(outcomes, failures)
         return passed, total, failures
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

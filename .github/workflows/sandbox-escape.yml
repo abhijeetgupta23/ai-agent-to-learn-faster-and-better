@@ -1,0 +1,42 @@
+name: Sandbox escape test
+
+# Manual only, gates nothing (#103). Runs hostile code (network, secret read, host files, fork
+# bomb, 2 GB allocation, hang) in real Modal boxes via scripts/sandbox_escape.py and fails if any
+# case is not contained. Costs a few cents. Run it from the Actions tab before flipping
+# RUN_ROUTE_ENABLED. The Modal token lives only in the `sandbox-escape` environment (not repo
+# secrets), so no other workflow or PR job can read it; only this manual job, from main, gets it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-escape
+  cancel-in-progress: false
+
+jobs:
+  escape:
+    name: escape cases against real Modal
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    environment: sandbox-escape
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run the escape cases
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: python scripts/sandbox_escape.py
