@@ -130,6 +130,16 @@ class Workflow(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+def _lenient_diagram(v):
+    """A bad sketch is dropped, never fatal: the lesson still ships without it (#177)."""
+    if v is None:
+        return None
+    try:
+        return Diagram.model_validate(v)
+    except Exception:
+        return None
+
+
 class QuizQuestion(BaseModel):
     question: str
     options: list[str] | None = None  # None for free-response
@@ -142,6 +152,9 @@ class ReadingArtifact(BaseModel):
     title: str
     body: str  # markdown
     key_takeaways: list[str]
+    diagram: Diagram | None = None  # boxes-and-arrows sketch; invalid ones become None (#177)
+
+    _lenient = field_validator("diagram", mode="before")(staticmethod(_lenient_diagram))
 
 
 class InteractiveArtifact(BaseModel):
@@ -149,6 +162,9 @@ class InteractiveArtifact(BaseModel):
     title: str
     intro: str
     questions: list[QuizQuestion]
+    diagram: Diagram | None = None  # boxes-and-arrows sketch; invalid ones become None (#177)
+
+    _lenient = field_validator("diagram", mode="before")(staticmethod(_lenient_diagram))
 
 
 class SocraticTurn(BaseModel):
@@ -162,6 +178,9 @@ class SocraticArtifact(BaseModel):
     opening: str
     dialogue: list[SocraticTurn]  # the script the agent can run
     target_insight: str
+    diagram: Diagram | None = None  # boxes-and-arrows sketch; invalid ones become None (#177)
+
+    _lenient = field_validator("diagram", mode="before")(staticmethod(_lenient_diagram))
 
 
 Artifact = ReadingArtifact | InteractiveArtifact | SocraticArtifact
@@ -596,6 +615,10 @@ class Diagram(_Strict):
         if any(n not in state and cyclic(n) for n in ids):
             raise ValueError("arrows form a loop: the sketch must flow one way")
         return self
+
+
+for _m in (ReadingArtifact, InteractiveArtifact, SocraticArtifact):
+    _m.model_rebuild()
 
 
 class TeacherTurn(_Strict):

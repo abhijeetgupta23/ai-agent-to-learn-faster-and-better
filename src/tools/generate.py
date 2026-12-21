@@ -23,6 +23,13 @@ Include 3-5 key takeaways.
 Use LaTeX for any mathematical notation so it renders as real math: $...$ for
 inline (e.g. $P(A \\mid B)$) and $$...$$ on its own line for display equations
 (e.g. Bayes' theorem). Don't overuse it — only where notation aids clarity.
+
+Also write a "diagram": a small boxes-and-arrows sketch of this lesson's core
+idea that the page draws: {"nodes": [{"id": "a", "label": "..."}], "edges":
+[{"src": "a", "dst": "b", "verb": "..."}], "caption": "..."}. Use 2 to 6 nodes,
+a node label of at most 6 words, an edge verb of at most 3 words, edges only
+between ids you listed, arrows flowing one way (no loops), and a caption of at
+most 15 words. Never write SVG or HTML.
 """
 
 INTERACTIVE_SYSTEM = """\
@@ -31,6 +38,13 @@ that test understanding of one concept. Use multiple-choice when there are
 clear distractors that surface common misconceptions; use free-response when
 the answer is a short derivation or definition. Every question must have an
 `explanation` field — this is what the learner sees if they get it wrong.
+
+Also write a "diagram": a small boxes-and-arrows sketch of this lesson's core
+idea that the page draws: {"nodes": [{"id": "a", "label": "..."}], "edges":
+[{"src": "a", "dst": "b", "verb": "..."}], "caption": "..."}. Use 2 to 6 nodes,
+a node label of at most 6 words, an edge verb of at most 3 words, edges only
+between ids you listed, arrows flowing one way (no loops), and a caption of at
+most 15 words. Never write SVG or HTML.
 """
 
 SOCRATIC_SYSTEM = """\
@@ -39,6 +53,13 @@ should consist of 4-7 alternating turns where the AGENT asks a guiding question
 and a LEARNER_PROMPT slot indicates what the learner is asked to respond.
 The dialogue must lead the learner to an INSIGHT — the target_insight — not
 just to a fact. Surface and challenge common misconceptions explicitly.
+
+Also write a "diagram": a small boxes-and-arrows sketch of this lesson's core
+idea that the page draws: {"nodes": [{"id": "a", "label": "..."}], "edges":
+[{"src": "a", "dst": "b", "verb": "..."}], "caption": "..."}. Use 2 to 6 nodes,
+a node label of at most 6 words, an edge verb of at most 3 words, edges only
+between ids you listed, arrows flowing one way (no loops), and a caption of at
+most 15 words. Never write SVG or HTML.
 """
 
 # Appended to the system prompt when source passages are supplied. This is what
