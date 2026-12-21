@@ -2217,6 +2217,7 @@ restoreSession();
 // ---- code course: doors on home, then the work screen ----
 const NEXT_LABEL = "Next milestone";
 let courseView = null, courseSession = null, msIndex = 0, runBusy = false;
+let runGen = 0; // bumped when the learner leaves the course or changes milestone; stale Run replies are dropped (Codex, PR 181)
 function renderTutorText(t) { document.getElementById("tutor-text").textContent = t; } // plain text only, never HTML
 function updateGutter() {
   const n = document.getElementById("code").value.split("\n").length;
@@ -2247,7 +2248,14 @@ function showPrevCode(i) {
   box.hidden = !prev;
   document.getElementById("prev-code-text").textContent = prev || "";
 }
+function resetRun() {
+  runGen++;
+  runBusy = false;
+  const btn = document.getElementById("run");
+  btn.disabled = false; btn.textContent = "Run";
+}
 function showMilestone(i) {
+  resetRun();
   msIndex = i;
   const m = courseView.milestones[i];
   document.getElementById("work-title").textContent = m.title;
@@ -2293,6 +2301,7 @@ function leaveCourse() {
   document.getElementById("work").hidden = true;
   document.getElementById("home").style.display = "";
   courseView = null; courseSession = null;
+  resetRun();
 }
 async function runCode() {
   if (runBusy || !courseView) return;
@@ -2304,14 +2313,17 @@ async function runCode() {
   countEl.textContent = "running";
   document.getElementById("next-milestone").hidden = true;
   saveCode();
+  const gen = runGen;
   try {
     const resp = await fetch(`/agent/sessions/${encodeURIComponent(courseSession)}/action`, {
       method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ action: "run", course_id: courseView.id, milestone_id: m.id,
         code: document.getElementById("code").value, action_id: "run-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) }),
     });
+    if (gen !== runGen) return; // the learner left this course or milestone while it ran
     if (!resp.ok) throw new Error("status " + resp.status);
     const d = await resp.json();
+    if (gen !== runGen) return;
     const failed = new Map();
     ((d.result && d.result.failures) || []).forEach(f => { const n = testName(f.test); if (!failed.has(n)) failed.set(n, String(f.message || "").split("\n")[0]); });
     if (d.tests_total == null) {
@@ -2319,20 +2331,25 @@ async function runCode() {
       setTests(m.test_names.map(n => ({ name: n, state: "idle" })), failed.size ? "" : "Your code took too long, or no tests ran.");
     } else {
       countEl.textContent = `tests ${d.tests_passed}/${d.tests_total}`;
-      const rows = m.test_names.map(n => failed.has(n) ? { name: n, state: "fail", msg: failed.get(n) } : { name: n, state: "pass" });
+      // A failure that names no listed test (e.g. "(collection)": the code didn't load) means the
+      // listed tests never ran, so they stay pending, never "pass" (Codex, PR 181).
+      const runWide = [...failed.keys()].some(n => !m.test_names.includes(n));
+      const rows = m.test_names.map(n => failed.has(n) ? { name: n, state: "fail", msg: failed.get(n) }
+        : { name: n, state: runWide ? "idle" : "pass" });
       failed.forEach((msg, n) => { if (!m.test_names.includes(n)) rows.push({ name: n, state: "fail", msg }); });
-      setTests(rows);
+      setTests(rows, runWide ? "Your code didn't load, so the tests below didn't run." : "");
       const last = msIndex >= courseView.milestones.length - 1;
       document.getElementById("next-milestone").hidden = !(d.tests_passed === d.tests_total && d.tests_total > 0 && !last);
     }
   } catch (e) {
+    if (gen !== runGen) return;
     countEl.textContent = "";
     const why = /status 429/.test(e.message) ? "Too many runs right now. Wait a moment and press Run again."
       : /status 503/.test(e.message) ? "The test runner is busy. Press Run again in a moment."
       : "Couldn't reach the test runner. Your code is kept; press Run again.";
     setTests([], why);
   } finally {
-    runBusy = false; btn.disabled = false; btn.textContent = "Run";
+    if (gen === runGen) { runBusy = false; btn.disabled = false; btn.textContent = "Run"; }
   }
 }
 document.getElementById("run").addEventListener("click", runCode);

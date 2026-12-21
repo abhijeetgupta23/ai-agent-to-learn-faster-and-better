@@ -36,3 +36,19 @@ def test_code_is_saved_before_each_run_and_offered_on_the_next_milestone():
     prev = _fn("showPrevCode")
     assert "savedCode(i - 1)" in prev and "textContent" in prev and "innerHTML" not in prev
     assert 'id="prev-code"' in HTML and 'id="prev-code-text"' in HTML
+
+
+def test_a_load_error_leaves_listed_tests_pending_not_passing():
+    """Codex round 2: a "(collection)" failure means no listed test ran."""
+    run = HTML[HTML.index("async function runCode"):][:4000]
+    assert "runWide" in run
+    assert 'state: runWide ? "idle" : "pass"' in run
+
+
+def test_run_replies_from_a_left_course_or_milestone_are_dropped():
+    """Codex round 2: a slow Run must not mark a newly opened course or milestone."""
+    run = HTML[HTML.index("async function runCode"):][:4000]
+    assert "const gen = runGen;" in run
+    assert run.count("if (gen !== runGen) return;") >= 3
+    assert "runGen++" in _fn("resetRun")
+    assert "resetRun()" in _fn("leaveCourse") and "resetRun()" in _fn("showMilestone")
