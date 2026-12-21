@@ -44,6 +44,7 @@ from src.llm import thinking_sink
 from src.memory.evidence import EvidenceStore
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
+from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
 from src.tools import update_learner_model
 from src.server.ops_check import make_router as make_ops_router
 from src.server.guards import (
@@ -143,9 +144,32 @@ def root(request: Request):
         return RedirectResponse("/visual/" + (f"?{query}" if query else ""))
     return {"status": "ok", "see": "/docs"}
 
-# Sessions are kept in-process for the demo. Production would persist to the
-# memory store keyed by session_id alongside graphs and learners.
-SESSIONS: dict[str, dict[str, Any]] = {}
+# Sessions are saved server-side (#139): one SQLite row per session on the data volume.
+# Routes read STORE at request time so tests can swap it; SESSIONS is the same default
+# store under its old name.
+STORE: SessionStore = store_from_env()
+SESSIONS = STORE
+
+SAVING_DOWN = "Saving is down, try again in a minute"
+
+
+def now() -> datetime:
+    """The clock for saved sessions; tests replace it."""
+    return datetime.now(timezone.utc)
+
+
+def _load_session(session_id: str) -> dict | None:
+    """The saved session, or None when the id is unknown. A store problem is a 503."""
+    try:
+        return STORE.get(session_id)
+    except StoreUnavailable:
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
+
+
+def _save_session(session_id: str, sess: dict) -> None:
+    """Save the whole session in one write (one transaction in SQLite)."""
+    sess["updated_at"] = now().isoformat()
+    STORE[session_id] = sess
 
 
 class StartSessionRequest(BaseModel):
@@ -386,18 +410,22 @@ class FormatRequest(BaseModel):
 @app.post("/agent/sessions/{session_id}/format")
 def set_format(session_id: str, req: FormatRequest):
     """The learner's tap. The only code path that writes LearnerProfile.format_choice (#154)."""
-    sess = SESSIONS.get(session_id)
+    sess = _load_session(session_id)
     if sess is None:
         raise HTTPException(status_code=404, detail="Unknown session")
+    sess["format_choice"] = req.format_choice.value
+    if sess.get("teacher_state") is not None:
+        sess["teacher_state"].format_choice = req.format_choice.value
+    try:
+        _save_session(session_id, sess)  # first, so a store problem changes nothing
+    except StoreUnavailable:
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
     user_id = sess.get("user_id", "")
     if user_id:
         evidence = EvidenceStore()
         profile = evidence.load_profile(user_id) or LearnerProfile()
         profile.format_choice = req.format_choice
         evidence.save_profile(user_id, profile)
-    sess["format_choice"] = req.format_choice.value
-    if sess.get("teacher_state") is not None:
-        sess["teacher_state"].format_choice = req.format_choice.value
     return {"format_choice": req.format_choice.value}
 
 
@@ -483,7 +511,7 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
             session_id = uuid.uuid4().hex[:12]
             fmt = _saved_format(req.user_id)
             yield _sse_event("profile", {"format_choice": fmt})
-            SESSIONS[session_id] = {
+            sess = {
                 "mode": "agent",
                 "user_id": req.user_id,
                 "format_choice": fmt,
@@ -491,12 +519,14 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                 "state": agent_state,
                 "cost_usd": 0.0,
             }
+            _save_session(session_id, sess)  # before the first teaching turn: no saving, no lesson
 
             yield from _agent_events(
                 agent_state, kickoff_message(learner, graph), session_meter
             )
 
-            SESSIONS[session_id]["cost_usd"] = session_meter.total_usd
+            sess["cost_usd"] = session_meter.total_usd
+            _save_session(session_id, sess)
             yield _sse_event(
                 "session_ready",
                 {
@@ -505,6 +535,9 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                     "cost": _cost_summary(session_meter.total_usd),
                 },
             )
+        except StoreUnavailable:
+            ERRORS.record(stream_path, 503, "StoreUnavailable")
+            yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
         except ExternalCallError as e:
             ERRORS.record(stream_path, 502, type(e).__name__)
             yield _sse_event("error", e.to_payload())
@@ -525,7 +558,7 @@ _run_slots = threading.Semaphore(2)  # at most 2 runs at once, so hung code can'
 @app.post("/agent/sessions/{session_id}/action")
 def agent_action(session_id: str, req: ActionRequest, request: Request):
     """Run the learner's code against a milestone's tests (3 runs) and report what passed."""
-    sess = SESSIONS.get(session_id)
+    sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
     if not RUN_ROUTE_ENABLED:
@@ -566,18 +599,53 @@ def agent_action(session_id: str, req: ActionRequest, request: Request):
     entry["count"] += 1
     entry["last_result"] = result
     entry["last_code"] = req.code
-    return {
+    sess["last_run_task"] = submission.task_id
+    if sess.get("teacher_state") is not None:
+        sess["teacher_state"].record_run(tests_passed if tests_total is not None else None, tests_total)
+    answer = {
         "result": result.model_dump(),
         "tests_passed": tests_passed,
         "tests_total": tests_total,
         "run_count": entry["count"],
+    }
+    try:
+        _save_session(session_id, sess)
+    except StoreUnavailable:
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
+    return answer
+
+
+def _last_result(sess: dict) -> dict | None:
+    runs = sess.get("runs") or {}
+    entry = runs.get(sess.get("last_run_task"))
+    if entry is None and runs:
+        entry = list(runs.values())[-1]
+    result = (entry or {}).get("last_result")
+    return result.model_dump() if result is not None else None
+
+
+@app.get("/agent/sessions/{session_id}")
+def get_session(session_id: str):
+    """What a reopened page needs: piece, rung, hint count, run count, last result, paused."""
+    sess = _load_session(session_id)
+    if sess is None or sess.get("mode") != "agent":
+        raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+    ts = sess.get("teacher_state")
+    runs = sess.get("runs") or {}
+    return {
+        "piece": ts.piece_id if ts is not None else "",
+        "rung": ts.rung_allowed if ts is not None else 0,
+        "hints": len(ts.hints) if ts is not None else 0,
+        "runs": ts.runs if ts is not None else sum(e.get("count", 0) for e in runs.values()),
+        "last_result": _last_result(sess),
+        "paused": False,
     }
 
 
 @app.post("/agent/sessions/{session_id}/respond_stream")
 def agent_respond_stream(session_id: str, req: RespondRequest):
     """Autonomous-mode learner answer: the model decides what happens next."""
-    sess = SESSIONS.get(session_id)
+    sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail="Agent session not found")
     if daily_budget_exhausted():
@@ -605,6 +673,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     # Blocked: fixed reply only; no model call, no learner-profile update.
                     # Sent as teacher_turn on v1 too: the demo page renders it with answer buttons.
                     sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+                    _save_session(session_id, sess)
                     yield _sse_event("teacher_turn", _fixed_turn(verdict.reply).model_dump(mode="json"))
                     yield _sse_event(
                         "turn_done",
@@ -640,10 +709,14 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             else:
                 yield from _agent_events(sess["state"], message, meter)
             sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+            _save_session(session_id, sess)  # once, at the end of a turn that worked
             yield _sse_event(
                 "turn_done",
                 {"status": "awaiting_learner", "cost": _cost_summary(sess["cost_usd"])},
             )
+        except StoreUnavailable:
+            ERRORS.record(stream_path, 503, "StoreUnavailable")
+            yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
         except ExternalCallError as e:
             ERRORS.record(stream_path, 502, type(e).__name__)
             yield _sse_event("error", e.to_payload())
