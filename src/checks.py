@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -90,6 +91,7 @@ BOX_MEMORY_MB = 512
 BOX_CPU = 1
 BOX_SETUP_S = 60  # spare time on the box beyond the runs themselves
 BOX_DIR = "/work"
+BOX_STOP_GRACE_S = 5  # a box can still be shutting down when an exec fails; wait this long
 MAX_REPORT_BYTES = 1_000_000
 PYTEST_PIN = "pytest==8.3.4"
 
@@ -122,7 +124,7 @@ def _timeout_types(modal) -> tuple[type, ...]:
 
 def _stop_types(modal) -> tuple[type, ...]:
     exc = getattr(modal, "exception", None)
-    found = [getattr(exc, "SandboxTerminatedError", None)]
+    found = [getattr(exc, n, None) for n in ("SandboxTerminatedError", "ConflictError")]
     return tuple(t for t in found if isinstance(t, type) and issubclass(t, BaseException))
 
 
@@ -237,10 +239,16 @@ class ModalRunner:
         """True if the box itself is gone (killed or past its own limit), not just one exec."""
         if isinstance(err, self._stop_types):
             return True
-        try:
-            return box.poll() is not None
-        except Exception:
-            return False
+        deadline = time.monotonic() + BOX_STOP_GRACE_S
+        while True:
+            try:
+                if box.poll() is not None:
+                    return True
+            except Exception:
+                return False
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.5)
 
     # modal >= 1.6 removed Sandbox.open(); files go through Sandbox.filesystem.
     @staticmethod
