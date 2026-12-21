@@ -166,6 +166,22 @@ def _load_session(session_id: str) -> dict | None:
         raise HTTPException(status_code=503, detail=SAVING_DOWN)
 
 
+def _saved_answer(sess: dict, action_id: str | None):
+    """The answer saved for this action id, or None when it has not been seen."""
+    return (sess.get("actions") or {}).get(action_id) if action_id else None
+
+
+def _remember_action(sess: dict, action_id: str | None, answer: Any) -> None:
+    """Keep the answer for an action id (the last MAX_SAVED_ACTIONS), so a repeat can return it."""
+    if not action_id:
+        return
+    actions = sess.setdefault("actions", {})
+    actions.pop(action_id, None)
+    actions[action_id] = answer
+    while len(actions) > MAX_SAVED_ACTIONS:
+        del actions[next(iter(actions))]
+
+
 def _save_session(session_id: str, sess: dict) -> None:
     """Save the whole session in one write (one transaction in SQLite)."""
     sess["updated_at"] = now().isoformat()
@@ -201,6 +217,11 @@ def _seeded_learner(req: "StartSessionRequest") -> LearnerModel | None:
 MAX_CODE_CHARS = 50_000
 
 
+MAX_ACTION_ID = 64
+MAX_SAVED_ACTIONS = 50  # per session: enough to catch a double tap, small enough to keep the row light
+_NOT_REPLAYED = ("thinking", "progress")  # live noise; a repeat gets the lesson and the turn end only
+
+
 class ActionRequest(BaseModel):
     """Body of POST /agent/sessions/{id}/action. Unknown action or oversize code -> 422."""
 
@@ -208,11 +229,13 @@ class ActionRequest(BaseModel):
     course_id: str
     milestone_id: str
     code: str = Field(max_length=MAX_CODE_CHARS)
+    action_id: str | None = Field(default=None, max_length=MAX_ACTION_ID)  # a repeat changes nothing
 
 
 class RespondRequest(BaseModel):
     correct: bool
     notes: str = ""
+    action_id: str | None = Field(default=None, max_length=MAX_ACTION_ID)
 
 
 @app.get("/health")
@@ -405,6 +428,7 @@ class FormatRequest(BaseModel):
     """Only the choice. A user_id in the body is ignored: the session says who is tapping."""
 
     format_choice: FormatChoice
+    action_id: str | None = Field(default=None, max_length=MAX_ACTION_ID)
 
 
 @app.post("/agent/sessions/{session_id}/format")
@@ -413,9 +437,14 @@ def set_format(session_id: str, req: FormatRequest):
     sess = _load_session(session_id)
     if sess is None:
         raise HTTPException(status_code=404, detail="Unknown session")
+    seen = _saved_answer(sess, req.action_id)
+    if seen is not None:
+        return seen
     sess["format_choice"] = req.format_choice.value
     if sess.get("teacher_state") is not None:
         sess["teacher_state"].format_choice = req.format_choice.value
+    answer = {"format_choice": req.format_choice.value}
+    _remember_action(sess, req.action_id, answer)
     try:
         _save_session(session_id, sess)  # first, so a store problem changes nothing
     except StoreUnavailable:
@@ -426,7 +455,7 @@ def set_format(session_id: str, req: FormatRequest):
         profile = evidence.load_profile(user_id) or LearnerProfile()
         profile.format_choice = req.format_choice
         evidence.save_profile(user_id, profile)
-    return {"format_choice": req.format_choice.value}
+    return answer
 
 
 @app.post("/agent/sessions/start_stream")
@@ -563,6 +592,9 @@ def agent_action(session_id: str, req: ActionRequest, request: Request):
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
     if not RUN_ROUTE_ENABLED:
         raise HTTPException(status_code=403, detail="running code is switched off here")
+    seen = _saved_answer(sess, req.action_id)
+    if seen is not None:  # a double tap: same answer, nothing counted, no run budget used
+        return seen
     if not run_limiter.check(client_ip(request)):
         raise HTTPException(status_code=429, detail="too many runs this hour")
     course = _course(req.course_id)
@@ -608,6 +640,7 @@ def agent_action(session_id: str, req: ActionRequest, request: Request):
         "tests_total": tests_total,
         "run_count": entry["count"],
     }
+    _remember_action(sess, req.action_id, answer)
     try:
         _save_session(session_id, sess)
     except StoreUnavailable:
@@ -648,11 +681,29 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
     sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail="Agent session not found")
+    seen = _saved_answer(sess, req.action_id)
+    if seen is not None:  # a double tap: replay the saved events, run nothing
+        return StreamingResponse(iter(seen), media_type="text/event-stream")
     if daily_budget_exhausted():
         return budget_exhausted_response()
     stream_path = "/agent/sessions/respond_stream"  # no session id in the log
 
     def event_stream():
+        recorded: list[str] = []
+        try:
+            for event in turn_events():
+                if event.startswith("event: turn_done"):
+                    # The turn finished: save once, before the page hears it is done.
+                    _remember_action(sess, req.action_id, recorded + [event])
+                    _save_session(session_id, sess)
+                elif not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):
+                    recorded.append(event)
+                yield event
+        except StoreUnavailable:
+            ERRORS.record("/agent/sessions/respond_stream", 503, "StoreUnavailable")
+            yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
+
+    def turn_events():
         meter = cost.CostMeter()
         try:
             if sess.get("cost_usd", 0.0) >= PER_SESSION_USD_CAP:
@@ -673,7 +724,6 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     # Blocked: fixed reply only; no model call, no learner-profile update.
                     # Sent as teacher_turn on v1 too: the demo page renders it with answer buttons.
                     sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
-                    _save_session(session_id, sess)
                     yield _sse_event("teacher_turn", _fixed_turn(verdict.reply).model_dump(mode="json"))
                     yield _sse_event(
                         "turn_done",
@@ -709,7 +759,6 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             else:
                 yield from _agent_events(sess["state"], message, meter)
             sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
-            _save_session(session_id, sess)  # once, at the end of a turn that worked
             yield _sse_event(
                 "turn_done",
                 {"status": "awaiting_learner", "cost": _cost_summary(sess["cost_usd"])},

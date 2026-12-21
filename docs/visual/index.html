@@ -1229,12 +1229,17 @@ function speakCard(card) {
 }
 // A tap before session_ready has no session to save to yet: keep it and send it once the id arrives.
 let pendingFormat = null;
+// One id per tap: if the same tap is sent twice, the server counts it once.
+function newActionId() {
+  return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
 function saveFormat(fmt) {
   if (!currentSessionId) { pendingFormat = fmt; return; }
   pendingFormat = null;
   fetch(`/agent/sessions/${currentSessionId}/format`, {
     method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ format_choice: fmt }),
+    body: JSON.stringify({ format_choice: fmt, action_id: newActionId() }),
   }).catch(() => {});
 }
 function chooseFormat(fmt, card) {
@@ -1769,7 +1774,8 @@ function streamSSE(url, payload, onDone) {
   streamCtl = new AbortController();
   fetch(url, {
     method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(payload), signal: streamCtl.signal,
+    body: JSON.stringify(url.endsWith("/respond_stream") ? { ...payload, action_id: newActionId() } : payload),
+    signal: streamCtl.signal,
   }).then(async (resp) => {
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
