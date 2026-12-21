@@ -7,7 +7,7 @@ from src.agent.middleware import CostMeterMiddleware, GateMiddleware, _text_of, 
 from src.agent.teacher_state import TeacherState
 from src.harness import ExternalCallError, call_with_retries
 from src.harness.cost import BudgetExceeded
-from src.llm import teacher_chat_model
+from src.llm import TEACHER_DEFAULT_MODELS, teacher_chat_model
 from src.memory.patterns import count_patterns, usable_patterns
 from src.redact import redact
 from src.schemas import FEEDBACK_MAX_WORDS, TEXT_MAX_WORDS, TeacherAction, TeacherTurn
@@ -124,7 +124,9 @@ def run_teacher_turn(
         except ExternalCallError as e:
             if not e.transient:
                 raise
-            result = attempt(teacher_chat_model(TEACHER_BACKUP_PROVIDER), "llm:teacher:backup")
+            # Name the backup's model: ADAPTIVE_LEARNING_TEACHER_MODEL may hold an OpenRouter id.
+            backup = teacher_chat_model(TEACHER_BACKUP_PROVIDER, TEACHER_DEFAULT_MODELS[TEACHER_BACKUP_PROVIDER])
+            result = attempt(backup, "llm:teacher:backup")
     last = next(m for m in reversed(result["messages"]) if isinstance(m, AIMessage))
     turn = parse_turn(_text_of(last))
     if turn.action == TeacherAction.card:
