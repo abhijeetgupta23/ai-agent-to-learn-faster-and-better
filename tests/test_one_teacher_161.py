@@ -141,9 +141,9 @@ def test_deploy_md_drops_the_switch_row_and_requires_the_openrouter_key():
 
 def test_a_new_decision_records_the_switch_removal():
     text = (ROOT / "docs" / "DESIGN_DECISIONS.md").read_text()
-    last = text[text.rindex("\n## D-"):]
-    assert "switch" in last.lower() and "v1" in last
-    assert "D-034" not in last.split("\n", 2)[1]  # a new entry, not the old last one
+    entries = text.split("\n## D-")[1:]
+    newer = [e for e in entries if int(e[:3]) > 34]  # a new entry, not the old last one
+    assert any("switch" in e.lower() and "v1" in e for e in newer)
 
 
 def test_parked_p14_no_longer_says_v1_retires_with_v2_default_and_kickoff_is_parked():

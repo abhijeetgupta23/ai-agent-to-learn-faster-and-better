@@ -179,7 +179,7 @@ How to use it:
 - date: 2026-12-19 · status: active · source: owner (chat), plan on #103
 - replaces: running the learner's tests as a subprocess on the web machine
 - affects: `src/checks.py`, `requirements.txt`, `Dockerfile`, `DEPLOY.md`, `.github/workflows/sandbox-escape.yml` (#103)
-- why: In plain words: each Run goes to its own short-lived Modal box with no network, 512 MB, 1 CPU and no secrets, and the box is always shut down. Modal was picked because `block_network=True` cuts all network and its monthly credit covers early use; E2B's credit is one-time, and Fly Sprites cannot turn the network off. One box per Run holds all 3 pytest runs. `ADAPTIVE_LEARNING_RUNNER` is `modal` (default) or `local`; `local` is refused when `FLY_APP_NAME` is set. If the box fails, `RunUnavailable` is raised and the code is never run locally. The web machine checks the report's test ids against the tests it sent. `RUN_ROUTE_ENABLED` stays off until the manual escape workflow passes against real Modal.
+- why: In plain words: each Run goes to its own short-lived Modal box with no network, 512 MB, 1 CPU and no secrets, and the box is always shut down. Modal was picked because `block_network=True` cuts all network and its monthly credit covers early use; E2B's credit is one-time, and Fly Sprites cannot turn the network off. One box per Run holds all 3 pytest runs. `ADAPTIVE_LEARNING_RUNNER` is `modal` (default) or `local`; `local` is refused when `FLY_APP_NAME` is set. If the box fails, `RunUnavailable` is raised and the code is never run locally. The web machine checks the report's test ids against the tests it sent. The run route stayed off until the manual escape workflow passed against real Modal (switch removed in D-035).
 
 ## D-029 · Learner text is cleaned and screened before any model sees it
 - date: 2026-12-20 · status: active · source: owner (story #109)
@@ -217,9 +217,20 @@ How to use it:
 - affects: `src/server/session_store.py`, `src/server/app.py`, `src/agent/teacher_state.py`, `docs/visual/index.html`
 - why: the site runs one machine with one volume, so a file on `/data` keeps every session through restarts with no new service, secret or bill. The teacher's state (rung, runs, hints, last result) is not LangGraph graph state, so a LangGraph checkpointer would only have saved chat messages; a small store saves the whole session instead. Each turn loads first and saves once at the end; if the reply fails after the answer was recorded, the session is still saved so it matches the evidence log, and the tap is not claimed so it can be retried. A store that is down answers 503 before any model call. One request at a time per session (an in-process lock, fine for one machine). A refresh reopens the lesson: the page keeps the session id and replays the last turn the server saved. Repeated action ids return the saved answer. Supabase (Postgres) is the planned next store: issue #157, `docs/PARKED.md` P-15.
 
+## D-035 · The run route has no on/off switch
+- date: 2026-12-21 · status: active · source: owner (story #159: "I hate switches man")
+- replaces: the "stays off until the escape workflow passes" line of the sandbox entry (#103)
+- affects: `src/server/app.py`, `docs/PARKED.md` (P-13), `.github/workflows/sandbox-escape.yml`
+- why: In plain words: Run now always runs, in its own sealed Modal box. The switch was removed: the `RUN_ROUTE_ENABLED` constant and its 403 are gone; no constant or env var turns the route off. The safety is the sandbox itself: if it is down or has no token the learner sees "Run unavailable" (503) and the code is never run on the web machine. The manual escape workflow is run after any change to the sandbox, and had to pass before this merged.
 
 ## D-036 · No v1/v2 teacher switch: every reply gets the gated teacher
 - date: 2026-12-21 · status: active · source: owner (story #161: "I hate switches")
 - replaces: the switch sentence in D-025 (`ADAPTIVE_LEARNING_TEACHER=v2` turns it on; default `v1`)
 - affects: `src/server/app.py`, `DEPLOY.md`, `docs/HOW_IT_WORKS.md`, `docs/PARKED.md`
 - why: a hidden switch meant the live site still ran the old teacher. The `TEACHER_VERSION` constant and the v1 reply branch are deleted; every learner reply runs `run_teacher_turn`. A missing model key or a failed call gives the existing error event (502 shape), never the old teacher. The lesson kickoff (diagnose and plan) still runs the v1 tool loop; that is parked. Sessions saved before this change resume into the gated teacher without v1 message history.
+
+## D-037 · A Run that calls a model goes through our gateway, nothing else
+- date: 2026-12-21 · status: active · source: owner (story #162)
+- replaces: none (relaxes "no network in a Run" from D-028 only for pieces flagged `calls_model`)
+- affects: `src/checks.py` (`ModalRunner`, `_gateway_env`), `src/server/gateway.py`, `src/server/run_tokens.py`, `src/course.py`, `src/schemas.py`, `scripts/sandbox_escape.py`, `DEPLOY.md`
+- why: a piece that teaches calling a model needs a model during Run, but the box must never hold a real key. The box gets a Modal `OutboundPolicy` that allows TLS to the gateway host only and blocks everything else, plus a per-Run token in place of a key. The gateway checks the token, allows only the models in `GATEWAY_MODELS`, and caps each Run at `GATEWAY_RUN_USD_CAP` and `GATEWAY_RUN_MAX_CALLS`; it also honours the daily budget. The token dies when the Run ends. Pieces without `calls_model` keep a fully blocked network. The escape script has a `gateway_only` case that proves example.com is unreachable and the gateway is reachable. Caps (0.05 USD, 20 calls) are placeholders in `docs/PARKED.md`.

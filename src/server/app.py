@@ -34,6 +34,7 @@ from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from src.checks import RunUnavailable
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
@@ -47,7 +48,9 @@ from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
 from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
 from src.tools import update_learner_model
+from src.server.gateway import make_router as make_gateway_router
 from src.server.ops_check import make_router as make_ops_router
+from src.server import run_tokens
 from src.server.guards import (
     OPS_CHECK_PATH,
     PER_SESSION_USD_CAP,
@@ -99,6 +102,7 @@ def _course(course_id: str) -> LoadedCourse:
 
 app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
+app.include_router(make_gateway_router())  # POST /gateway/v1/chat/completions, for Run boxes
 app.include_router(make_ops_router())  # GET /ops/llm-check, the uptime job's model check
 
 
@@ -653,8 +657,6 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
-# The run door stays shut until the sandbox (#103) lands; tests switch it on.
-RUN_ROUTE_ENABLED = False
 RUN_COUNT = 3
 run_limiter = RateLimiter(max_per_hour=60)  # own instance: separate from the session-start limit
 _run_slots = threading.Semaphore(2)  # at most 2 runs at once, so hung code can't stall other routes
@@ -671,8 +673,6 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
     sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
-    if not RUN_ROUTE_ENABLED:
-        raise HTTPException(status_code=403, detail="running code is switched off here")
     seen = _saved_answer(sess, req.action_id)
     if seen is not None:  # a double tap: same answer, nothing counted, no run budget used
         return seen
@@ -692,10 +692,26 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
             content=req.code,
             ts=datetime.now(timezone.utc),
         )
-        try:
-            result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
-        except CourseError as e:
-            raise HTTPException(status_code=404, detail=str(e))
+        # Model spend from this Run's box (via the gateway) belongs to this session and
+        # stops at what the session has left under its cap.
+        usd_left = PER_SESSION_USD_CAP - sess.get("cost_usd", 0.0)
+        with run_tokens.owned_by(session_id, usd_left) as owner:
+            try:
+                result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
+            except BaseException as e:
+                # The Run failed (no result to save below), but its box may already have
+                # spent through the gateway: charge the session and save it before raising.
+                spent = owner.settle()
+                if spent:
+                    sess["cost_usd"] = sess.get("cost_usd", 0.0) + spent
+                    _save_session(session_id, sess)
+                if isinstance(e, CourseError):
+                    raise HTTPException(status_code=404, detail=str(e))
+                if isinstance(e, RunUnavailable):  # sandbox down: say so; never run the code here
+                    raise HTTPException(status_code=503, detail=str(e))
+                raise
+            # settle(): a gateway call can outlive the box; wait for it to record its cost.
+            sess["cost_usd"] = sess.get("cost_usd", 0.0) + owner.settle()
     finally:
         _run_slots.release()
 

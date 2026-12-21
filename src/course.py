@@ -39,10 +39,12 @@ class LoadedCourse(Course):
                 return m
         raise CourseError(f"unknown milestone: {milestone_id}")
 
-    def _run(self, m, content: str, sid: str, runs: int, timeout: int) -> TestResult:
+    def _run(self, m, content: str, sid: str, runs: int, timeout: int, *,
+             calls_model: bool = False) -> TestResult:
         passed, total, failures = run_tests([self._root / t for t in m.tests],
                                             m.submission_file, content,
-                                            runs=runs, timeout=timeout)
+                                            runs=runs, timeout=timeout,
+                                            **({"calls_model": True} if calls_model else {}))
         return TestResult(submission_id=sid, passed=passed, total=total, failures=failures)
 
     def _run_reference(self, m) -> TestResult:
@@ -51,13 +53,14 @@ class LoadedCourse(Course):
         if not src.is_file():
             raise CourseError(f"milestones.{m.id}.reference_solution: "
                               f"{m.submission_file} not found in {m.reference_solution}")
-        return self._run(m, src.read_text(), f"reference:{m.id}", 1, TEST_TIMEOUT_SECONDS)
+        return self._run(m, src.read_text(), f"reference:{m.id}", 1, TEST_TIMEOUT_SECONDS)  # never a token
 
     def check_submission(self, submission: Submission, milestone_id: str, *,
                          runs: int = 3, timeout: int = TEST_TIMEOUT_SECONDS) -> TestResult:
         """Run the milestone's tests against her code, `runs` times, in a throwaway folder."""
         m = self._milestone(milestone_id)
-        return self._run(m, submission.content, submission.id, runs, timeout)
+        return self._run(m, submission.content, submission.id, runs, timeout,
+                         calls_model=m.calls_model)
 
     def check_method(self, submission: Submission, milestone_id: str, *,
                      threshold: float = 0.5) -> JudgeReview:

@@ -86,12 +86,12 @@ The memory values are guesses: `EVIDENCE_DUE_DAYS` 14, `PATTERN_MIN_COUNT` 2, an
 
 The free-model eval gate uses guessed values: `EVAL_MAX_FORMAT_BREAK` 0.05, `EVAL_USD_CAP` 2.00 and `EVAL_MAX_CALLS` 200. Evals 4-8 and 10-12 are not scripted yet. Done when: a real run of `python -m evals.teacher_gate --model <provider:name> --write-scores` is logged in `docs/scores.md` and the values are adjusted against it.
 
-## P-13 · Turn on the run door in production
+## P-13 · Turn on the run door in production (done)
 
-`POST /agent/sessions/{id}/action` (#129) runs learner code through the test runner, but `RUN_ROUTE_ENABLED` in `src/server/app.py` is `False`, so the live site answers 403. Parked 19 Dec 2026: the runner has no network or CPU/memory isolation yet (P-7, #103).
+`POST /agent/sessions/{id}/action` (#129) runs learner code through the test runner, but a switch in `src/server/app.py` kept it shut, so the live site answered 403. Parked 19 Dec 2026: the runner has no network or CPU/memory isolation yet (P-7, #103).
 
 - When it matters: before any learner outside the owner uses the build screen.
-- Done when: #103 has landed and a PR flips `RUN_ROUTE_ENABLED` to `True`.
+- Done 21 Dec 2026 (#159): #103 landed and the switch was deleted; Run is always on and a down sandbox answers "Run unavailable".
 - Owner, 20 Dec 2026: merged for now; may revisit whether code tests should decide at all (assessment is understanding and thought process, not syntax).
 
 ## P-14 · Format choice: server voice, sketch judge, highlight, sign-in
@@ -106,3 +106,7 @@ Parked from #139. Sessions are saved in `sessions.sqlite` on the one Fly volume.
 ## P-16 · Lesson kickoff still runs the v1 tool loop
 
 Parked from #161. Every learner reply now goes to the gated teacher, but starting a lesson (diagnose and plan) still uses the v1 tool loop (`_agent_events` in `src/server/app.py`). Sessions saved before #161 resume into the gated teacher without their v1 message history. Done when: the kickoff moves onto the gated teacher, or real learners show the old path is worth keeping.
+
+## P-17 · Model gateway: placeholders, per-person cap, workspace, one machine
+
+Parked from #162. `GATEWAY_RUN_USD_CAP` (0.05) and `GATEWAY_RUN_MAX_CALLS` (20) are placeholders, unmeasured. There is no per-person monthly cap, only the per-Run caps and the daily global budget. A Run's workspace is not persistent: each box starts empty. Run tokens live in the web process memory, so this works on one machine only; a second machine needs a shared token store. Done when: real Runs show what a model-calling piece costs, accounts exist, and a second machine is planned.

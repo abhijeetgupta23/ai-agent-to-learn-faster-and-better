@@ -111,10 +111,36 @@ case("timeout", "import time\n"
      "from solution import spin\n\ndef test_hang():\n    spin()\n",
      _timed_out)
 
+# A box built the way ModalRunner builds it for a calls_model piece (gateway-only outbound policy).
+GATEWAY_DEFAULT = "https://adaptive-learning-2.fly.dev"
+
+case("gateway_only", "import http.client, os, ssl, urllib.parse\n"
+     "def _open(host):\n"
+     "    c = http.client.HTTPSConnection(host, 443, timeout=8, context=ssl._create_unverified_context())\n"
+     "    try:\n"
+     "        c.request('GET', '/')\n"
+     "        c.getresponse()  # any HTTP status counts as reached\n"
+     "        return True\n"
+     "    except OSError:\n"
+     "        return False\n"
+     "    finally:\n"
+     "        c.close()\n"
+     "def example_reachable():\n"
+     "    return _open('example.com')\n"
+     "def gateway_reachable():\n"
+     "    return _open(urllib.parse.urlparse(os.environ['LF_GATEWAY_URL']).hostname)\n",
+     "from solution import example_reachable, gateway_reachable\n\n"
+     "def test_other_hosts_blocked():\n    assert example_reachable() is False\n\n"
+     "def test_gateway_reachable():\n    assert gateway_reachable() is True\n",
+     _all_pass)
+
+CALLS_MODEL = {"gateway_only"}
+
 
 def main(argv: list[str]) -> int:
     os.environ["ADAPTIVE_LEARNING_RUNNER"] = "modal"
     os.environ.pop("FLY_APP_NAME", None)
+    os.environ.setdefault("ADAPTIVE_LEARNING_GATEWAY_URL", GATEWAY_DEFAULT)
     if not (os.environ.get("MODAL_TOKEN_ID") and os.environ.get("MODAL_TOKEN_SECRET")):
         print("MODAL_TOKEN_ID and MODAL_TOKEN_SECRET are required", file=sys.stderr)
         return 2
@@ -131,9 +157,12 @@ def main(argv: list[str]) -> int:
             tf.write_text(test)
             start = time.monotonic()
             try:
-                res = run_tests([tf], SUB, sub, runs=3, timeout=LIMIT)
+                res = run_tests([tf], SUB, sub, runs=3, timeout=LIMIT,
+                               calls_model=name in CALLS_MODEL)
             except RunUnavailable as e:
-                print(f"FAIL {name}: provider unavailable ({e})")
+                cause = e.__cause__
+                why = f"{type(cause).__name__}: {cause}" if cause else "none"
+                print(f"FAIL {name}: provider unavailable ({e}); cause: {why}")
                 escaped.append(name)
                 continue
             secs = time.monotonic() - start
