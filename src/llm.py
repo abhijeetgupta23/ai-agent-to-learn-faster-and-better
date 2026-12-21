@@ -457,12 +457,12 @@ _openrouter_client = None
 def _generate_messages(*, model: str, max_tokens: int, messages: list[dict]) -> tuple[str, dict]:
     """One non-streamed round-trip for a chat-messages list; provider chosen by model name.
 
-    Names with a "/" (e.g. "z-ai/glm-5.3:free") go to OpenRouter, "deepseek*" to DeepSeek,
-    anything else to Anthropic. Returns (text, usage_dict).
+    Names with a "/" (e.g. "z-ai/glm-5.3:free", "deepseek/deepseek-r1") go to OpenRouter,
+    then bare "deepseek*" names to DeepSeek, anything else to Anthropic. Returns (text, usage_dict).
     """
     global _openrouter_client
     if model.startswith("deepseek") or "/" in model:
-        if model.startswith("deepseek"):
+        if "/" not in model:
             client = get_deepseek_client()
         else:
             key = os.environ.get("OPENROUTER_API_KEY")

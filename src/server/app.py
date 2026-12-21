@@ -703,11 +703,18 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
         with run_tokens.owned_by(session_id, usd_left) as owner:
             try:
                 result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
-            except CourseError as e:
-                raise HTTPException(status_code=404, detail=str(e))
-            finally:
-                # settle(): a gateway call can outlive the box; wait for it to record its cost.
-                sess["cost_usd"] = sess.get("cost_usd", 0.0) + owner.settle()
+            except BaseException as e:
+                # The Run failed (no result to save below), but its box may already have
+                # spent through the gateway: charge the session and save it before raising.
+                spent = owner.settle()
+                if spent:
+                    sess["cost_usd"] = sess.get("cost_usd", 0.0) + spent
+                    _save_session(session_id, sess)
+                if isinstance(e, CourseError):
+                    raise HTTPException(status_code=404, detail=str(e))
+                raise
+            # settle(): a gateway call can outlive the box; wait for it to record its cost.
+            sess["cost_usd"] = sess.get("cost_usd", 0.0) + owner.settle()
     finally:
         _run_slots.release()
 

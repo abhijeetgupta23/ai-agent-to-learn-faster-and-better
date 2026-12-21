@@ -112,9 +112,11 @@ def verify(token: str) -> RunTicket | None:
 
 
 def begin_call(ticket: RunTicket) -> bool:
-    """Claim the Run's single call slot. False if a call is already running."""
+    """Claim the Run's single call slot. False if a call is already running, or if the
+    Run finished or the token expired since it was verified (the request body may have
+    been slow to arrive), so no call can start after the session's spend is settled."""
     with _lock:
-        if ticket.in_flight:
+        if ticket.in_flight or ticket.finished or ticket.expires <= time.monotonic():
             return False
         ticket.in_flight = True
         return True

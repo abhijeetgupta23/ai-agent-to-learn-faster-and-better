@@ -85,6 +85,8 @@ def make_router() -> APIRouter:
         # One call at a time per Run: the cap is checked against settled spend, so a
         # parallel burst can't start several paid calls on the same remaining budget.
         if not run_tokens.begin_call(ticket):
+            if ticket.finished or not run_tokens.verify(_bearer(request)):
+                return _err(401, "unauthorized", "Missing, wrong or finished Run token.")
             return _err(429, "run_busy", "One model call at a time per Run.")
         cap = GATEWAY_RUN_USD_CAP if ticket.usd_cap is None else min(GATEWAY_RUN_USD_CAP, ticket.usd_cap)
         if ticket.usd >= cap:

@@ -171,3 +171,81 @@ def test_settle_waits_for_a_call_that_outlives_the_run(monkeypatch):
     total = owner.settle(timeout_s=5)
     t.join(5)
     assert total == pytest.approx(0.04)
+
+
+# ---- Codex round 3 ------------------------------------------------------------------------
+
+import types  # noqa: E402
+
+
+def test_no_call_slot_once_the_run_finished_or_expired_after_verify():
+    token = run_tokens.issue("gate-slow-body", 60)
+    t = run_tokens.verify(token)
+    run_tokens.finish("gate-slow-body")  # the Run ended while the request body was arriving
+    assert run_tokens.begin_call(t) is False
+    token2 = run_tokens.issue("gate-expired", 60)
+    t2 = run_tokens.verify(token2)
+    t2.expires = 0.0
+    assert run_tokens.begin_call(t2) is False
+    run_tokens.finish("gate-expired")
+
+
+def test_a_finished_run_gets_401_not_a_model_call_at_the_slot(monkeypatch):
+    calls = []
+    monkeypatch.setattr(llm, "complete_messages", lambda *a, **k: calls.append(1) or "hi")
+    token = run_tokens.issue("gate-race", 60)
+    real_begin = run_tokens.begin_call
+
+    def finish_first(ticket):
+        run_tokens.finish("gate-race")  # the Run ends between verify and the slot
+        return real_begin(ticket)
+
+    monkeypatch.setattr(run_tokens, "begin_call", finish_first)
+    r = _chat(TestClient(app_mod.app), token)
+    assert r.status_code == 401 and calls == []
+
+
+def test_namespaced_deepseek_model_goes_to_openrouter(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-not-a-key")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setattr(llm, "get_deepseek_client",
+                        lambda: (_ for _ in ()).throw(AssertionError("direct DeepSeek used")))
+    seen = []
+
+    def create(**kw):
+        seen.append(kw["model"])
+        msg = types.SimpleNamespace(content="ok")
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg)],
+                                     usage=types.SimpleNamespace(prompt_tokens=1, completion_tokens=1))
+
+    fake = types.SimpleNamespace(chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create)))
+    monkeypatch.setattr(llm, "_openrouter_client", fake)
+    text, _ = llm._generate_messages(model="deepseek/deepseek-r1", max_tokens=5,  # noqa: SLF001
+                                     messages=[{"role": "user", "content": "x"}])
+    assert text == "ok" and seen == ["deepseek/deepseek-r1"]
+
+
+def test_a_failed_run_still_saves_what_its_box_spent(monkeypatch):
+    from src.checks import RunUnavailable
+
+    monkeypatch.setattr(app_mod, "RUN_ROUTE_ENABLED", True, raising=False)
+    app_mod.SESSIONS["s164b"] = {"mode": "agent", "user_id": "u", "domain_id": "d",
+                                 "state": {}, "cost_usd": 0.10}
+
+    def fake_run(files, submission_file, content, *, runs=3, timeout=60, **kw):
+        token = run_tokens.issue("gate-fail", 60)
+        run_tokens.verify(token).usd = 0.02
+        run_tokens.finish("gate-fail")
+        raise RunUnavailable("Run unavailable: box died")
+
+    monkeypatch.setattr(course_mod, "run_tests", fake_run)
+    try:
+        TestClient(app_mod.app, raise_server_exceptions=False).post(
+            "/agent/sessions/s164b/action",
+            json={"action": "run", "course_id": "support_bot", "milestone_id": "refund_tool",
+                  "code": "x = 1"},
+            headers={"x-forwarded-for": f"10.64.1.{next(_ip)}"},
+        )
+        assert app_mod.STORE.get("s164b")["cost_usd"] == pytest.approx(0.12)
+    finally:
+        app_mod.SESSIONS.pop("s164b", None)
