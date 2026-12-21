@@ -57,7 +57,7 @@
       ],
       "reference_solution": "milestones/01_order_status/reference",
       "submission_file": "support_agent.py",
-      "starter_code": "\"\"\"Milestone 1: order-status tool (stub data, no network).\"\"\"\n\nORDERS = {\n    \"1001\": {\"status\": \"shipped\", \"total\": 40.0, \"refunded\": False},\n    \"1002\": {\"status\": \"delivered\", \"total\": 25.0, \"refunded\": False},\n    \"1003\": {\"status\": \"processing\", \"total\": 60.0, \"refunded\": False},\n}\n\n\ndef get_order_status(order_id):\n    \"\"\"Return the status of an order; raise ValueError for an unknown id.\"\"\"\n    raise NotImplementedError\n\n\nTOOLS = []\n",
+      "starter_code": "\"\"\"Milestone 1: order-status tool (stub data, no network).\"\"\"\n\nORDERS = {\n    \"1001\": {\"status\": \"shipped\", \"total\": 40.0, \"refunded\": False},\n    \"1002\": {\"status\": \"delivered\", \"total\": 25.0, \"refunded\": False},\n    \"1003\": {\"status\": \"processing\", \"total\": 60.0, \"refunded\": False},\n}\n\n\ndef get_order_status(order_id: str) -> str:\n    \"\"\"Return the status of an order; raise ValueError for an unknown id.\"\"\"\n    raise NotImplementedError\n\n\nTOOLS = []\n",
       "method_questions": [
         {
           "id": "hardcoded_answer",
