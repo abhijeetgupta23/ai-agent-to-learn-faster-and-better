@@ -660,11 +660,10 @@ def test_interactive_options_are_full_width_rows_at_least_56px_tall():
     assert opt.get("width") == "100%" or opt.get("display") in ("flex", "grid", "block")
 
 
-def test_socratic_turns_are_labelled_tutor_and_you_with_a_tone_step_for_the_learner():
-    body = _fn_body("renderLesson")
-    assert '"Tutor"' in body and '"You"' in body
-    you = [p for s, p in _rules() if re.search(r"(\.turn\.user|\.turn\.you|\.you|\.user)\b", s)]
-    assert any("var(--paper-2)" in _bg(p).replace(" ", "") for p in you), "learner turns sit on the tone step"
+def test_socratic_turn_is_labelled_tutor():
+    # #175: the card shows the tutor's question only; the learner answers in the answer box,
+    # so no scripted "You" bubble is drawn.
+    assert '>Tutor<' in _fn_body("renderLesson")
 
 
 # ---------- change topic ----------
