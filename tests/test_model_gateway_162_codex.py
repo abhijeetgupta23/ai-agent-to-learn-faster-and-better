@@ -115,3 +115,59 @@ def test_run_spend_is_added_to_the_session_cost(monkeypatch):
         assert app_mod.SESSIONS["s164"]["cost_usd"] == pytest.approx(0.13)
     finally:
         app_mod.SESSIONS.pop("s164", None)
+
+
+# ---- Codex round 2 ------------------------------------------------------------------------
+
+import threading  # noqa: E402
+
+import src.harness.cost as cost  # noqa: E402
+
+
+def _slow_paid_model(monkeypatch, release: threading.Event, started: threading.Event, usd=0.06):
+    calls = []
+
+    def fake(messages, *, model, max_tokens, label):
+        calls.append(1)
+        started.set()
+        release.wait(5)
+        for m in cost._active_meters.get():  # noqa: SLF001  (what cost.record would add to)
+            m.add(usd)
+        return "hi"
+
+    monkeypatch.setattr(llm, "complete_messages", fake)
+    return calls
+
+
+def test_parallel_calls_on_one_run_cannot_spend_past_the_cap(monkeypatch):
+    release, started = threading.Event(), threading.Event()
+    calls = _slow_paid_model(monkeypatch, release, started)
+    token = run_tokens.issue("gate-burst", 60)
+    client = TestClient(app_mod.app)
+    results = []
+    first = threading.Thread(target=lambda: results.append(_chat(client, token).status_code))
+    first.start()
+    assert started.wait(5)
+    second = _chat(client, token)  # while the first call is still running
+    release.set()
+    first.join(5)
+    run_tokens.finish("gate-burst")
+    assert second.status_code == 429
+    assert second.json()["error"]["type"] == "run_busy"
+    assert results == [200] and len(calls) == 1
+
+
+def test_settle_waits_for_a_call_that_outlives_the_run(monkeypatch):
+    release, started = threading.Event(), threading.Event()
+    _slow_paid_model(monkeypatch, release, started, usd=0.04)
+    client = TestClient(app_mod.app)
+    with run_tokens.owned_by("sess-late", usd_left=1.0) as owner:
+        token = run_tokens.issue("gate-late", 60)
+    t = threading.Thread(target=lambda: _chat(client, token))
+    t.start()
+    assert started.wait(5)
+    run_tokens.finish("gate-late")  # the box is gone; its call is still running
+    threading.Timer(0.3, release.set).start()
+    total = owner.settle(timeout_s=5)
+    t.join(5)
+    assert total == pytest.approx(0.04)

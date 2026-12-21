@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hmac
 import os
-import threading
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -28,9 +27,6 @@ GATEWAY_RUN_USD_CAP = float(os.environ.get("GATEWAY_RUN_USD_CAP", "0.05"))
 GATEWAY_RUN_MAX_CALLS = int(os.environ.get("GATEWAY_RUN_MAX_CALLS", "20"))
 MAX_OUT_TOKENS = 2000
 MAX_MESSAGES = 50
-
-_lock = threading.Lock()
-
 
 def allowed_models() -> list[str]:
     raw = os.environ.get("GATEWAY_MODELS", "")
@@ -86,13 +82,18 @@ def make_router() -> APIRouter:
 
         if daily_budget_exhausted():
             return budget_exhausted_response()
-        with _lock:  # check and count together so parallel calls cannot slip past the caps
-            cap = GATEWAY_RUN_USD_CAP if ticket.usd_cap is None else min(GATEWAY_RUN_USD_CAP, ticket.usd_cap)
-            if ticket.usd >= cap:
-                return _err(402, "run_usd_cap", "This Run reached its model spend cap.")
-            if ticket.calls >= GATEWAY_RUN_MAX_CALLS:
-                return _err(429, "run_call_cap", "This Run reached its model call limit.")
-            ticket.calls += 1
+        # One call at a time per Run: the cap is checked against settled spend, so a
+        # parallel burst can't start several paid calls on the same remaining budget.
+        if not run_tokens.begin_call(ticket):
+            return _err(429, "run_busy", "One model call at a time per Run.")
+        cap = GATEWAY_RUN_USD_CAP if ticket.usd_cap is None else min(GATEWAY_RUN_USD_CAP, ticket.usd_cap)
+        if ticket.usd >= cap:
+            run_tokens.end_call(ticket, 0.0)
+            return _err(402, "run_usd_cap", "This Run reached its model spend cap.")
+        if ticket.calls >= GATEWAY_RUN_MAX_CALLS:
+            run_tokens.end_call(ticket, 0.0)
+            return _err(429, "run_call_cap", "This Run reached its model call limit.")
+        ticket.calls += 1
 
         meter = cost.CostMeter()
         chat = [{"role": m["role"], "content": m["content"]} for m in msgs]
@@ -108,8 +109,7 @@ def make_router() -> APIRouter:
         except Exception:
             return _err(502, "model_error", "The model call failed.")
         finally:
-            with _lock:
-                ticket.usd += meter.total_usd
+            run_tokens.end_call(ticket, meter.total_usd)
         return {
             "object": "chat.completion",
             "model": model,

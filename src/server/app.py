@@ -706,7 +706,8 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
             except CourseError as e:
                 raise HTTPException(status_code=404, detail=str(e))
             finally:
-                sess["cost_usd"] = sess.get("cost_usd", 0.0) + owner.usd
+                # settle(): a gateway call can outlive the box; wait for it to record its cost.
+                sess["cost_usd"] = sess.get("cost_usd", 0.0) + owner.settle()
     finally:
         _run_slots.release()
 

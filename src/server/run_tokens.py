@@ -18,6 +18,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 
+SETTLE_TIMEOUT_S = 120.0  # longer than one gateway model call can take
+
+
 @dataclass
 class RunTicket:
     run_id: str
@@ -26,6 +29,7 @@ class RunTicket:
     calls: int = 0
     finished: bool = False
     usd_cap: float | None = None  # the session's remaining budget when the Run started
+    in_flight: bool = False  # one model call at a time per Run, so spend can't race the cap
 
 
 @dataclass
@@ -39,6 +43,19 @@ class RunOwner:
     @property
     def usd(self) -> float:
         return sum(t.usd for t in self.tickets)
+
+    def settle(self, timeout_s: float | None = None) -> float:
+        """Wait (up to `timeout_s`) for this owner's in-flight gateway calls, then return
+        the total spend. Called after the Run, whose tokens are already finished, so no
+        new call can start; this only lets a call that outlived the box record its cost."""
+        deadline = time.monotonic() + (SETTLE_TIMEOUT_S if timeout_s is None else timeout_s)
+        with _changed:
+            while any(t.in_flight for t in self.tickets):
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                _changed.wait(left)
+        return self.usd
 
 
 _owner: ContextVar[RunOwner | None] = ContextVar("run_owner", default=None)
@@ -56,6 +73,7 @@ def owned_by(session_id: str, usd_left: float):
 
 
 _lock = threading.Lock()
+_changed = threading.Condition(_lock)
 _tickets: dict[str, tuple[str, RunTicket]] = {}  # run_id -> (token sha256, ticket)
 
 
@@ -93,6 +111,23 @@ def verify(token: str) -> RunTicket | None:
         return found
 
 
+def begin_call(ticket: RunTicket) -> bool:
+    """Claim the Run's single call slot. False if a call is already running."""
+    with _lock:
+        if ticket.in_flight:
+            return False
+        ticket.in_flight = True
+        return True
+
+
+def end_call(ticket: RunTicket, usd: float) -> None:
+    """Record a call's cost and free the slot."""
+    with _changed:
+        ticket.usd += usd
+        ticket.in_flight = False
+        _changed.notify_all()
+
+
 def finish(run_id: str) -> None:
     """End the Run: its token stops working."""
     with _lock:
@@ -103,5 +138,5 @@ def finish(run_id: str) -> None:
 
 def _purge() -> None:
     now = time.monotonic()
-    for rid in [r for r, (_, t) in _tickets.items() if t.finished or t.expires <= now]:
+    for rid in [r for r, (_, t) in _tickets.items() if (t.finished or t.expires <= now) and not t.in_flight]:
         del _tickets[rid]
