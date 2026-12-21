@@ -99,3 +99,15 @@ def test_a_failed_reply_still_saves_the_recorded_answer(monkeypatch):
     # The failed tap is not claimed: trying again runs again.
     r2 = c.post("/agent/sessions/s1/respond_stream", json={"correct": False, "action_id": "t1"})
     assert "event: error" in r2.text and get(c, "s1").json()["runs"] == 4
+
+
+def test_a_late_restore_cannot_replace_a_new_lesson():
+    # Round 3, P2: a restore GET that came back after "start" replayed the old lesson.
+    page = (Path(__file__).resolve().parents[1] / "docs" / "visual" / "index.html").read_text()
+    restore = page[page.index("async function restoreSession()"):]
+    restore = restore[:restore.index("\n}\n")]
+    start = page[page.index("function startSession() {"):][:400]
+    reset = page[page.index("function resetToSetup() {"):][:200]
+    assert "restoreGen++" in start and "restoreGen++" in reset
+    after_fetch = restore[restore.index("await fetch("):]
+    assert after_fetch.index("gen !== restoreGen") < after_fetch.index("currentSessionId = id")

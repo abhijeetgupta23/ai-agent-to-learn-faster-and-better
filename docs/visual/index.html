@@ -941,6 +941,7 @@ function rememberPiece() { try { localStorage.setItem(SESSION_KEY + ".piece", JS
 function setStatus(s) { document.getElementById("status").textContent = s; }
 let streamCtl = null; // lets "change topic" stop a stream that is still running
 function resetToSetup() {
+  restoreGen++;
   forgetSession();
   if (streamCtl) { streamCtl.abort(); streamCtl = null; }
   // a queued format tap belongs to the abandoned session
@@ -1739,6 +1740,7 @@ function setFeaturedEnabled(on) {
   document.querySelectorAll(".watch-replay").forEach(b => { b.disabled = !on; });
 }
 function startSession() {
+  restoreGen++; // a restore still waiting for the server must not replace this new lesson
   document.getElementById("start").disabled = true;
   setFeaturedEnabled(false);
   document.getElementById("feed").innerHTML = "";
@@ -2000,15 +2002,19 @@ function dispatch(event, p) {
 
 // Reopen the saved lesson after a refresh: the server keeps the last turn's events and the
 // page replays them through the same handler a live stream uses.
+var restoreGen = 0; // var: startSession and resetToSetup above may bump it before this line runs
 async function restoreSession() {
+  const gen = ++restoreGen;
   let id = null;
   try { id = localStorage.getItem(SESSION_KEY); } catch (e) {}
   if (!id) return;
   try {
     const resp = await fetch(`/agent/sessions/${encodeURIComponent(id)}`, { headers: authHeaders({}) });
+    if (gen !== restoreGen) return;
     if (resp.status === 404) { forgetSession(); return; }
     if (!resp.ok) throw new Error("status " + resp.status);
     const saved = await resp.json();
+    if (gen !== restoreGen) return; // the learner started or left a lesson meanwhile
     if (!saved.last_events || !saved.last_events.length) { forgetSession(); return; }
     currentSessionId = id; totalSteps = 0; agentLabelSet = false;
     try {
@@ -2025,6 +2031,7 @@ async function restoreSession() {
     setStatus("Your turn");
     window.scrollTo(0, 0);
   } catch (e) {
+    if (gen !== restoreGen) return;
     const hint = document.querySelector("#learn-view .hint");
     if (hint) hint.textContent = "Couldn't reopen your last lesson";
   }
