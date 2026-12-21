@@ -458,6 +458,9 @@
   #run:hover, #next-milestone:hover { background: var(--board-d); }
   #run:disabled { opacity: .6; cursor: not-allowed; }
   #tests-count { font-weight: 700; }
+  .prev-code { margin: 0 0 16px; background: var(--paper-2); padding: 10px 12px; }
+  .prev-code summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+  .prev-code pre { margin: 8px 0 0; max-height: 240px; overflow: auto; font: 14px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; color: var(--ink); }
   #tests { list-style: none; margin: 0; padding: 0; }
   #tests li { padding: 8px 12px; margin: 0 0 4px; background: var(--paper-2); overflow-wrap: anywhere; font-size: 16px;
     display: grid; grid-template-columns: 1.4em minmax(0, 1fr); }
@@ -692,6 +695,7 @@
       <div class="brief-cell"><h3>Done looks like</h3><p id="brief-done"></p></div>
       <div class="brief-cell"><h3>You start with</h3><p id="brief-start"></p></div>
     </div>
+    <details class="prev-code" id="prev-code" hidden=""><summary>Your code from the last milestone</summary><pre id="prev-code-text"></pre></details>
     <div class="editor">
       <pre class="gutter" id="gutter" aria-hidden="true">1</pre>
       <textarea id="code" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Your code"></textarea>
@@ -2231,6 +2235,18 @@ function setTests(rows, note) {
     ul.appendChild(li);
   });
 }
+// The runner reports "test_file.py::test_name"; the course view lists bare names (Codex, PR 181).
+function testName(id) { return String(id || "").split("::").pop(); }
+// Each milestone's last code stays on this device so the next milestone can reuse it (Codex, PR 181).
+function codeKey(i) { return `lf_course_code_${courseView.id}_${courseView.milestones[i].id}`; }
+function savedCode(i) { try { return localStorage.getItem(codeKey(i)); } catch (e) { return null; } }
+function saveCode() { try { localStorage.setItem(codeKey(msIndex), document.getElementById("code").value); } catch (e) { /* storage off: nothing kept */ } }
+function showPrevCode(i) {
+  const box = document.getElementById("prev-code");
+  const prev = i > 0 ? savedCode(i - 1) : null;
+  box.hidden = !prev;
+  document.getElementById("prev-code-text").textContent = prev || "";
+}
 function showMilestone(i) {
   msIndex = i;
   const m = courseView.milestones[i];
@@ -2238,8 +2254,9 @@ function showMilestone(i) {
   document.getElementById("brief-why").textContent = m.brief.why;
   document.getElementById("brief-done").textContent = m.brief.done_looks_like;
   document.getElementById("brief-start").textContent = m.brief.you_start_with;
-  document.getElementById("code").value = m.starter_code;
+  document.getElementById("code").value = savedCode(i) || m.starter_code;
   updateGutter();
+  showPrevCode(i);
   document.getElementById("tests-count").textContent = "";
   document.getElementById("next-milestone").hidden = true;
   setTests(m.test_names.map(n => ({ name: n, state: "idle" })));
@@ -2286,6 +2303,7 @@ async function runCode() {
   const countEl = document.getElementById("tests-count");
   countEl.textContent = "running";
   document.getElementById("next-milestone").hidden = true;
+  saveCode();
   try {
     const resp = await fetch(`/agent/sessions/${encodeURIComponent(courseSession)}/action`, {
       method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
@@ -2295,7 +2313,7 @@ async function runCode() {
     if (!resp.ok) throw new Error("status " + resp.status);
     const d = await resp.json();
     const failed = new Map();
-    ((d.result && d.result.failures) || []).forEach(f => { if (!failed.has(f.test)) failed.set(f.test, String(f.message || "").split("\n")[0]); });
+    ((d.result && d.result.failures) || []).forEach(f => { const n = testName(f.test); if (!failed.has(n)) failed.set(n, String(f.message || "").split("\n")[0]); });
     if (d.tests_total == null) {
       countEl.textContent = "Ran out of time";
       setTests(m.test_names.map(n => ({ name: n, state: "idle" })), failed.size ? "" : "Your code took too long, or no tests ran.");
