@@ -197,6 +197,9 @@
   .body code { background: var(--paper-2); padding: 1px 6px; border-radius: 0; font-size: 16px; }
   .body ul { margin: 8px 0 16px; padding-left: 24px; }
   .body li { margin-bottom: 6px; }
+  .body hr { border: 0; height: 3px; background: var(--paper-2); margin: 24px 0; }
+  .body pre { background: var(--paper-2); padding: 12px 16px; margin: 0 0 16px; overflow-x: auto; }
+  .body pre code { padding: 0; font-size: 15px; line-height: 1.5; }
   /* Format switch + drawn sketch (#154) */
   .fmt-switch { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
   .fmt-pill { min-height: 44px; padding: 0 18px; border: 2px solid var(--board); border-radius: 0; background: transparent;
@@ -1170,15 +1173,24 @@ function mdToHtml(md) {
   const lines = (md || "").split("\n");
   let html = "", list = false;
   const closeList = () => { if (list) { html += "</ul>"; list = false; } };
+  let fence = null;
   for (let raw of lines) {
     const line = raw.trim();
+    if (fence) {
+      if (line === "```") { html += `<pre><code>${esc(fence.join("\n"))}</code></pre>`; fence = null; }
+      else fence.push(raw);
+      continue;
+    }
+    if (line.startsWith("```")) { closeList(); fence = []; continue; }
     if (!line) { closeList(); continue; }
-    if (line.startsWith("## ")) { closeList(); html += `<h4>${inline(line.slice(3))}</h4>`; }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) { closeList(); html += "<hr>"; }
+    else if (line.startsWith("## ")) { closeList(); html += `<h4>${inline(line.slice(3))}</h4>`; }
     else if (line.startsWith("# ")) { closeList(); html += `<h4>${inline(line.slice(2))}</h4>`; }
     else if (/^[-*]\s+/.test(line)) { if (!list) { html += "<ul>"; list = true; } html += `<li>${inline(line.replace(/^[-*]\s+/, ""))}</li>`; }
     else { closeList(); html += `<p>${inline(line)}</p>`; }
   }
   closeList();
+  if (fence) html += `<pre><code>${esc(fence.join("\n"))}</code></pre>`;
   return html;
 }
 
@@ -1204,8 +1216,8 @@ function renderMath(el) {
       renderMathInElement(el, { delimiters: [
         { left: "$$", right: "$$", display: true },
         { left: "$", right: "$", display: false },
-        { left: "\(", right: "\)", display: false },
-        { left: "\[", right: "\]", display: true },
+        { left: "\\(", right: "\\)", display: false },
+        { left: "\\[", right: "\\]", display: true },
       ], throwOnError: false });
     }
   } catch (e) { /* math is a nicety; never break the lesson */ }
