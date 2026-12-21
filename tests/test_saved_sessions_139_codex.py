@@ -84,7 +84,6 @@ def test_a_failed_reply_still_saves_the_recorded_answer(monkeypatch):
     # the evidence log (runs and rung lost, evidence rows kept).
     store = MemorySessionStore()
     monkeypatch.setattr(app_mod, "STORE", store)
-    monkeypatch.setattr(app_mod, "TEACHER_VERSION", "v2")
 
     def boom(*a, **k):
         raise RuntimeError("model down")
@@ -139,7 +138,6 @@ def test_leaving_mid_stream_still_saves_the_recorded_answer(monkeypatch):
 
     store = MemorySessionStore()
     monkeypatch.setattr(app_mod, "STORE", store)
-    monkeypatch.setattr(app_mod, "TEACHER_VERSION", "v2")
     monkeypatch.setattr(app_mod, "run_teacher_turn", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("never reached")))
     store["s1"] = _session()  # runs=2, rung 2
     resp = app_mod.agent_respond_stream("s1", app_mod.RespondRequest(correct=False, action_id="t1"))

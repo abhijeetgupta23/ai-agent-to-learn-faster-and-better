@@ -168,13 +168,6 @@ def test_any_tool_call_outside_the_allowed_set_fails_the_gate():
     assert check_turn(turn, _state(), tool_calls=[]) == []
 
 
-def test_server_teacher_flag_defaults_to_v1(monkeypatch):
-    monkeypatch.delenv("ADAPTIVE_LEARNING_TEACHER", raising=False)
-    from src.server import app
-
-    assert getattr(app, "TEACHER_VERSION", "v1") == "v1"
-
-
 def test_context_and_conversation_reach_the_model_on_later_turns():
     """Codex on PR 147: the lesson and earlier replies must reach the model."""
     from src.agent.teacher import run_teacher_turn
