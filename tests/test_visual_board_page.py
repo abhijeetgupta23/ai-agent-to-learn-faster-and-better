@@ -636,8 +636,8 @@ def test_reading_and_socratic_lessons_have_one_main_button_and_one_quiet_one():
     texts = [re.sub(r"<[^>]+>", "", t).strip() for _a, t in btns]
     assert texts[0].replace("’", "'") == "I've got it"
     assert texts[1].replace("’", "'") == "I'm stuck, explain it differently"
-    assert "submitResponse(true" in btns[0][0] and "submitResponse(false" in btns[1][0]
-    assert "getNotes()" in btns[0][0] and "getNotes()" in btns[1][0]
+    # #175 (Codex): buttons call respondWith, which reads the notes before removing the box
+    assert "respondWith(this, true)" in btns[0][0] and "respondWith(this, false)" in btns[1][0]
     classes = [re.search(r"""class=["']([^"']+)""", a).group(1).split() for a, _t in btns]
     main, quiet = (_props("button", c) for c in classes)
     assert _is_chalk(_bg(main)), "'I've got it' is the chalk-filled button"
@@ -650,7 +650,8 @@ def test_reading_and_socratic_lessons_have_one_main_button_and_one_quiet_one():
 def test_answer_request_body_is_unchanged():
     body = _fn_body("submitResponse")
     assert re.search(r"/agent/sessions/\$\{currentSessionId\}/respond_stream", body)
-    assert re.search(r"\{\s*correct\s*,\s*notes\s*\}", body)
+    # #175 adds `typed` (a quiz score note is not a typed answer); correct and notes stay as they were
+    assert re.search(r"\{\s*correct\s*,\s*notes\s*,\s*typed:", body)
 
 
 def test_interactive_options_are_full_width_rows_at_least_56px_tall():
@@ -660,11 +661,10 @@ def test_interactive_options_are_full_width_rows_at_least_56px_tall():
     assert opt.get("width") == "100%" or opt.get("display") in ("flex", "grid", "block")
 
 
-def test_socratic_turns_are_labelled_tutor_and_you_with_a_tone_step_for_the_learner():
-    body = _fn_body("renderLesson")
-    assert '"Tutor"' in body and '"You"' in body
-    you = [p for s, p in _rules() if re.search(r"(\.turn\.user|\.turn\.you|\.you|\.user)\b", s)]
-    assert any("var(--paper-2)" in _bg(p).replace(" ", "") for p in you), "learner turns sit on the tone step"
+def test_socratic_turn_is_labelled_tutor():
+    # #175: the card shows the tutor's question only; the learner answers in the answer box,
+    # so no scripted "You" bubble is drawn.
+    assert '>Tutor<' in _fn_body("renderLesson")
 
 
 # ---------- change topic ----------
