@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+import src.checks as _checks
 from src.checks import RunUnavailable, run_tests
 from src.schemas import TestFailure
 
@@ -235,7 +236,7 @@ def test_box_is_created_with_no_network_memory_cpu_and_no_secrets(modal_env, mon
     # Hard limits, not requests: modal lets a scalar value burst above it.
     assert kw.get("memory") == (512, 512)
     assert kw.get("cpu") == (1, 1)
-    assert kw.get("timeout") == 45
+    assert kw.get("timeout") == 1 * 45 + _checks.BOX_SETUP_S
     assert not kw.get("secrets")
     assert "sk-secret-123" not in repr(box.create_args) + repr(kw)
     assert "sk-secret-123" not in repr(box.execs)
