@@ -232,8 +232,8 @@ def test_course_passes_the_piece_flag_to_the_runner(monkeypatch):
     m = course.milestones[0]
     m.calls_model = True
     from src.schemas import Submission
-    course.check_submission(Submission(id="s", learner_id="l", milestone_id=m.id, content="x=1",
-                                       submitted_at=__import__("datetime").datetime.now(
+    course.check_submission(Submission(id="s", task_id=m.task.id, learner_id="l", content="x=1",
+                                       ts=__import__("datetime").datetime.now(
                                            __import__("datetime").timezone.utc)), m.id, runs=1)
     assert seen == [True]
 
