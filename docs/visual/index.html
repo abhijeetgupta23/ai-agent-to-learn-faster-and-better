@@ -289,6 +289,15 @@
   .jstep.active .jstate { display: none; }
   .jstep.done .jstate::before { content: "\2713  "; color: var(--good); font-weight: 700; }
 
+  .warmup { margin-top: 14px; padding: 14px; background: var(--paper-2); border-radius: 8px; }
+  .warmup label { display: block; font-size: 17px; color: var(--ink); margin-bottom: 8px; }
+  #warmup-guess { display: block; box-sizing: border-box; width: 100%; max-width: 100%; min-height: 44px;
+    padding: 10px 12px; font: inherit; font-size: 16px; color: var(--ink); background: var(--paper);
+    border: 2px solid var(--border); border-radius: 8px; resize: vertical; }
+  .your-guess { margin: 0 0 14px; padding: 8px 12px; font-size: 16px; color: var(--ink-2);
+    background: var(--paper-2); border-left: 3px solid var(--accent); border-radius: 4px;
+    overflow-wrap: anywhere; white-space: pre-wrap; }
+
   /* The board column: map, why, plan, details */
   .side { background: var(--board); color: var(--chalk-ink); padding: 40px var(--gutter); }
   .board-col { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; }
@@ -1013,6 +1022,35 @@ function journeyDone(name, summary) {
   el.classList.remove("active");
   el.classList.add("done");
   if (summary) el.querySelector(".jstate").textContent = summary;
+}
+
+// ---- warm-up: a guess-first question while the first lesson builds (#179). Page-only: never sent or stored ----
+function showWarmup(topic) {
+  const journey = document.getElementById("journey");
+  if (!journey || document.getElementById("warmup")) return; // kickoff only
+  const box = document.createElement("div");
+  box.className = "warmup";
+  box.id = "warmup";
+  journey.appendChild(box);
+  box.insertAdjacentHTML("beforeend",
+    `<label for="warmup-guess">Before the lesson: what do you think <b>${esc(topic)}</b> means?</label>
+     <textarea id="warmup-guess" rows="2" placeholder="A guess is fine"></textarea>`);
+}
+function takeWarmupGuess() {
+  const box = document.getElementById("warmup");
+  if (!box) return "";
+  const guess = (document.getElementById("warmup-guess")?.value || "").trim();
+  box.remove();
+  return guess;
+}
+function showYourGuess(guess) { // the warmup guess, shown as plain text under the lesson title
+  const cards = document.querySelectorAll("#feed .lesson");
+  const card = cards[cards.length - 1];
+  if (!card) return;
+  const line = document.createElement("p");
+  line.className = "your-guess";
+  line.textContent = "Your guess: " + guess;
+  (card.querySelector(".lesson-h1") || card.firstChild).after(line);
 }
 
 // ---- the board map: the idea being taught, what it builds on, what comes next ----
@@ -1986,6 +2024,7 @@ function dispatch(event, p) {
     journeyDone("assess", `next: ${humanizeConcept(g.target_concept_id)}`);
     flowDone("assess");
     gvTarget(g.target_concept_id);
+    showWarmup(humanizeConcept(g.target_concept_id));
     document.getElementById("why-text").textContent = plainIds(g.rationale);
     trace("phase-assess", "diagnose_learner → GapEstimate", "What you need next",
       `<b>topic:</b> <code>${esc(g.target_concept_id)}</code> · difficulty ${g.suggested_difficulty}/5 · confidence ${g.confidence}
@@ -2011,7 +2050,9 @@ function dispatch(event, p) {
     flowDone("teach");
     trace("phase-generate", "generate_artifact → Artifact", `Lesson ready (${p.artifact.type}, step ${p.step.step_number})`,
       `Shown above.`);
+    const guess = takeWarmupGuess(); // read before renderLesson clears the journey card
     renderLesson(p.artifact, p.step);
+    if (guess) showYourGuess(guess);
     setStatus("Your turn");
     return;
   }
