@@ -13,7 +13,7 @@ from src.schemas import GateLog
 log = logging.getLogger(__name__)
 
 MAX_RUNG = 5
-MAX_HISTORY = 20  # messages kept between turns until #139 saves sessions
+MAX_HISTORY = 20  # messages kept between turns (and in a saved session)
 
 
 @dataclass
@@ -31,6 +31,40 @@ class TeacherState:
     named_patterns: list[str] = field(default_factory=list)  # patterns the model named; shown only once counted
     format_choice: str = "picture_text"  # the learner's own pick (#154); only the format route sets it
     evidence: EvidenceStore | None = None  # default: the shared store dir, made on first use
+
+    def to_dict(self) -> dict:
+        """Plain facts for a saved session (#139). The evidence handle is not saved: it is made again on use."""
+        return {
+            "piece_id": self.piece_id,
+            "runs": self.runs,
+            "rung_allowed": self.rung_allowed,
+            "before_after_shown": self.before_after_shown,
+            "gate_log": [g.model_dump(mode="json") for g in self.gate_log],
+            "context": self.context,
+            "history": [[role, text] for role, text in self.history],
+            "hints": list(self.hints),
+            "user_id": self.user_id,
+            "concept_ids": list(self.concept_ids),
+            "named_patterns": list(self.named_patterns),
+            "format_choice": self.format_choice,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "TeacherState":
+        return cls(
+            piece_id=data["piece_id"],
+            runs=data.get("runs", 0),
+            rung_allowed=data.get("rung_allowed", 0),
+            before_after_shown=data.get("before_after_shown", False),
+            gate_log=[GateLog.model_validate(g) for g in data.get("gate_log", [])],
+            context=data.get("context", ""),
+            history=[(r, t) for r, t in data.get("history", [])],
+            hints=list(data.get("hints", [])),
+            user_id=data.get("user_id", ""),
+            concept_ids=list(data.get("concept_ids", [])),
+            named_patterns=list(data.get("named_patterns", [])),
+            format_choice=data.get("format_choice", "picture_text"),
+        )
 
     def store(self) -> EvidenceStore | None:
         """The evidence store, or None when there is no learner to remember."""
