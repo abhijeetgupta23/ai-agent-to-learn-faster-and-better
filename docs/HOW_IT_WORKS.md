@@ -96,7 +96,7 @@ shown their reasoning, agreeing on the difficulty with cited rules.
 
 ---
 
-## Teacher v2: one gated turn per message (`ADAPTIVE_LEARNING_TEACHER=v2`)
+## Teacher v2: one gated turn per message (always on)
 
 **In plain words:** In v2 the teacher answers each learner message with one small, fixed-shape reply. Code checks the reply against the rules before the learner sees it. If it breaks a rule, the teacher is asked again, up to 3 times, then a safe reply goes out. Default is still v1 (the tool loop).
 

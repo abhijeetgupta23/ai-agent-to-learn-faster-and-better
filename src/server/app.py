@@ -38,11 +38,11 @@ from src.checks import RunUnavailable
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
-from src.agent.autonomous import kickoff_message, observation_message, run_agent_turn
+from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
 from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn
 from src.agent.teacher_state import TeacherState
-from src.llm import thinking_sink
+from src.llm import ConfigError, thinking_sink
 from src.memory.evidence import EvidenceStore
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
@@ -120,8 +120,6 @@ async def log_server_errors(request: Request, call_next):
         ERRORS.record(request.url.path, response.status_code, "http")
     return response
 store = MemoryStore()
-# "v1" = the tool-loop agent (default); "v2" = one gated TeacherTurn per learner message.
-TEACHER_VERSION = os.environ.get("ADAPTIVE_LEARNING_TEACHER", "v1")
 rate_limiter = RateLimiter()
 
 
@@ -378,6 +376,33 @@ def _record_v2_answer(state: dict, tstate: TeacherState, correct: bool, notes: s
     )
     state["learner"] = update_learner_model(state["learner"], turn, state.get("store"))
     yield _sse_event("learner", {"learner": state["learner"].model_dump(mode="json")})
+
+
+
+def _next_planned_step(state: dict):
+    """The planned step after the one being taught, or None (no plan, or the plan is done)."""
+    workflow = state.get("last_workflow")
+    if workflow is None:
+        return None
+    done = int(state.get("steps_taught", 0) or 0)
+    return workflow.steps[done] if done < len(workflow.steps) else None
+
+
+def _advance_events(state: dict, step, meter: cost.CostMeter):
+    """Code moves the lesson on: teach the next planned step with the same tool v1 used.
+
+    The gated teacher has no tools, so "I've got it" would otherwise leave the learner on
+    the first piece for ever. Code, not the model, decides the move: the next step of the
+    plan the kickoff made.
+    """
+    events: list[tuple[str, dict]] = []
+    args = {"concept_id": step.concept_id, "modality": step.modality.value,
+            "objective": step.objective, "pedagogy_principle": step.pedagogy_principle}
+    yield from _thinking_events(
+        "agent", lambda: _execute_tool("teach", args, state, lambda t, p: events.append((t, p))), meter
+    )
+    for t, p in events:
+        yield _sse_event(t, p)
 
 
 def _sse_event(event_type: str, data: dict) -> str:
@@ -851,7 +876,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     verdict = screen_message(notes, piece)
                 if not verdict.allowed:
                     # Blocked: fixed reply only; no model call, no learner-profile update.
-                    # Sent as teacher_turn on v1 too: the demo page renders it with answer buttons.
+                    # Sent as a teacher_turn: the demo page renders it with answer buttons.
                     sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
                     yield _sse_event("teacher_turn", _fixed_turn(verdict.reply).model_dump(mode="json"))
                     yield _sse_event(
@@ -865,28 +890,38 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     return
                 notes = verdict.text
             message = observation_message(req.correct, notes)
-            if TEACHER_VERSION == "v2":
-                tstate = sess.get("teacher_state")
-                if tstate is None:
-                    st = sess["state"]
-                    piece = str(st.get("current_step") or st.get("current_concept") or "default")
-                    step = st.get("current_step")
-                    tstate = sess["teacher_state"] = TeacherState(
-                        piece_id=piece,
-                        user_id=sess.get("user_id", ""),
-                        format_choice=sess.get("format_choice", FormatChoice.picture_text.value),
-                        concept_ids=[step.concept_id] if step is not None else [],
-                    )
-                    tstate.new_piece(piece)
-                yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
-                context = str(sess["state"].get("current_step") or "")
+            tstate = sess.get("teacher_state")
+            if tstate is None:
+                st = sess["state"]
+                piece = str(st.get("current_step") or st.get("current_concept") or "default")
+                step = st.get("current_step")
+                tstate = sess["teacher_state"] = TeacherState(
+                    piece_id=piece,
+                    user_id=sess.get("user_id", ""),
+                    format_choice=sess.get("format_choice", FormatChoice.picture_text.value),
+                    concept_ids=[step.concept_id] if step is not None else [],
+                )
+                tstate.new_piece(piece)
+            yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
+            nxt = _next_planned_step(sess["state"]) if req.correct else None
+            if nxt is not None:
+                yield from _advance_events(sess["state"], nxt, meter)
+                sess["teacher_state"] = None  # the next reply starts the gate afresh on the new piece
+                sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+                yield _sse_event(
+                    "turn_done",
+                    {"status": "awaiting_learner", "cost": _cost_summary(sess["cost_usd"])},
+                )
+                return
+            context = str(sess["state"].get("current_step") or "")
+            try:
                 turn = yield from _thinking_events(
                     "agent", lambda: run_teacher_turn(tstate, message, context=context), meter
                 )
-                # The demo page renders this event with fresh answer controls.
-                yield _sse_event("teacher_turn", turn.model_dump(mode="json"))
-            else:
-                yield from _agent_events(sess["state"], message, meter)
+            except ConfigError as e:  # missing model key: same 502 error event as a failed call
+                raise ExternalCallError("teacher", 1, False, e) from e
+            # The demo page renders this event with fresh answer controls.
+            yield _sse_event("teacher_turn", turn.model_dump(mode="json"))
             sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
             yield _sse_event(
                 "turn_done",
