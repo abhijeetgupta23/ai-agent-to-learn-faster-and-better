@@ -734,17 +734,9 @@ def get_session(session_id: str):
 @app.post("/agent/sessions/{session_id}/respond_stream")
 def agent_respond_stream(session_id: str, req: RespondRequest):
     """Autonomous-mode learner answer: the model decides what happens next."""
-    lock = _lock_for(session_id)
-    lock.acquire()  # held until the stream ends or is closed
-    handed_over: list[bool] = []  # set when the live stream owns the lock
-    try:
-        return _respond_stream_locked(session_id, req, lock, handed_over)
-    finally:
-        if not handed_over:
-            lock.release()
-
-
-def _respond_stream_locked(session_id: str, req: RespondRequest, lock: threading.Lock, handed_over: list):
+    # Checked here without the lock so a bad id or a double tap answers at once. The stream
+    # itself takes the session lock only once it starts running: a lock taken here would never
+    # be released if the client left before the stream began.
     sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail="Agent session not found")
@@ -756,22 +748,31 @@ def _respond_stream_locked(session_id: str, req: RespondRequest, lock: threading
     stream_path = "/agent/sessions/respond_stream"  # no session id in the log
 
     def event_stream():
+        nonlocal sess
         recorded: list[str] = []
-        try:
-            for event in turn_events():
-                if event.startswith("event: turn_done"):
-                    # The turn finished: save once, before the page hears it is done.
-                    _remember_action(sess, req.action_id, recorded + [event])
-                    sess["last_events"] = recorded + [event]  # what a reopened page replays
-                    _save_session(session_id, sess)
-                elif not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):
-                    recorded.append(event)
-                yield event
-        except StoreUnavailable:
-            ERRORS.record("/agent/sessions/respond_stream", 503, "StoreUnavailable")
-            yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
-        finally:
-            lock.release()
+        with session_lock(session_id):
+            try:
+                # Load again under the lock: another request may have saved since the check above.
+                sess = STORE.get(session_id)  # StoreUnavailable lands in the except below
+                if sess is None:
+                    yield _sse_event("error", {"message": "Agent session not found", "type": "NotFound"})
+                    return
+                again = _saved_answer(sess, req.action_id)
+                if again is not None:  # the same tap finished while this one waited
+                    yield from again
+                    return
+                for event in turn_events():
+                    if event.startswith("event: turn_done"):
+                        # The turn finished: save once, before the page hears it is done.
+                        _remember_action(sess, req.action_id, recorded + [event])
+                        sess["last_events"] = recorded + [event]  # what a reopened page replays
+                        _save_session(session_id, sess)
+                    elif not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):
+                        recorded.append(event)
+                    yield event
+            except StoreUnavailable:
+                ERRORS.record("/agent/sessions/respond_stream", 503, "StoreUnavailable")
+                yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
 
     def turn_events():
         meter = cost.CostMeter()
@@ -843,5 +844,4 @@ def _respond_stream_locked(session_id: str, req: RespondRequest, lock: threading
             ERRORS.record(stream_path, 500, type(e).__name__)
             yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
 
-    handed_over.append(True)
     return StreamingResponse(event_stream(), media_type="text/event-stream")

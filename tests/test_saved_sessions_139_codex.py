@@ -1,0 +1,79 @@
+"""Gates for Codex's findings on PR 158 (#139)."""
+
+import threading
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+import src.course as course_mod
+import src.server.app as app_mod
+from src.server.session_store import MemorySessionStore, StoreUnavailable
+from test_saved_sessions_139 import _env, _session, _use, get, run  # noqa: F401  (fixture reused)
+
+
+def test_two_overlapping_taps_with_one_action_id_run_once(monkeypatch):
+    # Round 1, P1: overlapping requests on one session each ran their side effect.
+    started, release, ran = threading.Event(), threading.Event(), []
+
+    def slow(files, submission_file, content, *, runs=3, timeout=60):
+        ran.append(content)
+        started.set()
+        release.wait(10)
+        return 4 * runs, 4 * runs, []
+
+    monkeypatch.setattr(course_mod, "run_tests", slow)
+    c = _use(monkeypatch, MemorySessionStore(), s1=_session())
+    out = []
+    t = threading.Thread(target=lambda: out.append(run(c, "s1", action_id="tap-1").json()))
+    t.start()
+    assert started.wait(10)
+    t2 = threading.Thread(target=lambda: out.append(run(c, "s1", action_id="tap-1").json()))
+    t2.start()
+    release.set()
+    t.join(10)
+    t2.join(10)
+    assert len(ran) == 1
+    assert len(out) == 2 and out[0] == out[1]
+    assert get(c, "s1").json()["runs"] == 3
+
+
+def test_start_checks_saving_before_any_model_call(monkeypatch):
+    # Round 1, P2: start_stream found saving was down only after graph extraction.
+    store = MemorySessionStore()
+
+    def down():
+        raise StoreUnavailable("disk gone")
+
+    monkeypatch.setattr(store, "ping", down)
+    monkeypatch.setattr(app_mod, "STORE", store)
+    called = []
+    monkeypatch.setattr(app_mod, "extract_learning_graph", lambda *a, **k: called.append(1))
+    c = TestClient(app_mod.app, raise_server_exceptions=False)
+    r = c.post("/agent/sessions/start_stream",
+               json={"user_id": "u", "domain_id": "d", "source_text": "some text", "domain_title": "T"})
+    assert r.status_code == 503 and "Saving is down" in r.text
+    assert called == []
+
+
+def test_a_stream_that_never_starts_does_not_hold_the_session(monkeypatch):
+    # A lock taken before the stream starts would stay held if the client left first.
+    store = MemorySessionStore()
+    monkeypatch.setattr(app_mod, "STORE", store)
+    store["s1"] = _session()
+    resp = app_mod.agent_respond_stream("s1", app_mod.RespondRequest(correct=True))
+    del resp  # never iterated
+    lock = app_mod._lock_for("s1")
+    assert lock.acquire(timeout=2), "the route kept the session lock for a stream that never ran"
+    lock.release()
+
+
+def test_reopen_returns_the_last_turn_and_the_page_restores_it(monkeypatch):
+    # Round 1, P1: a refresh started a new lesson; the page never read the saved one.
+    store = MemorySessionStore()
+    s = _session(last_events=["event: teacher_turn\ndata: {}\n\n"])
+    c = _use(monkeypatch, store, s1=s)
+    body = get(c, "s1").json()
+    assert body["last_events"] == ["event: teacher_turn\ndata: {}\n\n"]
+    page = (Path(__file__).resolve().parents[1] / "docs" / "visual" / "index.html").read_text()
+    assert "lf.session" in page and "localStorage" in page
+    assert "/agent/sessions/" in page and "last_events" in page

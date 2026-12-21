@@ -144,13 +144,17 @@ def test_third_concurrent_run_is_429(monkeypatch):
         return 4 * runs, 4 * runs, []
 
     monkeypatch.setattr(course_mod, "run_tests", slow)
+    # One session per request: since #139 runs on the same session queue one at a time, so the
+    # shared 2-slot limit is only reached by runs on different sessions.
+    for sid in ("s129a", "s129b", "s129c"):
+        app_mod.SESSIONS[sid] = dict(app_mod.SESSIONS["s129"])
     out = []
-    ts = [threading.Thread(target=lambda: out.append(post().status_code)) for _ in range(2)]
+    ts = [threading.Thread(target=lambda sid=sid: out.append(post(sid=sid).status_code)) for sid in ("s129a", "s129b")]
     for t in ts:
         t.start()
     assert started.acquire(timeout=10) and started.acquire(timeout=10)
     try:
-        assert post().status_code == 429
+        assert post(sid="s129c").status_code == 429
         assert len(ran) == 2
     finally:
         release.set()
