@@ -13,7 +13,9 @@ import hmac
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -23,6 +25,34 @@ class RunTicket:
     usd: float = 0.0
     calls: int = 0
     finished: bool = False
+    usd_cap: float | None = None  # the session's remaining budget when the Run started
+
+
+@dataclass
+class RunOwner:
+    """Who a Run's model spend belongs to (a session), and how much it may still spend."""
+
+    session_id: str
+    usd_left: float
+    tickets: list[RunTicket] = field(default_factory=list)
+
+    @property
+    def usd(self) -> float:
+        return sum(t.usd for t in self.tickets)
+
+
+_owner: ContextVar[RunOwner | None] = ContextVar("run_owner", default=None)
+
+
+@contextmanager
+def owned_by(session_id: str, usd_left: float):
+    """Tickets issued inside this block belong to `session_id` and stop at `usd_left`."""
+    owner = RunOwner(session_id, max(0.0, usd_left))
+    tok = _owner.set(owner)
+    try:
+        yield owner
+    finally:
+        _owner.reset(tok)
 
 
 _lock = threading.Lock()
@@ -36,9 +66,14 @@ def _digest(token: str) -> str:
 def issue(run_id: str, ttl_s: float) -> str:
     """Make a fresh token for `run_id` that expires in `ttl_s` seconds."""
     token = secrets.token_hex(32)
+    owner = _owner.get()
+    ticket = RunTicket(run_id, time.monotonic() + ttl_s)
+    if owner is not None:
+        ticket.usd_cap = owner.usd_left
+        owner.tickets.append(ticket)
     with _lock:
         _purge()
-        _tickets[run_id] = (_digest(token), RunTicket(run_id, time.monotonic() + ttl_s))
+        _tickets[run_id] = (_digest(token), ticket)
     return token
 
 

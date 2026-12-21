@@ -17,6 +17,7 @@ import threading
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from src import llm
 from src.harness import cost
@@ -86,21 +87,24 @@ def make_router() -> APIRouter:
         if daily_budget_exhausted():
             return budget_exhausted_response()
         with _lock:  # check and count together so parallel calls cannot slip past the caps
-            if ticket.usd >= GATEWAY_RUN_USD_CAP:
+            cap = GATEWAY_RUN_USD_CAP if ticket.usd_cap is None else min(GATEWAY_RUN_USD_CAP, ticket.usd_cap)
+            if ticket.usd >= cap:
                 return _err(402, "run_usd_cap", "This Run reached its model spend cap.")
             if ticket.calls >= GATEWAY_RUN_MAX_CALLS:
                 return _err(429, "run_call_cap", "This Run reached its model call limit.")
             ticket.calls += 1
 
         meter = cost.CostMeter()
-        try:
+        chat = [{"role": m["role"], "content": m["content"]} for m in msgs]
+
+        def _call() -> str:
+            # Runs in a worker thread: the provider SDK and its retry sleeps block, and
+            # this server has one event loop (one Uvicorn worker), so /health must not wait.
             with cost.use_meter(meter):
-                text = llm.complete_messages(
-                    [{"role": m["role"], "content": m["content"]} for m in msgs],
-                    model=model,
-                    max_tokens=mt,
-                    label="gateway",
-                )
+                return llm.complete_messages(chat, model=model, max_tokens=mt, label="gateway")
+
+        try:
+            text = await run_in_threadpool(_call)
         except Exception:
             return _err(502, "model_error", "The model call failed.")
         finally:

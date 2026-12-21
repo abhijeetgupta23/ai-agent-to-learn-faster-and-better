@@ -49,6 +49,7 @@ from src.server.session_store import SessionStore, StoreUnavailable, store_from_
 from src.tools import update_learner_model
 from src.server.gateway import make_router as make_gateway_router
 from src.server.ops_check import make_router as make_ops_router
+from src.server import run_tokens
 from src.server.guards import (
     OPS_CHECK_PATH,
     PER_SESSION_USD_CAP,
@@ -696,10 +697,16 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
             content=req.code,
             ts=datetime.now(timezone.utc),
         )
-        try:
-            result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
-        except CourseError as e:
-            raise HTTPException(status_code=404, detail=str(e))
+        # Model spend from this Run's box (via the gateway) belongs to this session and
+        # stops at what the session has left under its cap.
+        usd_left = PER_SESSION_USD_CAP - sess.get("cost_usd", 0.0)
+        with run_tokens.owned_by(session_id, usd_left) as owner:
+            try:
+                result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
+            except CourseError as e:
+                raise HTTPException(status_code=404, detail=str(e))
+            finally:
+                sess["cost_usd"] = sess.get("cost_usd", 0.0) + owner.usd
     finally:
         _run_slots.release()
 
