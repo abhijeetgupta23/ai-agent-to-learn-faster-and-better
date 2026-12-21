@@ -33,7 +33,6 @@ T0 = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 def _env(monkeypatch, tmp_path):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setenv("ADAPTIVE_LEARNING_STORE_DIR", str(tmp_path / "store"))
-    monkeypatch.setattr(app_mod, "RUN_ROUTE_ENABLED", True, raising=False)
     monkeypatch.setattr(guards, "DEMO_TOKEN", "", raising=False)
     monkeypatch.setattr(app_mod, "now", lambda: T0, raising=False)
 
