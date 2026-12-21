@@ -5,9 +5,14 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from src.agent.middleware import CostMeterMiddleware, GateMiddleware, _text_of, parse_turn
 from src.agent.teacher_state import TeacherState
+from src.harness import ExternalCallError, call_with_retries
+from src.harness.cost import BudgetExceeded
+from src.llm import teacher_chat_model
 from src.memory.patterns import count_patterns, usable_patterns
 from src.redact import redact
 from src.schemas import FEEDBACK_MAX_WORDS, TEXT_MAX_WORDS, TeacherAction, TeacherTurn
+
+TEACHER_BACKUP_PROVIDER = "anthropic"  # tried once when the default model keeps failing (#169)
 
 SYSTEM_PROMPT = f"""You are a patient tutor helping a learner build one piece of a real project.
 Reply with exactly one JSON object and nothing else, with these fields:
@@ -41,8 +46,6 @@ _FORMAT_LINES = {
 def build_teacher(state: TeacherState, model=None):
     """Build the agent: no tools, no response_format; the gate vets the JSON text."""
     if model is None:
-        from src.llm import teacher_chat_model
-
         model = teacher_chat_model()
     return create_agent(
         model,
@@ -100,8 +103,28 @@ def run_teacher_turn(
     message = redact(message).text  # never send or store keys, emails, phones, cards, IPs
     if context is not None:
         state.context = context
-    agent = build_teacher(state, model)
-    result = agent.invoke({"messages": _messages(state, message)})
+    msgs = _messages(state, message)
+
+    def invoke(m):
+        return build_teacher(state, m).invoke({"messages": msgs})
+
+    def attempt(m, label):
+        try:
+            return call_with_retries(lambda: invoke(m), label=label)
+        except ExternalCallError as e:
+            if isinstance(e.cause, BudgetExceeded):
+                raise e.cause from e  # a spend cap is not an upstream failure; callers handle it as before
+            raise
+
+    if model is not None:
+        result = attempt(model, "llm:teacher")
+    else:
+        try:
+            result = attempt(teacher_chat_model(), "llm:teacher")
+        except ExternalCallError as e:
+            if not e.transient:
+                raise
+            result = attempt(teacher_chat_model(TEACHER_BACKUP_PROVIDER), "llm:teacher:backup")
     last = next(m for m in reversed(result["messages"]) if isinstance(m, AIMessage))
     turn = parse_turn(_text_of(last))
     if turn.action == TeacherAction.card:

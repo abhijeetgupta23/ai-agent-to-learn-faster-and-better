@@ -119,6 +119,7 @@ async def log_server_errors(request: Request, call_next):
     if response.status_code >= 500 and request.url.path != OPS_CHECK_PATH:
         ERRORS.record(request.url.path, response.status_code, "http")
     return response
+TUTOR_BUSY = "The tutor is busy right now. Try again in a minute."
 store = MemoryStore()
 rate_limiter = RateLimiter()
 
@@ -676,7 +677,7 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
             yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
         except ExternalCallError as e:
             ERRORS.record(stream_path, 502, type(e).__name__)
-            yield _sse_event("error", e.to_payload())
+            yield _sse_event("error", {**e.to_payload(), "message": TUTOR_BUSY})
         except Exception as e:
             ERRORS.record(stream_path, 500, type(e).__name__)
             yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
@@ -932,7 +933,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
         except ExternalCallError as e:
             ERRORS.record(stream_path, 502, type(e).__name__)
-            yield _sse_event("error", e.to_payload())
+            yield _sse_event("error", {**e.to_payload(), "message": TUTOR_BUSY})
         except Exception as e:
             ERRORS.record(stream_path, 500, type(e).__name__)
             yield _sse_event("error", {"message": str(e), "type": type(e).__name__})

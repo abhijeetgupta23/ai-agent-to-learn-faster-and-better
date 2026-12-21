@@ -1625,6 +1625,12 @@ function addRespond(card, step, artifact) {
   card.appendChild(r);
   r.scrollIntoView({ behavior: "smooth", block: "end" });
 }
+// After a failed turn, put the answer buttons back on the last lesson card so the learner can retry.
+function restoreRespond() {
+  const cards = document.querySelectorAll("#feed .lesson");
+  const last = cards[cards.length - 1];
+  if (last && !last.querySelector(".respond")) addRespond(last, null, null);
+}
 function getNotes() { const e = document.getElementById("resp-notes"); return e ? e.value.trim() : ""; }
 
 // ---- you answered + send to server ----
@@ -1994,6 +2000,7 @@ function dispatch(event, p) {
   if (event === "error") {
     setThinking(null);
     orbState("");
+    restoreRespond();
     noteLine("", "error", esc(p.message || "error"));
     trace("phase-observe", "error", esc(p.type || "Error"), esc(p.message || ""));
     return;
