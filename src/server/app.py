@@ -23,6 +23,7 @@ import json
 import os
 import queue
 import threading
+from contextlib import contextmanager
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -171,6 +172,24 @@ def _is_paused(sess: dict) -> bool:
 def now() -> datetime:
     """The clock for saved sessions; tests replace it."""
     return datetime.now(timezone.utc)
+
+
+_session_locks: dict[str, threading.Lock] = {}
+_session_locks_guard = threading.Lock()
+
+
+def _lock_for(session_id: str) -> threading.Lock:
+    with _session_locks_guard:
+        return _session_locks.setdefault(session_id, threading.Lock())
+
+
+@contextmanager
+def session_lock(session_id: str):
+    """One request at a time per session (the site runs one machine): held from load through save,
+    so a concurrent duplicate waits, then finds the saved answer for its action id."""
+    lock = _lock_for(session_id)
+    with lock:
+        yield
 
 
 def _load_session(session_id: str) -> dict | None:
@@ -449,6 +468,11 @@ class FormatRequest(BaseModel):
 @app.post("/agent/sessions/{session_id}/format")
 def set_format(session_id: str, req: FormatRequest):
     """The learner's tap. The only code path that writes LearnerProfile.format_choice (#154)."""
+    with session_lock(session_id):
+        return _set_format_locked(session_id, req)
+
+
+def _set_format_locked(session_id: str, req: FormatRequest):
     sess = _load_session(session_id)
     if sess is None:
         raise HTTPException(status_code=404, detail="Unknown session")
@@ -602,6 +626,11 @@ _run_slots = threading.Semaphore(2)  # at most 2 runs at once, so hung code can'
 @app.post("/agent/sessions/{session_id}/action")
 def agent_action(session_id: str, req: ActionRequest, request: Request):
     """Run the learner's code against a milestone's tests (3 runs) and report what passed."""
+    with session_lock(session_id):
+        return _action_locked(session_id, req, request)
+
+
+def _action_locked(session_id: str, req: ActionRequest, request: Request):
     sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
@@ -693,6 +722,17 @@ def get_session(session_id: str):
 @app.post("/agent/sessions/{session_id}/respond_stream")
 def agent_respond_stream(session_id: str, req: RespondRequest):
     """Autonomous-mode learner answer: the model decides what happens next."""
+    lock = _lock_for(session_id)
+    lock.acquire()  # held until the stream ends or is closed
+    handed_over: list[bool] = []  # set when the live stream owns the lock
+    try:
+        return _respond_stream_locked(session_id, req, lock, handed_over)
+    finally:
+        if not handed_over:
+            lock.release()
+
+
+def _respond_stream_locked(session_id: str, req: RespondRequest, lock: threading.Lock, handed_over: list):
     sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail="Agent session not found")
@@ -717,6 +757,8 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         except StoreUnavailable:
             ERRORS.record("/agent/sessions/respond_stream", 503, "StoreUnavailable")
             yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
+        finally:
+            lock.release()
 
     def turn_events():
         meter = cost.CostMeter()
@@ -788,4 +830,5 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             ERRORS.record(stream_path, 500, type(e).__name__)
             yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
 
+    handed_over.append(True)
     return StreamingResponse(event_stream(), media_type="text/event-stream")
