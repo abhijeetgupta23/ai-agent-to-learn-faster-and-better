@@ -931,9 +931,18 @@ const DEMO_TOKEN = (() => {
 function authHeaders(h) { return DEMO_TOKEN ? { ...h, "X-Demo-Token": DEMO_TOKEN } : h; }
 
 
+// The open lesson survives a refresh: its id is kept here and reopened on load.
+const SESSION_KEY = "lf.session";
+function rememberSession(id) { try { localStorage.setItem(SESSION_KEY, id); } catch (e) {} }
+function forgetSession() { try { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY + ".piece"); } catch (e) {} }
+// The card's heading ("piece 3 of 6") comes from the plan, which a later turn does not resend.
+function rememberPiece() { try { localStorage.setItem(SESSION_KEY + ".piece", JSON.stringify({ lastStep, totalSteps })); } catch (e) {} }
+
 function setStatus(s) { document.getElementById("status").textContent = s; }
 let streamCtl = null; // lets "change topic" stop a stream that is still running
 function resetToSetup() {
+  restoreGen++;
+  forgetSession();
   if (streamCtl) { streamCtl.abort(); streamCtl = null; }
   // a queued format tap belongs to the abandoned session
   currentSessionId = null; totalSteps = 0; pendingSeed = null; pendingFormat = null;
@@ -1229,12 +1238,17 @@ function speakCard(card) {
 }
 // A tap before session_ready has no session to save to yet: keep it and send it once the id arrives.
 let pendingFormat = null;
+// One id per tap: if the same tap is sent twice, the server counts it once.
+function newActionId() {
+  return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
 function saveFormat(fmt) {
   if (!currentSessionId) { pendingFormat = fmt; return; }
   pendingFormat = null;
   fetch(`/agent/sessions/${currentSessionId}/format`, {
     method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ format_choice: fmt }),
+    body: JSON.stringify({ format_choice: fmt, action_id: newActionId() }),
   }).catch(() => {});
 }
 function chooseFormat(fmt, card) {
@@ -1726,6 +1740,7 @@ function setFeaturedEnabled(on) {
   document.querySelectorAll(".watch-replay").forEach(b => { b.disabled = !on; });
 }
 function startSession() {
+  restoreGen++; // a restore still waiting for the server must not replace this new lesson
   document.getElementById("start").disabled = true;
   setFeaturedEnabled(false);
   document.getElementById("feed").innerHTML = "";
@@ -1769,7 +1784,8 @@ function streamSSE(url, payload, onDone) {
   streamCtl = new AbortController();
   fetch(url, {
     method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(payload), signal: streamCtl.signal,
+    body: JSON.stringify(url.endsWith("/respond_stream") ? { ...payload, action_id: newActionId() } : payload),
+    signal: streamCtl.signal,
   }).then(async (resp) => {
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
@@ -1940,6 +1956,7 @@ function dispatch(event, p) {
   if (event === "workflow") {
     const w = p.workflow;
     totalSteps = (w.steps || []).length;
+    rememberPiece();
     const steps = w.steps.map(s => `<span class="step-mini"><b>${s.step_number}.</b> ${esc(s.concept_id)} · ${s.modality} · ${esc(s.pedagogy_principle)}</span>`).join("");
     journeyDone("plan", `${(w.steps || []).length} steps · ${w.modality}`);
     flowDone("plan");
@@ -1950,6 +1967,7 @@ function dispatch(event, p) {
   }
   if (event === "artifact") {
     lastStep = p.step;
+    rememberPiece();
     journeyDone("generate", "ready");
     flowDone("teach");
     trace("phase-generate", "generate_artifact → Artifact", `Lesson ready (${p.artifact.type}, step ${p.step.step_number})`,
@@ -1966,6 +1984,7 @@ function dispatch(event, p) {
     flushReasoning(); // archive the generate phase's reasoning too
     orbState("");
     currentSessionId = p.session_id;
+    rememberSession(p.session_id);
     if (pendingFormat) saveFormat(pendingFormat); // a tap made while the first lesson was streaming
     setStatus("Your turn");
     flowActive("observe");
@@ -1980,6 +1999,52 @@ function dispatch(event, p) {
     return;
   }
 }
+
+// Reopen the saved lesson after a refresh: the server keeps the last turn's events and the
+// page replays them through the same handler a live stream uses.
+var restoreGen = 0; // var: startSession and resetToSetup above may bump it before this line runs
+async function restoreSession() {
+  const gen = ++restoreGen;
+  let id = null;
+  try { id = localStorage.getItem(SESSION_KEY); } catch (e) {}
+  if (!id) return;
+  try {
+    const resp = await fetch(`/agent/sessions/${encodeURIComponent(id)}`, { headers: authHeaders({}) });
+    if (gen !== restoreGen) return;
+    if (resp.status === 404) { forgetSession(); return; }
+    if (!resp.ok) throw new Error("status " + resp.status);
+    const saved = await resp.json();
+    if (gen !== restoreGen) return; // the learner started or left a lesson meanwhile
+    if (!saved.last_events || !saved.last_events.length) { forgetSession(); return; }
+    currentSessionId = id; totalSteps = 0; agentLabelSet = false;
+    try {
+      const piece = JSON.parse(localStorage.getItem(SESSION_KEY + ".piece") || "null");
+      if (piece) { lastStep = piece.lastStep; totalSteps = piece.totalSteps || 0; }
+    } catch (e) {}
+    document.getElementById("home").style.display = "none";
+    document.getElementById("session-ctl").hidden = false;
+    document.getElementById("nav-replays").hidden = true;
+    document.getElementById("plan-host").hidden = true;
+    ["split", "feed"].forEach(el => { document.getElementById(el).hidden = false; });
+    if (saved.format_choice) dispatch("profile", { format_choice: saved.format_choice });
+    for (const ev of saved.last_events) handleSSE(ev);
+    // Earlier turns of the piece come back too; only the latest card keeps its answer controls,
+    // as in a live lesson where the learner already answered the earlier ones.
+    const controls = document.querySelectorAll("#feed .respond");
+    controls.forEach((r, i) => { if (i < controls.length - 1) r.remove(); });
+    // Quizzes and buttons on those earlier turns were already answered: replayed, they would be
+    // live again and count twice, so everything but the latest interactive item is made inert.
+    const live = [...document.getElementById("feed").children].filter(el => el.querySelector("button, input, textarea"));
+    live.slice(0, -1).forEach(el => { el.inert = true; });
+    setStatus("Your turn");
+    window.scrollTo(0, 0);
+  } catch (e) {
+    if (gen !== restoreGen) return;
+    const hint = document.querySelector("#learn-view .hint");
+    if (hint) hint.textContent = "Couldn't reopen your last lesson";
+  }
+}
+restoreSession();
 
 // The home shows the same results the eval view does.
 getEvals().then(renderHomeResults).catch(showResultsFailure);

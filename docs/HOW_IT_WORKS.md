@@ -327,3 +327,26 @@ tap -> POST /agent/sessions/{id}/format -> saved on the profile -> used on the n
 - **Sketch required:** a card with no sketch is retried with the reason; after 3 tries it goes out as text only.
 - **Listen:** the browser reads the text and caption aloud; the button is hidden if no voice is available.
 - **Old profiles:** a file without `format_choice` loads as picture + text; an unknown value falls back to it too.
+
+---
+
+## Saved sessions
+
+**In plain words:** every lesson is saved to a small database file on the disk the site keeps between restarts, so a refresh, a restart or a return days later picks up the same piece, help rung, hints and runs.
+
+```
+tap ─► load session (404 if unknown, 503 if saving is down) ─► teacher turn ─► save once ─► reply
+                                    repeated action id ─► saved answer, nothing changes
+```
+
+| Part | Where | What it does |
+|---|---|---|
+| Store | `src/server/session_store.py` | `SqliteSessionStore` (file on `/data`), `MemorySessionStore` (tests); dict-like `store[id]`, `get`, `put`, `list_for` |
+| Path | `ADAPTIVE_LEARNING_SESSION_DB` | default `$ADAPTIVE_LEARNING_STORE_DIR/sessions.sqlite`; `:memory:` for a memory store |
+| Teacher state | `TeacherState.to_dict()` / `from_dict()` | rung, runs, hints, last result, format, history |
+| Read | `GET /agent/sessions/{id}` | piece, rung, hints, runs, last result, paused, and the turns of the current piece (its first card plus the latest, 8 in all) for a refresh to replay |
+| Double taps | `action_id` on respond, action, format | last 50 ids kept with their answer |
+| Idle | `ADAPTIVE_LEARNING_SESSION_IDLE_MINUTES` (30, placeholder) | reads as paused; the next action resumes |
+
+Supabase later: issue #157, P-15.
+
