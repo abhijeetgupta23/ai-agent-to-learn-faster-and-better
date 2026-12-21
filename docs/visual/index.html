@@ -197,6 +197,31 @@
   .body code { background: var(--paper-2); padding: 1px 6px; border-radius: 0; font-size: 16px; }
   .body ul { margin: 8px 0 16px; padding-left: 24px; }
   .body li { margin-bottom: 6px; }
+  /* Format switch + drawn sketch (#154) */
+  .fmt-switch { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+  .fmt-pill { min-height: 44px; padding: 0 18px; border: 2px solid var(--board); border-radius: 0; background: transparent;
+    color: var(--board); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .fmt-pill:hover { background: var(--paper-2); }
+  .fmt-pill:focus-visible { outline: 3px solid var(--board); outline-offset: 2px; }
+  .fmt-pill[aria-pressed="true"] { background: var(--board); color: var(--on-board); }
+  .fmt-pill[hidden] { display: none; }
+  .sketch { margin: 0 0 20px; background: #fff; padding: 12px 16px 14px; }
+  .sketch svg { display: block; max-width: 100%; height: auto; }
+  .sketch .sk-box { fill: var(--tint); stroke: var(--board); stroke-width: 1.5; }
+  .sketch .sk-node { font-size: 16px; font-weight: 600; fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+  .sketch .sk-edge { stroke: var(--board); stroke-width: 1.5; fill: none; }
+  .sketch .sk-verb { font-size: 14px; fill: var(--ink-2); text-anchor: middle; dominant-baseline: central; }
+  .sketch figcaption { font-size: 15px; color: var(--ink-2); margin-top: 8px; }
+  .tt-card { display: flex; flex-direction: column; }
+  .tt-card > * { order: 2; }
+  .tt-card > .where, .tt-card > .lesson-h1, .tt-card > .fmt-switch { order: 0; }
+  .tt-card > .sketch-wrap, .tt-card > .lesson-chart { order: 1; }
+  .tt-card > .respond { order: 3; }
+  .fmt-text .tt-card > .sketch-wrap, .fmt-text .tt-card > .lesson-chart { order: 2; }
+  .fmt-text .tt-card > .body { order: 1; }
+  .sketch-fold > summary { cursor: pointer; font-weight: 600; color: var(--board); min-height: 44px; display: flex; align-items: center; }
+  .sketch-fold[open] > summary { display: none; }
+  .fmt-picture .tt-card .body p { font-size: 17px; }
   .lesson-chart { margin: 16px 0 6px; }
   .lesson-chart img { width: 100%; max-width: 560px; display: block; border-radius: 0; background: var(--paper); }
   .lesson-chart figcaption { font-size: 14px; color: var(--ink-2); margin-top: 5px; font-style: italic; }
@@ -906,11 +931,22 @@ const DEMO_TOKEN = (() => {
 function authHeaders(h) { return DEMO_TOKEN ? { ...h, "X-Demo-Token": DEMO_TOKEN } : h; }
 
 
+// The open lesson survives a refresh: its id is kept here and reopened on load.
+const SESSION_KEY = "lf.session";
+function rememberSession(id) { try { localStorage.setItem(SESSION_KEY, id); } catch (e) {} }
+function forgetSession() { try { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY + ".piece"); } catch (e) {} }
+// The card's heading ("piece 3 of 6") comes from the plan, which a later turn does not resend.
+function rememberPiece() { try { localStorage.setItem(SESSION_KEY + ".piece", JSON.stringify({ lastStep, totalSteps })); } catch (e) {} }
+
 function setStatus(s) { document.getElementById("status").textContent = s; }
 let streamCtl = null; // lets "change topic" stop a stream that is still running
 function resetToSetup() {
+  restoreGen++;
+  forgetSession();
   if (streamCtl) { streamCtl.abort(); streamCtl = null; }
-  currentSessionId = null; totalSteps = 0; pendingSeed = null;
+  // a queued format tap belongs to the abandoned session
+  currentSessionId = null; totalSteps = 0; pendingSeed = null; pendingFormat = null;
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel(); // Listen stops with its lesson
   setThinking(null);
   document.getElementById("feed").innerHTML = "";
   document.getElementById("feed").hidden = true;
@@ -1110,7 +1146,8 @@ const THINKING = {
 };
 
 // ---- tiny markdown renderer (bold / italic / code / headings / lists / paras) ----
-function esc(s) { return (s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+// Escapes for text and for quoted attributes: model text (captions, labels) lands in both.
+function esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function inline(s) {
   return esc(s)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -1160,6 +1197,275 @@ function renderMath(el) {
       ], throwOnError: false });
     }
   } catch (e) { /* math is a nicety; never break the lesson */ }
+}
+
+
+// ---- format choice + drawn sketch (#154) ----
+let currentFormat = "picture_text";
+const FMT_LABELS = [  // [value, decorative icon (hidden from screen readers), label]
+  ["picture_text", "\u{1F5BC} + \u{1F4C4}", "Picture and text"],
+  ["picture", "\u{1F5BC}", "Picture first"],
+  ["text", "\u{1F4C4}", "Text first"],
+  ["listen", "\u{1F50A}", "Listen"],
+];
+const FMT_VALID = FMT_LABELS.map(f => f[0]);
+function haveVoice() {
+  return "speechSynthesis" in window && window.speechSynthesis.getVoices().length > 0;
+}
+function applyFormat(fmt) {
+  if (!FMT_VALID.includes(fmt)) fmt = "picture_text";
+  currentFormat = fmt;
+  const feed = document.getElementById("feed");
+  FMT_VALID.forEach(f => feed.classList.toggle("fmt-" + f, f === fmt));
+  feed.dataset.fmt = fmt;
+  document.querySelectorAll(".fmt-pill").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fmt === fmt)));
+  document.querySelectorAll(".sketch-fold").forEach(d => { d.open = fmt !== "text"; });
+}
+// What Listen reads: the whole lesson (text, dialogue, questions and options, sketch caption),
+// never the controls around it.
+const SPEAK_SKIP = ".where, .fmt-switch, .respond, .sketch svg, summary, .tk-h";
+function spokenText(card) {
+  const copy = card.cloneNode(true);
+  copy.querySelectorAll(SPEAK_SKIP).forEach(e => e.remove());
+  copy.querySelectorAll(".turn .who").forEach(w => { w.textContent = w.textContent + ": "; });
+  copy.querySelectorAll("p, li, h1, h2, .bubble, button, figcaption").forEach(e => e.append(". "));
+  return copy.textContent.replace(/\s+/g, " ").replace(/(\.\s*){2,}/g, ". ").trim();
+}
+function speakCard(card) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(spokenText(card)));
+}
+// A tap before session_ready has no session to save to yet: keep it and send it once the id arrives.
+let pendingFormat = null;
+// One id per tap: if the same tap is sent twice, the server counts it once.
+function newActionId() {
+  return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+function saveFormat(fmt) {
+  if (!currentSessionId) { pendingFormat = fmt; return; }
+  pendingFormat = null;
+  fetch(`/agent/sessions/${currentSessionId}/format`, {
+    method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ format_choice: fmt, action_id: newActionId() }),
+  }).catch(() => {});
+}
+function chooseFormat(fmt, card) {
+  applyFormat(fmt);
+  if (fmt === "listen") speakCard(card);
+  else if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  saveFormat(fmt);
+}
+function fmtSwitchEl(card) {
+  const sw = document.createElement("div");
+  sw.className = "fmt-switch";
+  sw.setAttribute("role", "group");
+  sw.setAttribute("aria-label", "Lesson format");
+  FMT_LABELS.forEach(([v, icon, label]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "fmt-pill"; b.dataset.fmt = v;
+    b.innerHTML = `<span aria-hidden="true">${icon}</span> ${label}`;
+    b.setAttribute("aria-pressed", String(v === currentFormat));
+    if (v === "listen") {
+      b.hidden = !haveVoice();
+      if ("speechSynthesis" in window) {
+        // Voices load late in some browsers: wait up to 2 s before giving up.
+        const show = () => { if (haveVoice()) b.hidden = false; };
+        window.speechSynthesis.addEventListener("voiceschanged", show);
+        setTimeout(show, 2000);
+      }
+    }
+    b.onclick = () => chooseFormat(v, card);
+    sw.appendChild(b);
+  });
+  return sw;
+}
+// Lay the sketch out in layers: left to right on wide screens, top to bottom on narrow ones.
+// Drawn at the real column width (no scaling), so text stays at its CSS size.
+let sketchSeq = 0;
+function diagramSvg(d, availW) {
+  const PAD = 14, GB = 24;
+  const ids = d.nodes.map(n => n.id);
+  // Prototype-free maps: node ids come from the model (an id like "__proto__" must stay an ordinary key).
+  const layer = Object.create(null); ids.forEach(i => layer[i] = 0);
+  for (let k = 0; k < ids.length; k++) {
+    d.edges.forEach(e => { if (layer[e.dst] <= layer[e.src] && layer[e.src] + 1 < ids.length) layer[e.dst] = layer[e.src] + 1; });
+  }
+  const cols = Object.create(null);
+  d.nodes.forEach(n => (cols[layer[n.id]] = cols[layer[n.id]] || []).push(n));
+  const keys = Object.keys(cols).map(Number).sort((a, b) => a - b);
+  const maxN = Math.max(...keys.map(k => cols[k].length));
+  const skips = d.edges.filter(e => layer[e.dst] - layer[e.src] > 1);
+  const roomFor = es => es.length ? 18 + es.length * 14 : 0;
+  // A detoured verb sits on the side channel: room for half its longest word on each side lets even
+  // a narrow screen fit it (one word per line) clear of the boxes. Only spare width is used for it,
+  // so it never pushes a layer onto extra rows.
+  const lblOf = es => vertical && es.length ? Math.max(...es.map(e => Math.max(...e.verb.split(/\s+/).map(w => Math.ceil((w.length * 7.4 + 12) / 2))))) : 0;
+  const wrap = (label, max) => {
+    const lines = [""];
+    label.split(/\s+/).forEach(w => { const l = lines[lines.length - 1]; if ((l + " " + w).trim().length > max && l) lines.push(w); else lines[lines.length - 1] = (l + " " + w).trim(); });
+    return lines;
+  };
+  // Wide enough to lay the layers side by side with room for the verbs between them?
+  const WH = 160, NEED_GAP = 96;
+  const vertical = availW - 2 * PAD - keys.length * WH < (keys.length - 1) * NEED_GAP;
+  let detourRoom = roomFor(skips);
+  // On narrow screens a wide layer would squeeze boxes below their labels: keep boxes at least
+  // MIN_W wide and wrap a crowded layer onto extra rows instead.
+  const MIN_W = 104, ROW_GAP = 24;
+  const rowsFit = room => vertical ? Math.max(1, Math.min(maxN, Math.floor((availW - 2 * PAD - room + GB) / (MIN_W + GB)))) : maxN;
+  let perRow = rowsFit(detourRoom), detourEdges = skips;
+  // A wrapped layer puts boxes in the way of arrows into or out of it: those arrows may need the
+  // side channel too, so make room for them (fewer per row can only keep the layer wrapped).
+  if (keys.some(k => cols[k].length > perRow)) {
+    const wraps = id => cols[layer[id]].length > perRow;
+    detourEdges = d.edges.filter(e => layer[e.dst] - layer[e.src] > 1 || wraps(e.src) || wraps(e.dst));
+    detourRoom = roomFor(detourEdges);
+    perRow = rowsFit(detourRoom);
+  }
+  const spare = vertical ? availW - 2 * PAD - detourRoom - (perRow * MIN_W + (perRow - 1) * GB) : 0;
+  const lbl = Math.max(0, Math.min(lblOf(detourEdges), Math.floor(spare / 2)));
+  detourRoom += 2 * lbl;
+  const W = vertical ? Math.min(180, Math.floor((availW - 2 * PAD - detourRoom - (perRow - 1) * GB) / perRow)) : WH;
+  const lines = Object.create(null); let maxLines = 1;
+  d.nodes.forEach(n => { lines[n.id] = wrap(n.label, Math.max(8, Math.floor((W - 16) / 9))); maxLines = Math.max(maxLines, lines[n.id].length); });
+  const H = Math.max(vertical ? 52 : 56, maxLines * 19 + 18);
+  const LA = vertical ? H : W, LB = vertical ? W : H;           // box size along / across the layers
+  const GA = vertical ? 64 : Math.max(NEED_GAP, Math.floor((availW - 2 * PAD - keys.length * W) / Math.max(1, keys.length - 1)));
+  const across = perRow * LB + (perRow - 1) * GB;
+  const rowsOf = k => Math.ceil(cols[k].length / perRow);
+  const layerStart = [];
+  let along = 0;
+  keys.forEach((k, li) => { layerStart[li] = PAD + along; along += rowsOf(k) * LA + (rowsOf(k) - 1) * ROW_GAP + (li < keys.length - 1 ? GA : 0); });
+  const vw = vertical ? Math.max(availW, across + 2 * PAD + detourRoom) : along + 2 * PAD;
+  const vh = (vertical ? along : across + detourRoom) + 2 * PAD;
+  const P = (a, b) => vertical ? { x: b, y: a } : { x: a, y: b };
+  const pos = Object.create(null);
+  const bShift = vertical ? Math.max(0, (vw - detourRoom - across) / 2 - PAD) : 0;
+  keys.forEach((k, li) => {
+    const list = cols[k];
+    list.forEach((n, ni) => {
+      const row = Math.floor(ni / perRow), inRow = Math.min(perRow, list.length - row * perRow);
+      const span = inRow * LB + (inRow - 1) * GB;
+      const a = layerStart[li] + row * (LA + ROW_GAP);
+      const b = PAD + bShift + (across - span) / 2 + (ni % perRow) * (LB + GB);
+      pos[n.id] = { a, b, row, x: P(a, b).x, y: P(a, b).y };
+    });
+  });
+  const ctr = id => ({ x: pos[id].x + (vertical ? LB : LA) / 2, y: pos[id].y + (vertical ? LA : LB) / 2 });
+  const BW = W, BH = H;
+  const clip = (c, o) => {
+    const dx = o.x - c.x, dy = o.y - c.y;
+    const t = Math.min(dx ? (BW / 2) / Math.abs(dx) : Infinity, dy ? (BH / 2) / Math.abs(dy) : Infinity);
+    return { x: c.x + dx * t, y: c.y + dy * t };
+  };
+  const hits = (p, q, id) => { // does the segment p-q cross node id's box (with a margin)?
+    const r = pos[id];
+    for (let i = 0; i <= 40; i++) {
+      const x = p.x + (q.x - p.x) * i / 40, y = p.y + (q.y - p.y) * i / 40;
+      if (x > r.x - 6 && x < r.x + BW + 6 && y > r.y - 6 && y < r.y + BH + 6) return true;
+    }
+    return false;
+  };
+  const aid = "sk-arrow-" + (++sketchSeq); // one marker id per sketch: ids stay unique when cards repeat
+  let out = `<svg width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(d.caption)}"><defs><marker id="${aid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f4d3a"/></marker></defs>`;
+  let verbs = "", detour = 0;
+  const placed = [];  // verb label boxes already drawn
+  const pointAt = (ps, t) => {  // the point a fraction t along a polyline
+    const segs = ps.slice(1).map((r, i) => Math.hypot(r.x - ps[i].x, r.y - ps[i].y));
+    let want = segs.reduce((a, b) => a + b, 0) * t;
+    for (let i = 0; i < segs.length; i++) {
+      if (want <= segs[i] || i === segs.length - 1) {
+        const f = segs[i] ? Math.min(1, want / segs[i]) : 0;
+        return { x: ps[i].x + (ps[i + 1].x - ps[i].x) * f, y: ps[i].y + (ps[i + 1].y - ps[i].y) * f };
+      }
+      want -= segs[i];
+    }
+    return ps[0];
+  };
+  d.edges.forEach(e => {
+    const a = ctr(e.src), b = ctr(e.dst);
+    let p = clip(a, b), q = clip(b, a), mid, pts;
+    // Any box other than the two ends in the arrow's way (a layer in between, or an earlier row of a
+    // wrapped layer) would hide part of the arrow, so it must go around.
+    const blocked = d.nodes.some(n => n.id !== e.src && n.id !== e.dst && hits(p, q, n.id));
+    if (blocked) { // elbow around the boxes, through the free channel past the last box
+      const ch = PAD + bShift + across + 14 + lbl + 14 * detour++;
+      const sa = pos[e.src].a + LA, ta = pos[e.dst].a;
+      // Leave and arrive through the gap next to the box: half a row gap inside a wrapped layer.
+      const out1 = sa + (pos[e.src].row < rowsOf(layer[e.src]) - 1 ? ROW_GAP / 2 : 14);
+      const in1 = ta - (pos[e.dst].row > 0 ? ROW_GAP / 2 : 14);
+      const s = P(sa, pos[e.src].b + LB / 2), g1 = P(out1, pos[e.src].b + LB / 2), c1 = P(out1, ch),
+        c2 = P(in1, ch), g2 = P(in1, pos[e.dst].b + LB * 0.8), t = P(ta, pos[e.dst].b + LB * 0.8);
+      pts = [s, g1, c1, c2, g2, t];
+      mid = { x: (c1.x + c2.x) / 2, y: (c1.y + c2.y) / 2 };
+    } else {
+      pts = [p, q];
+      mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+    }
+    out += `<polyline class="sk-edge" points="${pts.map(r => r.x + "," + r.y).join(" ")}" marker-end="url(#${aid})"/>`;
+    // Place the verb at the middle of its edge; if that spot is taken (by a box, another verb or the
+    // sketch edge), slide it along the edge, then step sideways. If one line fits nowhere (a long
+    // verb on a narrow screen), try it on two lines, then one word per line.
+    const words = e.verb.split(/\s+/).filter(Boolean);
+    const layouts = [[e.verb]];
+    if (words.length > 1) {
+      const cut = words.length === 2 ? 1 : (words[0].length >= words[2].length ? 1 : 2);
+      layouts.push([words.slice(0, cut).join(" "), words.slice(cut).join(" ")]);
+      if (words.length > 2) layouts.push(words);
+    }
+    let at = null, ls = layouts[0], tw = 0, th = 22;
+    for (const lay of layouts) {
+      ls = lay; tw = Math.max(...lay.map(l => Math.ceil(l.length * 7.4 + 12))); th = lay.length * 17 + 5;
+      const inside = c => c.x - tw / 2 >= 0 && c.x + tw / 2 <= vw && c.y - th / 2 >= 0 && c.y + th / 2 <= vh;
+      const onBox = c => d.nodes.some(n => { const r = pos[n.id];
+        return c.x + tw / 2 > r.x && c.x - tw / 2 < r.x + BW && c.y + th / 2 > r.y && c.y - th / 2 < r.y + BH; });
+      const free = c => inside(c) && !onBox(c) &&
+        !placed.some(r => Math.abs(r.x - c.x) < (r.w + tw) / 2 + 4 && Math.abs(r.y - c.y) < (r.h + th) / 2 + 2);
+      // Along the edge, middle first; a detour's ends (its legs in the gaps) come last.
+      for (const t of [0.5, 0.32, 0.68, 0.2, 0.8, 0.42, 0.58, 0.12, 0.88, 0.06, 0.94]) {
+        const c = t === 0.5 ? mid : pointAt(pts, t);
+        if (free(c)) { at = c; break; }
+      }
+      // Short crossing edges may have no free spot along them: step sideways, then down, until free.
+      for (let k = 1; !at && k <= 12; k++) {
+        const c = { x: mid.x + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (tw / 2 + 8), y: mid.y + (k > 8 ? 24 : 0) };
+        if (free(c)) at = c;
+      }
+      if (at) break;
+    }
+    // Nothing free: keep the narrowest label at the middle, pulled back inside the sketch.
+    at = at || { x: Math.min(Math.max(mid.x, tw / 2), vw - tw / 2), y: Math.min(Math.max(mid.y, th / 2), vh - th / 2) };
+    placed.push({ x: at.x, y: at.y, w: tw, h: th });
+    verbs += `<rect x="${at.x - tw / 2}" y="${at.y - th / 2}" width="${tw}" height="${th}" fill="#fff"/>` +
+      `<text class="sk-verb" x="${at.x}" y="${at.y - (ls.length - 1) * 8.5}">` +
+      ls.map((l, i) => `<tspan x="${at.x}" dy="${i ? 17 : 0}">${esc(l)}</tspan>`).join("") + `</text>`;
+  });
+  d.nodes.forEach(n => {
+    const { x, y } = pos[n.id], ls = lines[n.id];
+    out += `<rect class="sk-box" x="${x}" y="${y}" width="${BW}" height="${BH}"/>`;
+    out += `<text class="sk-node" x="${x + BW / 2}" y="${y + BH / 2 - (ls.length - 1) * 9.5}">` +
+      ls.map((l, i) => `<tspan x="${x + BW / 2}" dy="${i ? 19 : 0}">${esc(l)}</tspan>`).join("") + `</text>`;
+  });
+  return out + verbs + "</svg>";
+}
+function sketchEl(d) {
+  const fig = document.createElement("figure");
+  fig.className = "sketch";
+  let lastW = 0;
+  const draw = w => {
+    lastW = w;
+    fig.innerHTML = diagramSvg(d, w) + `<figcaption>${esc(d.caption)}</figcaption>`;
+  };
+  draw(Math.max(300, Math.min(1000, window.innerWidth - 80)) - 32);
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(() => {
+      const w = Math.floor(fig.clientWidth - 32);
+      if (w > 200 && Math.abs(w - lastW) > 1) draw(w);
+    }).observe(fig);
+  }
+  return fig;
 }
 
 // A teaching chart (PNG data URL) arrived for a lesson — slot it into that card.
@@ -1227,6 +1533,12 @@ function renderLesson(a, step) {
     feed.appendChild(card);
     renderQuiz(card, a, step, stepNo);
   }
+  // Format switch on every lesson card (#154), on this path as well as on teacher_turn cards.
+  card.classList.add("tt-card");
+  const h1 = card.querySelector(".lesson-h1");
+  if (h1) h1.after(fmtSwitchEl(card));
+  applyFormat(currentFormat);
+  if (currentFormat === "listen" && haveVoice()) speakCard(card);
   renderMath(card);
   card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -1351,7 +1663,7 @@ function showDone(res) {
   b.onclick = () => startSession();
   card.appendChild(b);
   feed.appendChild(card);
-  currentSessionId = null;
+  currentSessionId = null; pendingFormat = null; // a queued tap belongs to the abandoned session
   card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -1428,6 +1740,7 @@ function setFeaturedEnabled(on) {
   document.querySelectorAll(".watch-replay").forEach(b => { b.disabled = !on; });
 }
 function startSession() {
+  restoreGen++; // a restore still waiting for the server must not replace this new lesson
   document.getElementById("start").disabled = true;
   setFeaturedEnabled(false);
   document.getElementById("feed").innerHTML = "";
@@ -1435,7 +1748,9 @@ function startSession() {
   GV_NODES = null; GV_TARGET = null; GV_KNOWN = new Set(); drawBoardMap();
   document.getElementById("plan-host").innerHTML = "";
   flowReset();
-  currentSessionId = null; totalSteps = 0;
+  // a queued format tap belongs to the abandoned session
+  currentSessionId = null; totalSteps = 0; pendingFormat = null;
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel(); // a new session starts silent
   setStatus("connecting…");
 
   const user = document.getElementById("user").value || "learner";
@@ -1469,7 +1784,8 @@ function streamSSE(url, payload, onDone) {
   streamCtl = new AbortController();
   fetch(url, {
     method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(payload), signal: streamCtl.signal,
+    body: JSON.stringify(url.endsWith("/respond_stream") ? { ...payload, action_id: newActionId() } : payload),
+    signal: streamCtl.signal,
   }).then(async (resp) => {
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
@@ -1568,10 +1884,29 @@ function dispatch(event, p) {
     setThinking(null);
     if (p.feedback) noteLine("adapt", "tutor", inline(p.feedback));
     const card = document.createElement("div");
-    card.className = "lesson teacher-turn";
-    card.innerHTML = `<div class="body"><p>${inline(p.text || "")}</p></div>`;
+    card.className = "lesson teacher-turn tt-card";
+    const dom = DOMAINS.find(d => d.id === document.getElementById("domain").value);
+    const sn = lastStep?.step_number;
+    card.innerHTML = `<p class="where">${esc(dom ? dom.label : "")}${sn ? " · piece " + sn + (totalSteps ? " of " + totalSteps : "") : ""}</p>` +
+      (lastStep ? `<h1 class="lesson-h1">${esc(humanizeConcept(lastStep.concept_id).replace(/^./, c => c.toUpperCase()))}</h1>` : "") +
+      `<div class="body"><p>${inline(p.text || "")}</p></div>`;
+    (card.querySelector(".lesson-h1") || card.querySelector(".where")).after(fmtSwitchEl(card));
+    if (p.diagram) {
+      const wrap = document.createElement("details");
+      wrap.className = "sketch-wrap sketch-fold";
+      wrap.open = currentFormat !== "text";
+      wrap.innerHTML = "<summary>Show the sketch</summary>";
+      wrap.appendChild(sketchEl(p.diagram));
+      card.appendChild(wrap);
+    }
     document.getElementById("feed").appendChild(card);
+    applyFormat(currentFormat);
+    if (currentFormat === "listen" && haveVoice()) speakCard(card); // a saved Listen choice reads each new card
     addRespond(card, lastStep, null); // the learner can answer again
+    return;
+  }
+  if (event === "profile") {
+    applyFormat(p.format_choice);
     return;
   }
   if (event === "agent_text") {
@@ -1621,6 +1956,7 @@ function dispatch(event, p) {
   if (event === "workflow") {
     const w = p.workflow;
     totalSteps = (w.steps || []).length;
+    rememberPiece();
     const steps = w.steps.map(s => `<span class="step-mini"><b>${s.step_number}.</b> ${esc(s.concept_id)} · ${s.modality} · ${esc(s.pedagogy_principle)}</span>`).join("");
     journeyDone("plan", `${(w.steps || []).length} steps · ${w.modality}`);
     flowDone("plan");
@@ -1631,6 +1967,7 @@ function dispatch(event, p) {
   }
   if (event === "artifact") {
     lastStep = p.step;
+    rememberPiece();
     journeyDone("generate", "ready");
     flowDone("teach");
     trace("phase-generate", "generate_artifact → Artifact", `Lesson ready (${p.artifact.type}, step ${p.step.step_number})`,
@@ -1647,6 +1984,8 @@ function dispatch(event, p) {
     flushReasoning(); // archive the generate phase's reasoning too
     orbState("");
     currentSessionId = p.session_id;
+    rememberSession(p.session_id);
+    if (pendingFormat) saveFormat(pendingFormat); // a tap made while the first lesson was streaming
     setStatus("Your turn");
     flowActive("observe");
     traceSection("generate", "✓ ready — waiting for your answer");
@@ -1660,6 +1999,52 @@ function dispatch(event, p) {
     return;
   }
 }
+
+// Reopen the saved lesson after a refresh: the server keeps the last turn's events and the
+// page replays them through the same handler a live stream uses.
+var restoreGen = 0; // var: startSession and resetToSetup above may bump it before this line runs
+async function restoreSession() {
+  const gen = ++restoreGen;
+  let id = null;
+  try { id = localStorage.getItem(SESSION_KEY); } catch (e) {}
+  if (!id) return;
+  try {
+    const resp = await fetch(`/agent/sessions/${encodeURIComponent(id)}`, { headers: authHeaders({}) });
+    if (gen !== restoreGen) return;
+    if (resp.status === 404) { forgetSession(); return; }
+    if (!resp.ok) throw new Error("status " + resp.status);
+    const saved = await resp.json();
+    if (gen !== restoreGen) return; // the learner started or left a lesson meanwhile
+    if (!saved.last_events || !saved.last_events.length) { forgetSession(); return; }
+    currentSessionId = id; totalSteps = 0; agentLabelSet = false;
+    try {
+      const piece = JSON.parse(localStorage.getItem(SESSION_KEY + ".piece") || "null");
+      if (piece) { lastStep = piece.lastStep; totalSteps = piece.totalSteps || 0; }
+    } catch (e) {}
+    document.getElementById("home").style.display = "none";
+    document.getElementById("session-ctl").hidden = false;
+    document.getElementById("nav-replays").hidden = true;
+    document.getElementById("plan-host").hidden = true;
+    ["split", "feed"].forEach(el => { document.getElementById(el).hidden = false; });
+    if (saved.format_choice) dispatch("profile", { format_choice: saved.format_choice });
+    for (const ev of saved.last_events) handleSSE(ev);
+    // Earlier turns of the piece come back too; only the latest card keeps its answer controls,
+    // as in a live lesson where the learner already answered the earlier ones.
+    const controls = document.querySelectorAll("#feed .respond");
+    controls.forEach((r, i) => { if (i < controls.length - 1) r.remove(); });
+    // Quizzes and buttons on those earlier turns were already answered: replayed, they would be
+    // live again and count twice, so everything but the latest interactive item is made inert.
+    const live = [...document.getElementById("feed").children].filter(el => el.querySelector("button, input, textarea"));
+    live.slice(0, -1).forEach(el => { el.inert = true; });
+    setStatus("Your turn");
+    window.scrollTo(0, 0);
+  } catch (e) {
+    if (gen !== restoreGen) return;
+    const hint = document.querySelector("#learn-view .hint");
+    if (hint) hint.textContent = "Couldn't reopen your last lesson";
+  }
+}
+restoreSession();
 
 // The home shows the same results the eval view does.
 getEvals().then(renderHomeResults).catch(showResultsFailure);

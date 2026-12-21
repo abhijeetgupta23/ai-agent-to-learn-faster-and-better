@@ -18,19 +18,23 @@ agent is the only runtime path. See src/agent/autonomous.py.
 from __future__ import annotations
 
 import contextvars
+import functools
 import json
 import os
 import queue
 import threading
+from contextlib import contextmanager
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
 from src.agent.autonomous import kickoff_message, observation_message, run_agent_turn
@@ -38,8 +42,10 @@ from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn
 from src.agent.teacher_state import TeacherState
 from src.llm import thinking_sink
+from src.memory.evidence import EvidenceStore
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
+from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
 from src.tools import update_learner_model
 from src.server.ops_check import make_router as make_ops_router
 from src.server.guards import (
@@ -53,12 +59,43 @@ from src.server.guards import (
     rate_limited_response,
 )
 from src.schemas import (
+    FormatChoice,
     LearnerModel,
+    LearnerProfile,
     LearningGraph,
     SessionTurn,
+    Submission,
     TeacherAction,
     TeacherTurn,
 )
+
+COURSES_DIR = Path(__file__).resolve().parents[2] / "courses"
+
+
+@functools.lru_cache(maxsize=None)
+def _load_cached(course_id: str) -> LoadedCourse:
+    return load_course(COURSES_DIR / course_id)
+
+
+def _course(course_id: str) -> LoadedCourse:
+    """Load `courses/<course_id>/course.json` once and cache it.
+
+    Only folder names directly under courses/ are accepted (no paths).
+    Raises HTTPException 404 naming the course otherwise.
+    """
+    folder = COURSES_DIR / course_id
+    if (
+        not course_id
+        or course_id != Path(course_id).name
+        or course_id in (".", "..")
+        or not folder.is_dir()
+    ):
+        raise HTTPException(status_code=404, detail=f"unknown course: {course_id}")
+    try:
+        return _load_cached(course_id)
+    except CourseError as e:
+        raise HTTPException(status_code=404, detail=f"unknown course: {course_id} ({e})")
+
 
 app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
@@ -108,9 +145,110 @@ def root(request: Request):
         return RedirectResponse("/visual/" + (f"?{query}" if query else ""))
     return {"status": "ok", "see": "/docs"}
 
-# Sessions are kept in-process for the demo. Production would persist to the
-# memory store keyed by session_id alongside graphs and learners.
-SESSIONS: dict[str, dict[str, Any]] = {}
+# Sessions are saved server-side (#139): one SQLite row per session on the data volume.
+# Routes read STORE at request time so tests can swap it; SESSIONS is the same default
+# store under its old name.
+STORE: SessionStore = store_from_env()
+SESSIONS = STORE
+
+SAVING_DOWN = "Saving is down, try again in a minute"
+
+
+# Minutes without an action before a saved session reads as paused (a placeholder; config, not code).
+SESSION_IDLE_MINUTES = float(os.environ.get("ADAPTIVE_LEARNING_SESSION_IDLE_MINUTES", "30"))
+
+
+def _is_paused(sess: dict) -> bool:
+    """True when the last saved action is older than the idle limit. The next action saves a new time."""
+    stamp = sess.get("updated_at")
+    if not stamp:
+        return False
+    last = datetime.fromisoformat(stamp)
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    return (now() - last).total_seconds() > SESSION_IDLE_MINUTES * 60
+
+
+def now() -> datetime:
+    """The clock for saved sessions; tests replace it."""
+    return datetime.now(timezone.utc)
+
+
+_session_locks: dict[str, threading.Lock] = {}
+_session_locks_guard = threading.Lock()
+
+
+def _lock_for(session_id: str) -> threading.Lock:
+    with _session_locks_guard:
+        return _session_locks.setdefault(session_id, threading.Lock())
+
+
+@contextmanager
+def session_lock(session_id: str):
+    """One request at a time per session (the site runs one machine): held from load through save,
+    so a concurrent duplicate waits, then finds the saved answer for its action id."""
+    lock = _lock_for(session_id)
+    with lock:
+        yield
+
+
+def _load_session(session_id: str) -> dict | None:
+    """The saved session, or None when the id is unknown. A store problem is a 503."""
+    try:
+        return STORE.get(session_id)
+    except StoreUnavailable:
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
+
+
+def _saved_answer(sess: dict, action_id: str | None):
+    """The answer saved for this action id, or None when it has not been seen."""
+    return (sess.get("actions") or {}).get(action_id) if action_id else None
+
+
+def _remember_action(sess: dict, action_id: str | None, answer: Any) -> None:
+    """Keep the answer for an action id (the last MAX_SAVED_ACTIONS), so a repeat can return it."""
+    if not action_id:
+        return
+    actions = sess.setdefault("actions", {})
+    actions.pop(action_id, None)
+    actions[action_id] = answer
+    while len(actions) > MAX_SAVED_ACTIONS:
+        del actions[next(iter(actions))]
+
+
+KEEP_TURNS = 8  # turns of the current piece a reopened page replays (placeholder)
+
+
+def _piece_key(sess: dict) -> str:
+    ts = sess.get("teacher_state")
+    if ts is not None:
+        return str(getattr(ts, "piece_id", "") or "")
+    st = sess.get("state")
+    step = st.get("current_step") if isinstance(st, dict) else None
+    return str(step or "")
+
+
+def _keep_turn(sess: dict, events: list[str]) -> None:
+    """Add a finished turn to what a reopened page replays.
+
+    A short reply (a help turn, a blocked note) must not push the lesson card out, so the turns of
+    the current piece are kept together, its first turn plus the latest ones, KEEP_TURNS in all; a new piece starts afresh.
+    """
+    piece = _piece_key(sess)
+    turns = sess.get("replay_turns") or []
+    if sess.get("replay_piece") != piece:
+        turns = []
+    turns = turns + [list(events)]
+    if len(turns) > KEEP_TURNS:  # keep the piece's first turn (the lesson card) and the latest ones
+        turns = turns[:1] + turns[-(KEEP_TURNS - 1):]
+    sess["replay_turns"], sess["replay_piece"] = turns, piece
+    sess["last_events"] = [e for t in turns for e in t]
+
+
+def _save_session(session_id: str, sess: dict) -> None:
+    """Save the whole session in one write (one transaction in SQLite)."""
+    sess["updated_at"] = now().isoformat()
+    STORE[session_id] = sess
 
 
 class StartSessionRequest(BaseModel):
@@ -139,9 +277,28 @@ def _seeded_learner(req: "StartSessionRequest") -> LearnerModel | None:
     )
 
 
+MAX_CODE_CHARS = 50_000
+
+
+MAX_ACTION_ID = 64
+MAX_SAVED_ACTIONS = 50  # per session: enough to catch a double tap, small enough to keep the row light
+_NOT_REPLAYED = ("thinking", "progress")  # live noise; a repeat gets the lesson and the turn end only
+
+
+class ActionRequest(BaseModel):
+    """Body of POST /agent/sessions/{id}/action. Unknown action or oversize code -> 422."""
+
+    action: Literal["run"]
+    course_id: str
+    milestone_id: str
+    code: str = Field(max_length=MAX_CODE_CHARS)
+    action_id: str | None = Field(default=None, max_length=MAX_ACTION_ID)  # a repeat changes nothing
+
+
 class RespondRequest(BaseModel):
     correct: bool
     notes: str = ""
+    action_id: str | None = Field(default=None, max_length=MAX_ACTION_ID)
 
 
 @app.get("/health")
@@ -322,6 +479,53 @@ def _agent_events(state: dict, message: str, meter: cost.CostMeter):
     return out.get("value")
 
 
+def _saved_format(user_id: str) -> str:
+    """The learner's saved format choice; the default when there is no user or no profile."""
+    if not user_id:
+        return FormatChoice.picture_text.value
+    profile = EvidenceStore().load_profile(user_id)
+    return (profile.format_choice if profile else FormatChoice.picture_text).value
+
+
+class FormatRequest(BaseModel):
+    """Only the choice. A user_id in the body is ignored: the session says who is tapping."""
+
+    format_choice: FormatChoice
+    action_id: str | None = Field(default=None, max_length=MAX_ACTION_ID)
+
+
+@app.post("/agent/sessions/{session_id}/format")
+def set_format(session_id: str, req: FormatRequest):
+    """The learner's tap. The only code path that writes LearnerProfile.format_choice (#154)."""
+    with session_lock(session_id):
+        return _set_format_locked(session_id, req)
+
+
+def _set_format_locked(session_id: str, req: FormatRequest):
+    sess = _load_session(session_id)
+    if sess is None:
+        raise HTTPException(status_code=404, detail="Unknown session")
+    seen = _saved_answer(sess, req.action_id)
+    if seen is not None:
+        return seen
+    sess["format_choice"] = req.format_choice.value
+    if sess.get("teacher_state") is not None:
+        sess["teacher_state"].format_choice = req.format_choice.value
+    answer = {"format_choice": req.format_choice.value}
+    _remember_action(sess, req.action_id, answer)
+    try:
+        _save_session(session_id, sess)  # first, so a store problem changes nothing
+    except StoreUnavailable:
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
+    user_id = sess.get("user_id", "")
+    if user_id:
+        evidence = EvidenceStore()
+        profile = evidence.load_profile(user_id) or LearnerProfile()
+        profile.format_choice = req.format_choice
+        evidence.save_profile(user_id, profile)
+    return answer
+
+
 @app.post("/agent/sessions/start_stream")
 def agent_start_session_stream(req: StartSessionRequest, request: Request):
     """Autonomous-mode session start: the model decides each move."""
@@ -329,6 +533,11 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
         return budget_exhausted_response()
     if not rate_limiter.check(client_ip(request)):
         return rate_limited_response()
+    try:
+        STORE.ping()  # before any model call or learner write
+    except StoreUnavailable:
+        ERRORS.record("/agent/sessions/start_stream", 503, "StoreUnavailable")
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
     stream_path = "/agent/sessions/start_stream"
 
     def event_stream():
@@ -402,19 +611,29 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                 "steps_taught": 0,
             }
             session_id = uuid.uuid4().hex[:12]
-            SESSIONS[session_id] = {
+            fmt = _saved_format(req.user_id)
+            yield _sse_event("profile", {"format_choice": fmt})
+            sess = {
                 "mode": "agent",
                 "user_id": req.user_id,
+                "format_choice": fmt,
                 "domain_id": req.domain_id,
                 "state": agent_state,
                 "cost_usd": 0.0,
             }
+            _save_session(session_id, sess)  # before the first teaching turn: no saving, no lesson
 
-            yield from _agent_events(
+            first_turn: list[str] = []
+            for event in _agent_events(
                 agent_state, kickoff_message(learner, graph), session_meter
-            )
+            ):
+                if not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):
+                    first_turn.append(event)
+                yield event
 
-            SESSIONS[session_id]["cost_usd"] = session_meter.total_usd
+            sess["cost_usd"] = session_meter.total_usd
+            _keep_turn(sess, first_turn)  # what a reopened page replays
+            _save_session(session_id, sess)
             yield _sse_event(
                 "session_ready",
                 {
@@ -423,6 +642,9 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                     "cost": _cost_summary(session_meter.total_usd),
                 },
             )
+        except StoreUnavailable:
+            ERRORS.record(stream_path, 503, "StoreUnavailable")
+            yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
         except ExternalCallError as e:
             ERRORS.record(stream_path, 502, type(e).__name__)
             yield _sse_event("error", e.to_payload())
@@ -433,17 +655,168 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
+# The run door stays shut until the sandbox (#103) lands; tests switch it on.
+RUN_ROUTE_ENABLED = False
+RUN_COUNT = 3
+run_limiter = RateLimiter(max_per_hour=60)  # own instance: separate from the session-start limit
+_run_slots = threading.Semaphore(2)  # at most 2 runs at once, so hung code can't stall other routes
+
+
+@app.post("/agent/sessions/{session_id}/action")
+def agent_action(session_id: str, req: ActionRequest, request: Request):
+    """Run the learner's code against a milestone's tests (3 runs) and report what passed."""
+    with session_lock(session_id):
+        return _action_locked(session_id, req, request)
+
+
+def _action_locked(session_id: str, req: ActionRequest, request: Request):
+    sess = _load_session(session_id)
+    if sess is None or sess.get("mode") != "agent":
+        raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+    if not RUN_ROUTE_ENABLED:
+        raise HTTPException(status_code=403, detail="running code is switched off here")
+    seen = _saved_answer(sess, req.action_id)
+    if seen is not None:  # a double tap: same answer, nothing counted, no run budget used
+        return seen
+    if not run_limiter.check(client_ip(request)):
+        raise HTTPException(status_code=429, detail="too many runs this hour")
+    course = _course(req.course_id)
+    milestone = next((m for m in course.milestones if m.id == req.milestone_id), None)
+    if milestone is None:
+        raise HTTPException(status_code=404, detail=f"unknown milestone: {req.milestone_id}")
+    if not _run_slots.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="busy, try again")
+    try:
+        submission = Submission(
+            id=str(uuid.uuid4()),
+            task_id=milestone.task.id,
+            learner_id=sess.get("user_id") or "anonymous",
+            content=req.code,
+            ts=datetime.now(timezone.utc),
+        )
+        try:
+            result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
+        except CourseError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+    finally:
+        _run_slots.release()
+
+    timed_out = any(f.test == "(timeout)" for f in result.failures)
+    if timed_out or result.total == 0:
+        tests_total, tests_passed = None, 0
+    else:
+        tests_total = result.total // RUN_COUNT
+        failed = len({f.test for f in result.failures})
+        tests_passed = max(0, tests_total - failed)
+
+    runs = sess.setdefault("runs", {})
+    entry = runs.setdefault(submission.task_id, {"count": 0})
+    entry["count"] += 1
+    entry["last_result"] = result
+    entry["last_code"] = req.code
+    sess["last_run_task"] = submission.task_id
+    if sess.get("teacher_state") is not None:
+        sess["teacher_state"].record_run(tests_passed if tests_total is not None else None, tests_total)
+    answer = {
+        "result": result.model_dump(),
+        "tests_passed": tests_passed,
+        "tests_total": tests_total,
+        "run_count": entry["count"],
+    }
+    _remember_action(sess, req.action_id, answer)
+    try:
+        _save_session(session_id, sess)
+    except StoreUnavailable:
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
+    return answer
+
+
+def _last_result(sess: dict) -> dict | None:
+    runs = sess.get("runs") or {}
+    entry = runs.get(sess.get("last_run_task"))
+    if entry is None and runs:
+        entry = list(runs.values())[-1]
+    result = (entry or {}).get("last_result")
+    return result.model_dump() if result is not None else None
+
+
+@app.get("/agent/sessions/{session_id}")
+def get_session(session_id: str):
+    """What a reopened page needs: piece, rung, hint count, run count, last result, paused."""
+    sess = _load_session(session_id)
+    if sess is None or sess.get("mode") != "agent":
+        raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+    ts = sess.get("teacher_state")
+    runs = sess.get("runs") or {}
+    return {
+        "piece": ts.piece_id if ts is not None else "",
+        "rung": ts.rung_allowed if ts is not None else 0,
+        "hints": len(ts.hints) if ts is not None else 0,
+        "runs": ts.runs if ts is not None else sum(e.get("count", 0) for e in runs.values()),
+        "last_result": _last_result(sess),
+        "paused": _is_paused(sess),
+        "format_choice": sess.get("format_choice"),
+        "last_events": sess.get("last_events") or [],
+    }
+
+
 @app.post("/agent/sessions/{session_id}/respond_stream")
 def agent_respond_stream(session_id: str, req: RespondRequest):
     """Autonomous-mode learner answer: the model decides what happens next."""
-    sess = SESSIONS.get(session_id)
+    # Checked here without the lock so a bad id or a double tap answers at once. The stream
+    # itself takes the session lock only once it starts running: a lock taken here would never
+    # be released if the client left before the stream began.
+    sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail="Agent session not found")
+    seen = _saved_answer(sess, req.action_id)
+    if seen is not None:  # a double tap: replay the saved events, run nothing
+        return StreamingResponse(iter(seen), media_type="text/event-stream")
     if daily_budget_exhausted():
         return budget_exhausted_response()
     stream_path = "/agent/sessions/respond_stream"  # no session id in the log
 
     def event_stream():
+        nonlocal sess
+        recorded: list[str] = []
+        with session_lock(session_id):
+            try:
+                # Load again under the lock: another request may have saved since the check above.
+                sess = STORE.get(session_id)  # StoreUnavailable lands in the except below
+                if sess is None:
+                    yield _sse_event("error", {"message": "Agent session not found", "type": "NotFound"})
+                    return
+                again = _saved_answer(sess, req.action_id)
+                if again is not None:  # the same tap finished while this one waited
+                    yield from again
+                    return
+                done = False
+                try:
+                    for event in turn_events():
+                        if event.startswith("event: turn_done"):
+                            # The turn finished: save once, before the page hears it is done.
+                            _remember_action(sess, req.action_id, recorded + [event])
+                            _keep_turn(sess, recorded + [event])  # what a reopened page replays
+                            _save_session(session_id, sess)
+                            done = True
+                        elif not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):
+                            recorded.append(event)
+                        yield event
+                finally:
+                    if not done:
+                        # The reply failed, or the learner left mid-stream (the generator is closed),
+                        # after the answer was recorded (attempt, rung, evidence rows): keep the
+                        # session in step with the evidence. The action id is not claimed, so the
+                        # learner can try again; the page sends a new id per tap anyway.
+                        try:
+                            _save_session(session_id, sess)
+                        except StoreUnavailable:
+                            pass  # the turn reports its own error when it can
+            except StoreUnavailable:
+                ERRORS.record("/agent/sessions/respond_stream", 503, "StoreUnavailable")
+                yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
+
+    def turn_events():
         meter = cost.CostMeter()
         try:
             if sess.get("cost_usd", 0.0) >= PER_SESSION_USD_CAP:
@@ -485,6 +858,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     tstate = sess["teacher_state"] = TeacherState(
                         piece_id=piece,
                         user_id=sess.get("user_id", ""),
+                        format_choice=sess.get("format_choice", FormatChoice.picture_text.value),
                         concept_ids=[step.concept_id] if step is not None else [],
                     )
                     tstate.new_piece(piece)
@@ -502,6 +876,9 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 "turn_done",
                 {"status": "awaiting_learner", "cost": _cost_summary(sess["cost_usd"])},
             )
+        except StoreUnavailable:
+            ERRORS.record(stream_path, 503, "StoreUnavailable")
+            yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
         except ExternalCallError as e:
             ERRORS.record(stream_path, 502, type(e).__name__)
             yield _sse_event("error", e.to_payload())

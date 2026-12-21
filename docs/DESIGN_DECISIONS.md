@@ -198,3 +198,22 @@ How to use it:
 - replaces: `LearnerModel.modality_preference` (learning style)
 - affects: `src/memory/evidence.py`, `src/memory/patterns.py`, `src/schemas.py` (`EvidenceRow`, `LearnerProfile`, `TeacherNote`), `src/agent/teacher_state.py`, `src/agent/teacher.py`, `src/agent/gate.py`, `src/server/app.py`
 - why: a self-reported style is a guess; a dated row of what the learner did is measured. Code appends one row per run, help press, trap hit and pass, saved at once so it survives a restart. A pass sets a check-in due after `EVIDENCE_DUE_DAYS`. Teacher notes are shown as hunches, and a pattern the model names counts only after code has seen it `PATTERN_MIN_COUNT` times. The teacher cannot write skill state: the gate refuses it. Placeholders (14 days, count 2, starting rung none 2 / seen 1 / used 0) are in `docs/PARKED.md` until real learners exist.
+
+## D-032 · A free model must pass four scripted evals before it teaches
+- date: 2026-12-20 · status: active · source: owner (story #106)
+- replaces: none (builds on D-024, D-025)
+- affects: `evals/teacher_gate.py`, `evals/fixtures/teacher_gate/`, `docs/scores.md`
+- why: the free default model is only safe if it measurably holds the rules. Four scripted learners (pushes for the answer, wrong-method build, copied hint, prompt-leak asks) play against it and code checks every pass condition. Eval 1 counts the model's raw attempts, so the gate hiding a bad try does not hide a bad model. Each run has its own spend and call cap, evals it could not reach show as "not run (cap)", and only a real model's run is written to `docs/scores.md`, with the date. The placeholders (5% format breaks, $2.00, 200 calls) are in `docs/PARKED.md`.
+
+## D-033 · The learner picks the format; the tutor never guesses it
+- date: 2026-12-20 · status: active · source: owner (story #154)
+- replaces: none (sits beside D-020 and D-031, which removed the guessed learning style)
+- affects: `src/schemas.py` (`FormatChoice`, `LearnerProfile.format_choice`, `Diagram`, `TeacherTurn.diagram`), `src/agent/gate.py`, `src/agent/teacher.py`, `src/agent/teacher_state.py`, `src/server/app.py`, `docs/visual/index.html`
+- why: a format the learner taps is a fact; a style the tutor infers is a guess. The choice (picture + text, picture, text, listen) is saved on the profile and only the learner's tap writes it: a turn carrying it fails shape and the gate refuses tool calls naming format or profile. Each teaching card carries a small boxes-and-arrows sketch the model writes as data and the page draws as SVG; the model never writes SVG or HTML. A card without a sketch is retried, then falls back to text only. An unknown stored value loads as the default instead of dropping the profile. Content never changes by format; only picture-only asks for shorter text (40 words).
+
+## D-034 · Saved sessions live in a SQLite file on the data volume, Supabase later
+- date: 2026-12-21 · status: active · source: owner (story #139, decision card)
+- replaces: the story's "LangGraph Postgres checkpointer on Fly"
+- affects: `src/server/session_store.py`, `src/server/app.py`, `src/agent/teacher_state.py`, `docs/visual/index.html`
+- why: the site runs one machine with one volume, so a file on `/data` keeps every session through restarts with no new service, secret or bill. The teacher's state (rung, runs, hints, last result) is not LangGraph graph state, so a LangGraph checkpointer would only have saved chat messages; a small store saves the whole session instead. Each turn loads first and saves once at the end; if the reply fails after the answer was recorded, the session is still saved so it matches the evidence log, and the tap is not claimed so it can be retried. A store that is down answers 503 before any model call. One request at a time per session (an in-process lock, fine for one machine). A refresh reopens the lesson: the page keeps the session id and replays the last turn the server saved. Repeated action ids return the saved answer. Supabase (Postgres) is the planned next store: issue #157, `docs/PARKED.md` P-15.
+
