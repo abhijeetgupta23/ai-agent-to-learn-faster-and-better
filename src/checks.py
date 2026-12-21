@@ -88,6 +88,7 @@ class LocalRunner:
 
 BOX_MEMORY_MB = 512
 BOX_CPU = 1
+BOX_SETUP_S = 60  # spare time on the box beyond the runs themselves
 BOX_DIR = "/work"
 MAX_REPORT_BYTES = 1_000_000
 PYTEST_PIN = "pytest==8.3.4"
@@ -119,6 +120,21 @@ def _timeout_types(modal) -> tuple[type, ...]:
     return tuple(t for t in found if isinstance(t, type) and issubclass(t, BaseException))
 
 
+def _stop_types(modal) -> tuple[type, ...]:
+    exc = getattr(modal, "exception", None)
+    found = [getattr(exc, "SandboxTerminatedError", None)]
+    return tuple(t for t in found if isinstance(t, type) and issubclass(t, BaseException))
+
+
+def _timeout(timeout: int, i: int) -> TestFailure:
+    return TestFailure(test="(timeout)", message=f"timeout after {timeout}s (run {i + 1})")
+
+
+def _stopped() -> TestFailure:
+    return TestFailure(test="(stopped)",
+                       message="the sandbox stopped the code: memory, process or time limit")
+
+
 class ModalRunner:
     """One throwaway Modal box per call: no network, no secrets, capped, always terminated."""
 
@@ -129,6 +145,7 @@ class ModalRunner:
         except ImportError as e:
             raise RunUnavailable("Run unavailable: sandbox provider is not installed") from e
         timeouts = _timeout_types(modal)
+        self._stop_types = _stop_types(modal)
         box = None
         try:
             try:
@@ -136,7 +153,7 @@ class ModalRunner:
                 image = modal.Image.debian_slim().pip_install(PYTEST_PIN)
                 box = modal.Sandbox.create(app=app, image=image, block_network=True,
                                            memory=(BOX_MEMORY_MB, BOX_MEMORY_MB), cpu=(BOX_CPU, BOX_CPU),
-                                           timeout=timeout)  # (request, hard limit)
+                                           timeout=runs * timeout + BOX_SETUP_S)  # (request, hard limit)
             except Exception as e:
                 raise RunUnavailable("Run unavailable: could not start the sandbox") from e
             return self._run_in_box(box, timeouts, test_files, submission_file, content,
@@ -170,14 +187,27 @@ class ModalRunner:
                 proc = box.exec("python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
                                 f"--junitxml={report}", *names,
                                 workdir=BOX_DIR, timeout=timeout)
-                proc.wait()
-            except timeouts:
-                failures.append(TestFailure(test="(timeout)",
-                                            message=f"timeout after {timeout}s (run {i + 1})"))
+                code = proc.wait()
+            except timeouts as e:
+                if self._box_stopped(box, e):
+                    failures.append(_stopped())
+                else:
+                    failures.append(_timeout(timeout, i))
+                break
+            except Exception as e:
+                if self._box_stopped(box, e):
+                    failures.append(_stopped())
+                    break
+                raise
+            if code == -1:  # modal reports an exec timeout as -1, it does not raise
+                failures.append(_timeout(timeout, i))
                 break
             try:
                 raw = self._read(box, report)
-            except Exception:
+            except Exception as e:
+                if self._box_stopped(box, e):
+                    failures.append(_stopped())
+                    break
                 raw = None
             unknown: list[str] = []
             try:
@@ -202,6 +232,15 @@ class ModalRunner:
                         f"report does not match the tests sent: {note}")
         passed, total = _aggregate(outcomes, failures)
         return passed, total, failures
+
+    def _box_stopped(self, box, err: Exception) -> bool:
+        """True if the box itself is gone (killed or past its own limit), not just one exec."""
+        if isinstance(err, self._stop_types):
+            return True
+        try:
+            return box.poll() is not None
+        except Exception:
+            return False
 
     # modal >= 1.6 removed Sandbox.open(); files go through Sandbox.filesystem.
     @staticmethod
