@@ -153,6 +153,21 @@ SESSIONS = STORE
 SAVING_DOWN = "Saving is down, try again in a minute"
 
 
+# Minutes without an action before a saved session reads as paused (a placeholder; config, not code).
+SESSION_IDLE_MINUTES = float(os.environ.get("ADAPTIVE_LEARNING_SESSION_IDLE_MINUTES", "30"))
+
+
+def _is_paused(sess: dict) -> bool:
+    """True when the last saved action is older than the idle limit. The next action saves a new time."""
+    stamp = sess.get("updated_at")
+    if not stamp:
+        return False
+    last = datetime.fromisoformat(stamp)
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    return (now() - last).total_seconds() > SESSION_IDLE_MINUTES * 60
+
+
 def now() -> datetime:
     """The clock for saved sessions; tests replace it."""
     return datetime.now(timezone.utc)
@@ -671,7 +686,7 @@ def get_session(session_id: str):
         "hints": len(ts.hints) if ts is not None else 0,
         "runs": ts.runs if ts is not None else sum(e.get("count", 0) for e in runs.values()),
         "last_result": _last_result(sess),
-        "paused": False,
+        "paused": _is_paused(sess),
     }
 
 
