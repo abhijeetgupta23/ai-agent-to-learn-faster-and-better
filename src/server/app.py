@@ -389,6 +389,34 @@ def _next_planned_step(state: dict):
     return workflow.steps[done] if done < len(workflow.steps) else None
 
 
+LESSON_CONTEXT_MAX = 1500
+
+
+def _lesson_context(artifact: dict) -> str:
+    """Short digest of the lesson just shown, so the teacher can follow it up."""
+    if not isinstance(artifact, dict):
+        return ""
+    parts = [str(artifact.get("title") or "")]
+    kind = artifact.get("type")
+    if kind == "socratic":
+        parts.append(str(artifact.get("opening") or ""))
+        parts += [str(t.get("text") or "") for t in artifact.get("dialogue") or []
+                  if isinstance(t, dict) and t.get("role") == "agent"]
+        parts.append(str(artifact.get("target_insight") or ""))
+    elif kind == "reading":
+        parts += [str(k) for k in artifact.get("key_takeaways") or []]
+    elif kind == "interactive":
+        parts.append(str(artifact.get("intro") or ""))
+        parts += [str(q.get("question") or "") for q in artifact.get("questions") or []
+                  if isinstance(q, dict)]
+    return "\n".join(x for x in parts if x)[:LESSON_CONTEXT_MAX]
+
+
+def _save_lesson_context(state: dict, event_type: str, payload: dict) -> None:
+    if event_type == "artifact" and isinstance(payload, dict) and isinstance(state, dict):
+        state["lesson_context"] = _lesson_context(payload.get("artifact"))
+
+
 def _advance_events(state: dict, step, meter: cost.CostMeter):
     """Code moves the lesson on: teach the next planned step with the same tool v1 used.
 
@@ -403,6 +431,7 @@ def _advance_events(state: dict, step, meter: cost.CostMeter):
         "agent", lambda: _execute_tool("teach", args, state, lambda t, p: events.append((t, p))), meter
     )
     for t, p in events:
+        _save_lesson_context(state, t, p)
         yield _sse_event(t, p)
 
 
@@ -478,7 +507,8 @@ def _agent_events(state: dict, message: str, meter: cost.CostMeter):
                 lambda kind, delta: q.put(("delta", kind, delta))
             ):
                 out["value"] = run_agent_turn(
-                    state, message, lambda t, p: q.put(("event", t, p))
+                    state, message,
+                    lambda t, p: (_save_lesson_context(state, t, p), q.put(("event", t, p))),
                 )
         except BaseException as e:  # re-raised on the generator side
             out["error"] = e
@@ -904,7 +934,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 )
                 tstate.new_piece(piece)
             yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
-            nxt = _next_planned_step(sess["state"]) if req.correct else None
+            nxt = _next_planned_step(sess["state"]) if req.correct and not (notes or "").strip() else None
             if nxt is not None:
                 yield from _advance_events(sess["state"], nxt, meter)
                 sess["teacher_state"] = None  # the next reply starts the gate afresh on the new piece
@@ -915,6 +945,9 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 )
                 return
             context = str(sess["state"].get("current_step") or "")
+            lesson_ctx = sess["state"].get("lesson_context")
+            if lesson_ctx:
+                context = context + "\n" + lesson_ctx
             try:
                 turn = yield from _thinking_events(
                     "agent", lambda: run_teacher_turn(tstate, message, context=context), meter
