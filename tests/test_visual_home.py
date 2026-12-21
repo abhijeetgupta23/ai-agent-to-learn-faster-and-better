@@ -244,11 +244,9 @@ def test_start_reveals_the_lesson_area():
 
 
 # ---------- no name UI ----------
-def test_no_name_ui_and_learner_id_is_a_hidden_alice_default():
-    user = _by_id("user")
-    assert user.tag == "input"
-    assert user.attrs.get("type") == "hidden"
-    assert user.attrs.get("value") == "alice"
+def test_no_name_ui_and_no_shared_learner_id():
+    # #171: no hidden shared "alice"; each browser gets its own id from visitorId().
+    assert "alice" not in HTML
     assert not [e for e in _all() if e.tag == "label" and e.attrs.get("for") == "user"]
     visible_text_inputs = [
         e for e in _all()
@@ -262,12 +260,9 @@ def test_no_name_ui_and_learner_id_is_a_hidden_alice_default():
     assert not change
 
 
-def test_start_session_reads_user_and_run_featured_sets_it():
-    assert re.search(r"""getElementById\(\s*["']user["']\s*\)\.value""", _fn_body("startSession"))
-    assert re.search(
-        r"""getElementById\(\s*["']user["']\s*\)\.value\s*=\s*f\.user_id""",
-        _fn_body("runFeatured"),
-    )
+def test_start_session_uses_visitor_id_and_run_featured_passes_the_demo_id():
+    assert "visitorId()" in _fn_body("startSession")
+    assert "f.user_id" in _fn_body("runFeatured")
 
 
 # ---------- failure case: running session ----------
