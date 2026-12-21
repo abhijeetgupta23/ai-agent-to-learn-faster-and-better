@@ -103,6 +103,6 @@ Parked from #154. Listen uses the browser's built-in voice and hides when none e
 Parked from #139. Sessions are saved in `sessions.sqlite` on the one Fly volume. Move to Supabase (Postgres) before a second machine or outside learners, whichever comes first (issue #157, owner's ask). Sessions are kept forever for now and a learner cannot delete one; a retention period and a delete button wait for accounts. The run's last code is saved unredacted in the session row. The 30-minute idle limit is a placeholder. Done when: Supabase holds sessions, and retention and delete exist.
 
 
-## P-16 · Model gateway: placeholders, per-person cap, workspace, one machine
+## P-17 · Model gateway: placeholders, per-person cap, workspace, one machine
 
 Parked from #162. `GATEWAY_RUN_USD_CAP` (0.05) and `GATEWAY_RUN_MAX_CALLS` (20) are placeholders, unmeasured. There is no per-person monthly cap, only the per-Run caps and the daily global budget. A Run's workspace is not persistent: each box starts empty. Run tokens live in the web process memory, so this works on one machine only; a second machine needs a shared token store. Done when: real Runs show what a model-calling piece costs, accounts exist, and a second machine is planned.
