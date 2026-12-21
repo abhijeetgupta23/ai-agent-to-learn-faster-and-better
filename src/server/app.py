@@ -216,6 +216,35 @@ def _remember_action(sess: dict, action_id: str | None, answer: Any) -> None:
         del actions[next(iter(actions))]
 
 
+KEEP_TURNS = 8  # turns of the current piece a reopened page replays (placeholder)
+
+
+def _piece_key(sess: dict) -> str:
+    ts = sess.get("teacher_state")
+    if ts is not None:
+        return str(getattr(ts, "piece_id", "") or "")
+    st = sess.get("state")
+    step = st.get("current_step") if isinstance(st, dict) else None
+    return str(step or "")
+
+
+def _keep_turn(sess: dict, events: list[str]) -> None:
+    """Add a finished turn to what a reopened page replays.
+
+    A short reply (a help turn, a blocked note) must not push the lesson card out, so the turns of
+    the current piece are kept together, its first turn plus the latest ones, KEEP_TURNS in all; a new piece starts afresh.
+    """
+    piece = _piece_key(sess)
+    turns = sess.get("replay_turns") or []
+    if sess.get("replay_piece") != piece:
+        turns = []
+    turns = turns + [list(events)]
+    if len(turns) > KEEP_TURNS:  # keep the piece's first turn (the lesson card) and the latest ones
+        turns = turns[:1] + turns[-(KEEP_TURNS - 1):]
+    sess["replay_turns"], sess["replay_piece"] = turns, piece
+    sess["last_events"] = [e for t in turns for e in t]
+
+
 def _save_session(session_id: str, sess: dict) -> None:
     """Save the whole session in one write (one transaction in SQLite)."""
     sess["updated_at"] = now().isoformat()
@@ -603,7 +632,7 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                 yield event
 
             sess["cost_usd"] = session_meter.total_usd
-            sess["last_events"] = first_turn  # what a reopened page replays
+            _keep_turn(sess, first_turn)  # what a reopened page replays
             _save_session(session_id, sess)
             yield _sse_event(
                 "session_ready",
@@ -766,7 +795,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     if event.startswith("event: turn_done"):
                         # The turn finished: save once, before the page hears it is done.
                         _remember_action(sess, req.action_id, recorded + [event])
-                        sess["last_events"] = recorded + [event]  # what a reopened page replays
+                        _keep_turn(sess, recorded + [event])  # what a reopened page replays
                         _save_session(session_id, sess)
                         done = True
                     elif not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):

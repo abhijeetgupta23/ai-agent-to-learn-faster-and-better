@@ -111,3 +111,22 @@ def test_a_late_restore_cannot_replace_a_new_lesson():
     assert "restoreGen++" in start and "restoreGen++" in reset
     after_fetch = restore[restore.index("await fetch("):]
     assert after_fetch.index("gen !== restoreGen") < after_fetch.index("currentSessionId = id")
+
+
+def test_a_short_reply_keeps_the_lesson_card_for_reopening():
+    # Round 4, P2: a help turn or a blocked note replaced the saved lesson card.
+    s = _session()
+    lesson = ["event: teacher_turn\ndata: {\"text\": \"lesson\"}\n\n", "event: turn_done\ndata: {}\n\n"]
+    app_mod._keep_turn(s, lesson)
+    app_mod._keep_turn(s, ["event: teacher_turn\ndata: {\"text\": \"hint\"}\n\n", "event: turn_done\ndata: {}\n\n"])
+    assert s["last_events"][:2] == lesson and "hint" in s["last_events"][2]
+    for i in range(20):
+        app_mod._keep_turn(s, [f"event: teacher_turn\ndata: {{\"text\": \"t{i}\"}}\n\n"])
+    assert s["last_events"][:2] == lesson  # the first card of the piece stays
+    assert len(s["replay_turns"]) == app_mod.KEEP_TURNS and "t19" in s["last_events"][-1]
+    s["teacher_state"].piece_id = "p2"  # a new piece starts afresh
+    app_mod._keep_turn(s, ["event: teacher_turn\ndata: {\"text\": \"next piece\"}\n\n"])
+    assert len(s["last_events"]) == 1 and "next piece" in s["last_events"][0]
+    page = (Path(__file__).resolve().parents[1] / "docs" / "visual" / "index.html").read_text()
+    restore = page[page.index("async function restoreSession()"):]
+    assert 'querySelectorAll("#feed .respond")' in restore  # only the latest card keeps its controls

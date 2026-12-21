@@ -344,7 +344,7 @@ tap ─► load session (404 if unknown, 503 if saving is down) ─► teacher t
 | Store | `src/server/session_store.py` | `SqliteSessionStore` (file on `/data`), `MemorySessionStore` (tests); dict-like `store[id]`, `get`, `put`, `list_for` |
 | Path | `ADAPTIVE_LEARNING_SESSION_DB` | default `$ADAPTIVE_LEARNING_STORE_DIR/sessions.sqlite`; `:memory:` for a memory store |
 | Teacher state | `TeacherState.to_dict()` / `from_dict()` | rung, runs, hints, last result, format, history |
-| Read | `GET /agent/sessions/{id}` | piece, rung, hints, runs, last result, paused |
+| Read | `GET /agent/sessions/{id}` | piece, rung, hints, runs, last result, paused, and the turns of the current piece (its first card plus the latest, 8 in all) for a refresh to replay |
 | Double taps | `action_id` on respond, action, format | last 50 ids kept with their answer |
 | Idle | `ADAPTIVE_LEARNING_SESSION_IDLE_MINUTES` (30, placeholder) | reads as paused; the next action resumes |
 

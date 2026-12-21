@@ -2028,6 +2028,10 @@ async function restoreSession() {
     ["split", "feed"].forEach(el => { document.getElementById(el).hidden = false; });
     if (saved.format_choice) dispatch("profile", { format_choice: saved.format_choice });
     for (const ev of saved.last_events) handleSSE(ev);
+    // Earlier turns of the piece come back too; only the latest card keeps its answer controls,
+    // as in a live lesson where the learner already answered the earlier ones.
+    const controls = document.querySelectorAll("#feed .respond");
+    controls.forEach((r, i) => { if (i < controls.length - 1) r.remove(); });
     setStatus("Your turn");
     window.scrollTo(0, 0);
   } catch (e) {
