@@ -479,7 +479,6 @@
       <p class="field-q" id="pick-q">What do you want to learn?</p>
       <div class="chips" id="domain-chips" role="group" aria-labelledby="pick-q"></div>
       <div class="row">
-        <input type="hidden" id="user" name="user" value="alice">
         <input type="hidden" id="domain" value="ai" />
         <button class="primary" id="start" onclick="startSession()">Start learning</button>
       </div>
@@ -682,6 +681,21 @@ function showView(name) {
 // case_04) verbatim, so the live demo shows the same decisions the judges
 // score 6/6.
 let pendingSeed = null;
+let pendingDemoId = null; // a featured demo's own id; never stored, never reused
+const LEARNER_KEY = "lf_learner_id";
+// other keys (demo token, session) write through here; the learner id is written only in visitorId()
+function storeSet(k, v) { Storage.prototype.setItem.call(localStorage, k, v); }
+function visitorId() {
+  try {
+    const kept = localStorage.getItem(LEARNER_KEY);
+    if (kept) return kept;
+  } catch (e) { /* storage blocked: fall through to a fresh id */ }
+  const b = new Uint8Array(8);
+  crypto.getRandomValues(b);
+  const id = "learner-" + Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+  try { localStorage.setItem(LEARNER_KEY, id); } catch (e) { /* page-lifetime only */ }
+  return id;
+}
 const FEATURED = [
   { // prerequisite backfill (AI)
     user_id: "demo-prereq", domain_id: "ai",
@@ -737,7 +751,7 @@ function runFeatured(i) {
   if (document.getElementById("start").disabled) return; // a session is already starting/running
   const f = FEATURED[i];
   showView("learn");
-  document.getElementById("user").value = f.user_id;
+  pendingDemoId = f.user_id;
   document.getElementById("domain").value = f.domain_id;
   document.querySelectorAll("#domain-chips .chip").forEach(c =>
     c.setAttribute("aria-pressed", c.dataset.domain === f.domain_id ? "true" : "false"));
@@ -924,7 +938,7 @@ function renderEvals(d) {
 const DEMO_TOKEN = (() => {
   const fromUrl = new URLSearchParams(location.search).get("token");
   try {
-    if (fromUrl) { localStorage.setItem("demo_token", fromUrl); return fromUrl; }
+    if (fromUrl) { storeSet("demo_token", fromUrl); return fromUrl; }
     return localStorage.getItem("demo_token") || "";
   } catch (e) { return fromUrl || ""; }
 })();
@@ -933,10 +947,10 @@ function authHeaders(h) { return DEMO_TOKEN ? { ...h, "X-Demo-Token": DEMO_TOKEN
 
 // The open lesson survives a refresh: its id is kept here and reopened on load.
 const SESSION_KEY = "lf.session";
-function rememberSession(id) { try { localStorage.setItem(SESSION_KEY, id); } catch (e) {} }
+function rememberSession(id) { try { storeSet(SESSION_KEY, id); } catch (e) {} }
 function forgetSession() { try { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY + ".piece"); } catch (e) {} }
 // The card's heading ("piece 3 of 6") comes from the plan, which a later turn does not resend.
-function rememberPiece() { try { localStorage.setItem(SESSION_KEY + ".piece", JSON.stringify({ lastStep, totalSteps })); } catch (e) {} }
+function rememberPiece() { try { storeSet(SESSION_KEY + ".piece", JSON.stringify({ lastStep, totalSteps })); } catch (e) {} }
 
 function setStatus(s) { document.getElementById("status").textContent = s; }
 let streamCtl = null; // lets "change topic" stop a stream that is still running
@@ -945,7 +959,7 @@ function resetToSetup() {
   forgetSession();
   if (streamCtl) { streamCtl.abort(); streamCtl = null; }
   // a queued format tap belongs to the abandoned session
-  currentSessionId = null; totalSteps = 0; pendingSeed = null; pendingFormat = null;
+  currentSessionId = null; totalSteps = 0; pendingSeed = null; pendingDemoId = null; pendingFormat = null;
   if ("speechSynthesis" in window) window.speechSynthesis.cancel(); // Listen stops with its lesson
   setThinking(null);
   document.getElementById("feed").innerHTML = "";
@@ -1753,7 +1767,8 @@ function startSession() {
   if ("speechSynthesis" in window) window.speechSynthesis.cancel(); // a new session starts silent
   setStatus("connecting…");
 
-  const user = document.getElementById("user").value || "learner";
+  const user = pendingSeed && pendingDemoId ? pendingDemoId : visitorId();
+  pendingDemoId = null;
   const domain = document.getElementById("domain").value || "ai";
 
   // Swap the home for the lesson area; the header shows status and "change topic".
