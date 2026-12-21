@@ -172,8 +172,15 @@ def clock(monkeypatch):
     return state
 
 
-def test_conflict_error_is_a_stopped_failure_and_box_is_terminated(modal_env, clock):
+def test_conflict_error_is_a_stopped_failure_and_box_is_terminated(modal_env, monkeypatch, clock):
     modal_env.exec_error = _conflict_type()("Modal Sandbox is shutting down.")
+    real_exec = FakeSandbox.exec
+
+    def counting_exec(self, *cmd, **kw):
+        self.execs.append(cmd)  # the fake raises exec_error before recording, so count here
+        return real_exec(self, *cmd, **kw)
+
+    monkeypatch.setattr(FakeSandbox, "exec", counting_exec)
     _, _, failures = _run("x = 1\n", runs=3)
     stopped = [f for f in failures if f.test == "(stopped)"]
     assert stopped and isinstance(stopped[0], TestFailure)
