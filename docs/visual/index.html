@@ -2032,6 +2032,10 @@ async function restoreSession() {
     // as in a live lesson where the learner already answered the earlier ones.
     const controls = document.querySelectorAll("#feed .respond");
     controls.forEach((r, i) => { if (i < controls.length - 1) r.remove(); });
+    // Quizzes and buttons on those earlier turns were already answered: replayed, they would be
+    // live again and count twice, so everything but the latest interactive item is made inert.
+    const live = [...document.getElementById("feed").children].filter(el => el.querySelector("button, input, textarea"));
+    live.slice(0, -1).forEach(el => { el.inert = true; });
     setStatus("Your turn");
     window.scrollTo(0, 0);
   } catch (e) {

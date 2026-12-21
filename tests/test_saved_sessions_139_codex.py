@@ -130,3 +130,39 @@ def test_a_short_reply_keeps_the_lesson_card_for_reopening():
     page = (Path(__file__).resolve().parents[1] / "docs" / "visual" / "index.html").read_text()
     restore = page[page.index("async function restoreSession()"):]
     assert 'querySelectorAll("#feed .respond")' in restore  # only the latest card keeps its controls
+
+
+def test_leaving_mid_stream_still_saves_the_recorded_answer(monkeypatch):
+    # Round 5, P2: a refresh after the answer was recorded but before turn_done lost the runs/rung.
+    import asyncio
+    import gc
+
+    store = MemorySessionStore()
+    monkeypatch.setattr(app_mod, "STORE", store)
+    monkeypatch.setattr(app_mod, "TEACHER_VERSION", "v2")
+    monkeypatch.setattr(app_mod, "run_teacher_turn", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("never reached")))
+    store["s1"] = _session()  # runs=2, rung 2
+    resp = app_mod.agent_respond_stream("s1", app_mod.RespondRequest(correct=False, action_id="t1"))
+
+    async def first_event_then_leave(it):
+        await it.__anext__()
+        await it.aclose()
+
+    asyncio.run(first_event_then_leave(resp.body_iterator))
+    del resp
+    gc.collect()
+    ts = store.get("s1")["teacher_state"]
+    assert ts.runs == 3 and ts.rung_allowed == 3
+    lock = app_mod._lock_for("s1")
+    assert lock.acquire(timeout=2)
+    lock.release()
+
+
+def test_replayed_earlier_turns_are_not_answerable_again():
+    # Round 5, P2: a replayed, already-answered quiz came back live and could count twice.
+    page = (Path(__file__).resolve().parents[1] / "docs" / "visual" / "index.html").read_text()
+    restore = page[page.index("async function restoreSession()"):]
+    restore = restore[:restore.index("\n}\n")]
+    replay = restore.index("for (const ev of saved.last_events)")
+    assert restore.index(".inert = true", replay) > replay
+    assert "slice(0, -1)" in restore  # the latest item keeps its controls
