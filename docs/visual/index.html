@@ -426,6 +426,58 @@
     .s { padding: 72px 0; }
     .board-col { position: static; max-height: none; }
   }
+
+  /* Code course: the work screen (brief, editor, Run, tests) beside the tutor panel */
+  .doors { margin: 28px 0 0; }
+  .doors[hidden] { display: none; }
+  .doors-h { margin: 0 0 6px; font-weight: 600; color: var(--chalk-ink-2); font-size: 16px; }
+  .course-door { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent;
+    box-shadow: inset 4px 0 0 var(--chalk); color: var(--chalk-ink); padding: 0 12px; min-height: 48px; cursor: pointer;
+    font: 600 18px "Source Sans 3", system-ui, sans-serif; transition: background-color .12s; }
+  .course-door:hover { background: var(--board-2); }
+  .course-door:focus-visible { outline-color: var(--chalk); }
+  .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 492px); min-height: 70vh; }
+  .work[hidden] { display: none; }
+  .work-main { padding: 24px var(--gutter) 56px; min-width: 0; }
+  .work-h { font-size: clamp(28px, 4vw, 36px); line-height: 1.1; margin: 0 0 16px; }
+  .brief { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 24px; }
+  .brief-cell { background: var(--paper-2); padding: 12px; font-size: 17px; line-height: 1.4; }
+  .brief h3 { font: 600 13px "Source Sans 3", system-ui, sans-serif; color: var(--ink-2); margin: 0 0 2px; }
+  .brief p { margin: 0; }
+  .editor { display: flex; border: 2px solid var(--ink-2); background: #fff; height: 336px; min-height: 120px; }
+  .gutter { flex: none; min-width: 42px; padding: 8px 8px 8px 0; margin: 0; overflow: hidden; background: var(--paper-2);
+    color: var(--ink-2); text-align: right; white-space: pre; user-select: none;
+    font: 15px/22px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+  #code { flex: 1; min-width: 0; border: 0; resize: none; outline: none; padding: 8px 10px; background: #fff; color: var(--ink);
+    white-space: pre; overflow: auto; tab-size: 4;
+    font: 15px/22px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+  .editor:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .run-row { display: flex; align-items: center; gap: 16px; margin: 16px 0; }
+  #run, #next-milestone { background: var(--board); color: var(--on-board); border: 0; border-radius: 0; padding: 0 28px;
+    min-height: 48px; font-size: 18px; font-weight: 700; cursor: pointer; }
+  #run:hover, #next-milestone:hover { background: var(--board-d); }
+  #run:disabled { opacity: .6; cursor: not-allowed; }
+  #tests-count { font-weight: 700; }
+  #tests { list-style: none; margin: 0; padding: 0; }
+  #tests li { padding: 8px 12px; margin: 0 0 4px; background: var(--paper-2); overflow-wrap: anywhere; font-size: 16px;
+    display: grid; grid-template-columns: 1.4em minmax(0, 1fr); }
+  #tests li.note { display: block; }
+  #tests .mark { font-weight: 700; }
+  #tests li.pass .mark { color: var(--good); }
+  #tests li.fail .mark { color: var(--bad); }
+  #tests li.idle .mark { color: var(--muted); }
+  #tests .msg { display: block; grid-column: 2; font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--ink-2);
+    white-space: pre-wrap; overflow-wrap: anywhere; }
+  #tests li.note { color: var(--ink-2); }
+  .work-side { background: var(--board); color: var(--chalk-ink); padding: 24px var(--gutter); }
+  .work-side h2 { font-size: 24px; margin: 0 0 12px; }
+  #tutor-text { margin: 0; color: var(--chalk-ink-2); font-size: 17px; white-space: pre-wrap; }
+  #next-milestone { margin-top: 16px; }
+  #next-milestone[hidden] { display: none; }
+  @media (max-width: 900px) {
+    .work { grid-template-columns: 1fr; }
+    .brief { grid-template-columns: 1fr; }
+  }
   /* Phone */
   @media (max-width: 600px) {
     .steps { grid-template-columns: 1fr; gap: 14px; }
@@ -495,6 +547,10 @@
         <button class="primary" id="start" onclick="startSession()">Start learning</button>
       </div>
       <p class="hint">No account needed.</p>
+      <div class="doors" id="doors" hidden="">
+        <p class="doors-h" id="doors-h">Or build a real project</p>
+        <div id="door-list" role="group" aria-labelledby="doors-h"></div>
+      </div>
       <ol class="steps" aria-label="How it works">
         <li><svg aria-hidden="true" viewBox="0 0 44 44"><rect x="7" y="7" width="30" height="30"/><path d="M14 17h16M14 24h11M14 31h7"/></svg>Pick a subject</li>
         <li><svg aria-hidden="true" viewBox="0 0 44 44"><circle cx="19" cy="19" r="11"/><path d="M27 27l10 10"/></svg>We find your gap</li>
@@ -624,6 +680,32 @@
         <div id="trace"></div>
       </details>
     </div>
+  </aside>
+</div>
+
+<!-- Code course work screen: brief, editor, Run, tests; tutor panel beside it. Hidden until a course starts. -->
+<div class="work" id="work" hidden="">
+  <div class="work-main">
+    <h2 class="work-h" id="work-title" tabindex="-1"></h2>
+    <div class="brief">
+      <div class="brief-cell"><h3>Why</h3><p id="brief-why"></p></div>
+      <div class="brief-cell"><h3>Done looks like</h3><p id="brief-done"></p></div>
+      <div class="brief-cell"><h3>You start with</h3><p id="brief-start"></p></div>
+    </div>
+    <div class="editor">
+      <pre class="gutter" id="gutter" aria-hidden="true">1</pre>
+      <textarea id="code" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Your code"></textarea>
+    </div>
+    <div class="run-row">
+      <button type="button" id="run">Run</button>
+      <span id="tests-count" aria-live="polite"></span>
+    </div>
+    <ul id="tests" aria-label="Tests"></ul>
+    <button type="button" id="next-milestone" hidden=""></button>
+  </div>
+  <aside class="work-side" aria-label="Tutor">
+    <h2>Tutor</h2>
+    <p id="tutor-text">(Tutor text appears here in a later story.)</p>
   </aside>
 </div>
 
@@ -966,6 +1048,7 @@ function setStatus(s) { document.getElementById("status").textContent = s; }
 let streamCtl = null; // lets "change topic" stop a stream that is still running
 function resetToSetup() {
   restoreGen++;
+  leaveCourse();
   forgetSession();
   if (streamCtl) { streamCtl.abort(); streamCtl = null; }
   // a queued format tap belongs to the abandoned session
@@ -2126,6 +2209,138 @@ async function restoreSession() {
   }
 }
 restoreSession();
+
+// ---- code course: doors on home, then the work screen ----
+const NEXT_LABEL = "Next milestone";
+let courseView = null, courseSession = null, msIndex = 0, runBusy = false;
+function renderTutorText(t) { document.getElementById("tutor-text").textContent = t; } // plain text only, never HTML
+function updateGutter() {
+  const n = document.getElementById("code").value.split("\n").length;
+  document.getElementById("gutter").textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n");
+}
+function setTests(rows, note) {
+  const ul = document.getElementById("tests");
+  ul.textContent = "";
+  if (note) { const li = document.createElement("li"); li.className = "note"; li.textContent = note; ul.appendChild(li); }
+  rows.forEach(r => {
+    const li = document.createElement("li"); li.className = r.state;
+    const m = document.createElement("span"); m.className = "mark"; m.textContent = r.state === "pass" ? "\u2713" : r.state === "fail" ? "\u2717" : "\u2022";
+    const nm = document.createElement("span"); nm.textContent = r.name;
+    li.appendChild(m); li.appendChild(nm);
+    if (r.msg) { const d = document.createElement("span"); d.className = "msg"; d.textContent = r.msg; li.appendChild(d); }
+    ul.appendChild(li);
+  });
+}
+function showMilestone(i) {
+  msIndex = i;
+  const m = courseView.milestones[i];
+  document.getElementById("work-title").textContent = m.title;
+  document.getElementById("brief-why").textContent = m.brief.why;
+  document.getElementById("brief-done").textContent = m.brief.done_looks_like;
+  document.getElementById("brief-start").textContent = m.brief.you_start_with;
+  document.getElementById("code").value = m.starter_code;
+  updateGutter();
+  document.getElementById("tests-count").textContent = "";
+  document.getElementById("next-milestone").hidden = true;
+  setTests(m.test_names.map(n => ({ name: n, state: "idle" })));
+}
+async function openCourse(courseId) {
+  const doors = document.querySelectorAll(".course-door");
+  doors.forEach(b => { b.disabled = true; });
+  const hint = document.querySelector("#learn-view .hint");
+  try {
+    const [cv, sv] = await Promise.all([
+      fetch(`/courses/${encodeURIComponent(courseId)}`, { headers: authHeaders({}) }),
+      fetch(`/courses/${encodeURIComponent(courseId)}/sessions`, {
+        method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ user_id: visitorId() }) }),
+    ]);
+    if (!cv.ok || !sv.ok) throw new Error("status " + (cv.ok ? sv.status : cv.status));
+    courseView = await cv.json();
+    courseSession = (await sv.json()).session_id;
+  } catch (e) {
+    doors.forEach(b => { b.disabled = false; });
+    if (hint) hint.textContent = "Couldn't open that course. Try again in a moment.";
+    return;
+  }
+  doors.forEach(b => { b.disabled = false; });
+  document.getElementById("home").style.display = "none";
+  document.getElementById("work").hidden = false;
+  document.getElementById("session-ctl").hidden = false;
+  document.getElementById("nav-replays").hidden = true;
+  setStatus("Your turn");
+  showMilestone(0);
+  window.scrollTo(0, 0);
+}
+function leaveCourse() {
+  document.getElementById("work").hidden = true;
+  document.getElementById("home").style.display = "";
+  courseView = null; courseSession = null;
+}
+async function runCode() {
+  if (runBusy || !courseView) return;
+  runBusy = true;
+  const btn = document.getElementById("run");
+  btn.disabled = true; btn.textContent = "Running\u2026";
+  const m = courseView.milestones[msIndex];
+  const countEl = document.getElementById("tests-count");
+  countEl.textContent = "running";
+  document.getElementById("next-milestone").hidden = true;
+  try {
+    const resp = await fetch(`/agent/sessions/${encodeURIComponent(courseSession)}/action`, {
+      method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ action: "run", course_id: courseView.id, milestone_id: m.id,
+        code: document.getElementById("code").value, action_id: "run-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) }),
+    });
+    if (!resp.ok) throw new Error("status " + resp.status);
+    const d = await resp.json();
+    const failed = new Map();
+    ((d.result && d.result.failures) || []).forEach(f => { if (!failed.has(f.test)) failed.set(f.test, String(f.message || "").split("\n")[0]); });
+    if (d.tests_total == null) {
+      countEl.textContent = "Ran out of time";
+      setTests(m.test_names.map(n => ({ name: n, state: "idle" })), failed.size ? "" : "Your code took too long, or no tests ran.");
+    } else {
+      countEl.textContent = `tests ${d.tests_passed}/${d.tests_total}`;
+      const rows = m.test_names.map(n => failed.has(n) ? { name: n, state: "fail", msg: failed.get(n) } : { name: n, state: "pass" });
+      failed.forEach((msg, n) => { if (!m.test_names.includes(n)) rows.push({ name: n, state: "fail", msg }); });
+      setTests(rows);
+      const last = msIndex >= courseView.milestones.length - 1;
+      document.getElementById("next-milestone").hidden = !(d.tests_passed === d.tests_total && d.tests_total > 0 && !last);
+    }
+  } catch (e) {
+    countEl.textContent = "";
+    const why = /status 429/.test(e.message) ? "Too many runs right now. Wait a moment and press Run again."
+      : /status 503/.test(e.message) ? "The test runner is busy. Press Run again in a moment."
+      : "Couldn't reach the test runner. Your code is kept; press Run again.";
+    setTests([], why);
+  } finally {
+    runBusy = false; btn.disabled = false; btn.textContent = "Run";
+  }
+}
+document.getElementById("run").addEventListener("click", runCode);
+document.getElementById("next-milestone").textContent = NEXT_LABEL;
+document.getElementById("next-milestone").addEventListener("click", () => { if (courseView && msIndex + 1 < courseView.milestones.length) showMilestone(msIndex + 1); });
+(function initEditor() {
+  const ta = document.getElementById("code"), g = document.getElementById("gutter");
+  ta.addEventListener("input", updateGutter);
+  ta.addEventListener("scroll", () => { g.scrollTop = ta.scrollTop; });
+})();
+(async function loadDoors() {
+  try {
+    const r = await fetch("/courses", { headers: authHeaders({}) });
+    if (!r.ok) return;
+    const list = (await r.json()).courses || [];
+    if (!list.length) return;
+    const host = document.getElementById("door-list");
+    list.forEach(c => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "course-door"; b.textContent = c.title;
+      b.onclick = () => openCourse(c.id);
+      host.appendChild(b);
+    });
+    document.getElementById("doors").hidden = false;
+  } catch (e) { /* no doors: the subject list still works */ }
+})();
 
 // The home shows the same results the eval view does.
 getEvals().then(renderHomeResults).catch(showResultsFailure);
