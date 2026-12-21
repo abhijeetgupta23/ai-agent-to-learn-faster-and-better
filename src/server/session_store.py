@@ -107,6 +107,9 @@ class SessionStore:
     def put(self, session_id: str, session: dict) -> None:
         raise NotImplementedError
 
+    def ping(self) -> None:
+        """Cheap check that saving works; raises StoreUnavailable when it does not."""
+
     def delete(self, session_id: str) -> None:
         raise NotImplementedError
 
@@ -212,6 +215,9 @@ class SqliteSessionStore(SessionStore):
                 conn.close()
         except (sqlite3.Error, OSError) as e:
             raise StoreUnavailable(str(e)) from e
+
+    def ping(self) -> None:
+        self._run(lambda c: c.execute("SELECT 1").fetchone())
 
     def get(self, session_id: str) -> dict | None:
         row = self._run(

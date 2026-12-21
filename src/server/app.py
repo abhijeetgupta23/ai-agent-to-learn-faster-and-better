@@ -504,6 +504,11 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
         return budget_exhausted_response()
     if not rate_limiter.check(client_ip(request)):
         return rate_limited_response()
+    try:
+        STORE.ping()  # before any model call or learner write
+    except StoreUnavailable:
+        ERRORS.record("/agent/sessions/start_stream", 503, "StoreUnavailable")
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
     stream_path = "/agent/sessions/start_stream"
 
     def event_stream():
