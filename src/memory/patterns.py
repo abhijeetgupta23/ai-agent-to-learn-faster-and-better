@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 from collections import Counter
 
-from src.schemas import EvidenceRow, PriorLevel
+from src.schemas import EvidenceRow, PlacementLevel, PriorLevel
 
 # Placeholders until measured with real learners (see docs/PARKED.md).
 _RUNG_BY_LEVEL: dict[str, int] = {"none": 2, "seen": 1, "used": 0}
@@ -31,8 +31,9 @@ def usable_patterns(named: list[str], counts: dict[str, int]) -> list[str]:
 
 
 def prior_level(rows: list[EvidenceRow], concept: str) -> PriorLevel:
-    """used = all tests passed or a pass row; seen = any other row; none = no rows."""
-    mine = [r for r in rows if concept in r.concept_ids]
+    """used = all tests passed or a pass row; seen = any other row; none = no rows.
+    A placement (#209) is an answer to a question, not work seen, so it counts as no row."""
+    mine = [r for r in rows if concept in r.concept_ids and r.kind != "placement"]
     if not mine:
         return "none"
     for r in mine:
@@ -41,6 +42,21 @@ def prior_level(rows: list[EvidenceRow], concept: str) -> PriorLevel:
         if r.kind == "run" and r.tests_total and r.tests_passed == r.tests_total:
             return "used"
     return "seen"
+
+
+def placement_levels(rows: list[EvidenceRow], course_id: str) -> dict[str, PlacementLevel]:
+    """Where each concept of a course was placed before milestone 1 (#209); empty if never asked."""
+    return {c: r.level for r in rows
+            if r.kind == "placement" and r.course_id == course_id and r.level
+            for c in r.concept_ids}
+
+
+def placement_rung(levels: dict[str, PlacementLevel], concepts: list[str]) -> int | None:
+    """A course milestone's starting rung: point (2) if any concept is new, else ask (1).
+    None when the learner was never placed, so today's start applies."""
+    if not levels:
+        return None
+    return 2 if any(levels.get(c) == "new" for c in concepts) else 1
 
 
 def starting_rung(rows: list[EvidenceRow], concepts: list[str]) -> int:

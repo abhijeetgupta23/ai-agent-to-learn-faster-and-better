@@ -12,6 +12,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from src.agent.checks_out import RunBar, check_run_chart
 from src.harness import events
 from src.memory.evidence import EvidenceStore
+from src.memory.patterns import placement_levels
 from src.redact import redact
 from src.schemas import Modality
 
@@ -187,12 +188,14 @@ class TurnTools:
                 events.failure("learner_history", "fallback", e)
                 return ["- not available right now"]
         lines = []
+        placed = placement_levels(rows, self.course.id) if self.course is not None else {}
         for concept in self.milestone.task.skill_ids:
             mine = [r for r in rows if concept in r.concept_ids]
             passes = sum(r.kind == "pass" for r in mine)
             rungs = [r.rung for r in mine if r.kind == "help" and r.rung]
             top = f" (highest rung {max(rungs)})" if rungs else ""
-            lines.append(f"- {concept}: passed {passes} times, helped {len(rungs)} times{top}")
+            level = f"; placement: {placed[concept].replace('_', ' ')}" if concept in placed else ""
+            lines.append(f"- {concept}: passed {passes} times, helped {len(rungs)} times{top}{level}")
         return lines
 
     def _offer_review(self) -> str:

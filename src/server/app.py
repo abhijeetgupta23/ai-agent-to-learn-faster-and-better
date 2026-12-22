@@ -63,6 +63,7 @@ from src.agent.tools import test_counts as _test_counts
 from src.llm import ConfigError, thinking_sink
 from src.redact import redact
 from src.memory.evidence import EvidenceStore
+from src.memory.patterns import placement_levels, placement_rung
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
 from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
@@ -91,6 +92,7 @@ from src.schemas import (
     LearnerProfile,
     LearningGraph,
     Modality,
+    SavedPlacement,
     SavedQuestion,
     SessionTurn,
     Submission,
@@ -1005,21 +1007,36 @@ def _run_count(sess: dict, milestone) -> int:
     return (sess.get("runs") or {}).get(milestone.task.id, {}).get("count", 0)
 
 
+def _placements(sess: dict, course_id: str) -> dict:
+    """This learner's placements on the course (#209); none if evidence cannot be read."""
+    user = sess.get("user_id")
+    if not user:
+        return {}
+    try:
+        return placement_levels(EvidenceStore().rows(user), course_id)
+    except OSError as e:
+        events.failure("evidence", "fallback", e)
+        return {}
+
+
 def _next_rung(sess: dict, course: LoadedCourse, milestone) -> int:
     """The rung the next press opens: one up, or this milestone's starting rung.
 
-    A milestone starts at ask. After a passing Run on the one before, it starts one rung
-    below the highest rung reached there (never below ask).
+    A milestone starts at ask, or at point if the learner's placement calls any of its
+    concepts new (#209). After a passing Run on the one before, it starts one rung below
+    the highest rung reached there (never below ask); this only lowers a placed start.
     """
     reached = _help_entry(sess, milestone.id)["rung"]
     if reached:
         return min(len(HELP_RUNGS), reached + 1)
+    placed = placement_rung(_placements(sess, course.id), milestone.task.skill_ids)
     earlier = [m for m in course.milestones if m.order < milestone.order]
     if earlier:
         previous = max(earlier, key=lambda m: m.order)
         if (sess.get("runs") or {}).get(previous.task.id, {}).get("passed_once"):
-            return max(1, _help_entry(sess, previous.id)["rung"] - 1)
-    return 1
+            below = max(1, _help_entry(sess, previous.id)["rung"] - 1)
+            return below if placed is None else min(placed, below)
+    return placed or 1
 
 
 def _help_view(sess: dict, course: LoadedCourse) -> dict:
@@ -1029,7 +1046,9 @@ def _help_view(sess: dict, course: LoadedCourse) -> dict:
         entry = _help_entry(sess, m.id)
         name = HELP_RUNGS[entry["rung"] - 1] if entry["rung"] else ""
         view[m.id] = {"used": entry["used"], "rung": entry["rung"], "rung_name": name,
-                      "runs": _run_count(sess, m)}
+                      "runs": _run_count(sess, m),
+                      # The next press's rung, placement included, so the page never guesses (Codex, PR 223).
+                      "next": HELP_RUNGS[_next_rung(sess, course, m) - 1]}
     return view
 
 
@@ -1104,6 +1123,7 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
     }
     if sess.get("kind") == "course":
         answer["guess_right"] = _keep_run(sess, course, milestone, result, req.guess)
+        answer["help"] = _help_view(sess, course)  # help unlocks with this Run, at the right rung
     first_time = False
     if _rebuilding(sess, milestone.id):
         copied = _copies_tutor(sess, milestone, req.code)
@@ -1306,7 +1326,7 @@ class TutorRequest(BaseModel):
     text: str = Field(default="", max_length=MAX_TUTOR_TEXT)
 
 
-def _milestone_brief(course: LoadedCourse, milestone_id: str) -> str:
+def _milestone_brief(course: LoadedCourse, milestone_id: str, placed: dict) -> str:
     """The milestone and its tests; the tutor looks the Run up with its tools (#201)."""
     view = next(m for m in course.public_view()["milestones"] if m["id"] == milestone_id)
     brief = view["brief"]
@@ -1317,12 +1337,21 @@ def _milestone_brief(course: LoadedCourse, milestone_id: str) -> str:
         f"You start with: {brief['you_start_with']}",
         "Tests: " + ", ".join(view["test_names"]),
     ]
+    if traps := [c for c in _concepts(course, milestone_id) if placed.get(c) == "trap"]:
+        lines.append("Watch for: " + ", ".join(traps))
     return "\n".join(lines)
 
 
-def _tutor_context(course: LoadedCourse, milestone_id: str, entry: dict | None) -> str:
-    """The brief plus this milestone's latest Run, for a teacher that has no tools."""
-    lines = [_milestone_brief(course, milestone_id)]
+def _concepts(course: LoadedCourse, milestone_id: str) -> list[str]:
+    return next(m for m in course.milestones if m.id == milestone_id).task.skill_ids
+
+
+def _tutor_context(course: LoadedCourse, milestone_id: str, entry: dict | None, placed: dict) -> str:
+    """The brief, placements and this milestone's latest Run, for a teacher that has no tools."""
+    lines = [_milestone_brief(course, milestone_id, placed)]
+    if levels := [f"{c}: {placed[c].replace('_', ' ')}"
+                  for c in _concepts(course, milestone_id) if c in placed]:
+        lines.append("Placement before the course: " + ", ".join(levels))
     if entry is None:
         return "\n".join(lines + ["The learner has not run their code on this milestone yet."])
     result = entry["last_result"]
@@ -1423,6 +1452,7 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
     if req.kind == "run" and entry is None:
         raise HTTPException(status_code=409, detail="run your code first")
 
+    placed = _placements(sess, course.id)
     meter = cost.CostMeter()
     asked: list[dict] = []  # the learner's own line, for a typed question
     message = _TUTOR_MESSAGES.get(req.kind, "")
@@ -1446,11 +1476,11 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
                 if not verdict.allowed:  # fixed reply only, no model call
                     turn = _fixed_turn(verdict.reply)
             if turn is None:
-                tools.full_context = _tutor_context(course, milestone.id, entry)
+                tools.full_context = _tutor_context(course, milestone.id, entry, placed)
                 try:
                     turn = teach_with_leak_check(
                         tstate, message, entry["last_code"] if entry else "",
-                        context=_milestone_brief(course, milestone.id), tools=tools,
+                        context=_milestone_brief(course, milestone.id, placed), tools=tools,
                     )
                     giveaway.later_reply(tstate)
                 except ConfigError as e:  # missing model key: same 502 as a failed call
@@ -1567,7 +1597,8 @@ def _fail_turn(sess: dict, course: LoadedCourse, milestone, tstate: TeacherState
     )
     try:
         turn = teach_with_leak_check(
-            tstate, message, entry["last_code"], context=_tutor_context(course, milestone.id, entry)
+            tstate, message, entry["last_code"],
+            context=_tutor_context(course, milestone.id, entry, _placements(sess, course.id)),
         )
     except Exception as e:
         ERRORS.record("/agent/sessions/submit", 502, type(e).__name__)
@@ -1866,6 +1897,91 @@ def checkin_answer(piece_id: str, req: CheckinAnswerRequest):
         if verdict.passed:
             return {"passed": True, "reason": reason}
         return {"passed": False, "reason": reason, "message": CHECKIN_MISSED, "back_to": piece_id}
+
+
+# ---- placement before milestone 1 (#209): the grader asks once per learner per course ----
+
+PLACEMENT_DOWN = "The grader is unavailable, so the questions are skipped for now."
+PLACEMENT_DONE = "you have already been placed on this course"
+
+
+class PlacementAnswersRequest(CheckinRequest):
+    answers: dict[str, str] = Field(default_factory=dict, max_length=3)
+    skip: bool = False
+
+    @field_validator("answers")
+    @classmethod
+    def _not_too_long(cls, value: dict[str, str]) -> dict[str, str]:
+        if any(len(answer) > MAX_CHECKIN_ANSWER for answer in value.values()):
+            raise ValueError(f"an answer is over {MAX_CHECKIN_ANSWER} characters")
+        return value
+
+
+def _placement_failed(e: Exception):
+    """Nothing is saved, so the questions are offered again next time."""
+    if isinstance(getattr(e, "cause", e), BudgetExceeded):
+        return budget_exhausted_response()
+    events.failure("grader", "failed", e)
+    raise HTTPException(status_code=503, detail=PLACEMENT_DOWN)
+
+
+def _saved_questions(store: EvidenceStore, user: str, course: LoadedCourse) -> SavedPlacement | None:
+    """The saved questions, unless the course's concepts have changed since they were written."""
+    saved = store.saved_placement(user, course.id)
+    if saved is None:
+        return None
+    asked = sorted(c for q in saved.questions for c in q.concept_ids)
+    return saved if asked == sorted(s.id for s in course.skills) else None
+
+
+def _question_id(index: int) -> str:
+    return f"q{index + 1}"
+
+
+@app.post("/courses/{course_id}/placement/questions")
+def placement_questions(course_id: str, req: CheckinRequest):
+    course = _course(course_id)
+    with timed_turn("placement_questions"), session_lock(f"placement:{req.user_id}"):
+        store = EvidenceStore()
+        if store.placed(req.user_id, course_id):
+            return {"done": True, "questions": []}
+        saved = _saved_questions(store, req.user_id, course)
+        if saved is None:
+            if daily_budget_exhausted():
+                return budget_exhausted_response()
+            try:
+                saved = SavedPlacement(course_id=course_id,
+                                       questions=grader.write_placement(course))
+                store.save_placement(req.user_id, saved)
+            except Exception as e:
+                return _placement_failed(e)
+        return {"done": False, "questions": [
+            {"id": _question_id(i), **q.model_dump()} for i, q in enumerate(saved.questions)]}
+
+
+@app.post("/courses/{course_id}/placement/answers")
+def placement_answers(course_id: str, req: PlacementAnswersRequest):
+    """Place every concept of the course and save it; Skip needs no grader."""
+    course = _course(course_id)
+    with timed_turn("placement_answers"), session_lock(f"placement:{req.user_id}"):
+        store = EvidenceStore()
+        if store.placed(req.user_id, course_id):
+            raise HTTPException(status_code=409, detail=PLACEMENT_DONE)
+        if req.skip:
+            levels = {s.id: "new" for s in course.skills}
+        else:
+            saved = _saved_questions(store, req.user_id, course)
+            if saved is None:
+                raise HTTPException(status_code=409, detail="open the questions first")
+            if daily_budget_exhausted():
+                return budget_exhausted_response()
+            try:
+                levels = grader.place(saved.questions, [
+                    req.answers.get(_question_id(i), "") for i in range(len(saved.questions))])
+            except Exception as e:
+                return _placement_failed(e)
+        store.add_placement(req.user_id, course_id, levels, "skipped" if req.skip else "grader")
+        return {"placements": levels}
 
 
 def _no_chat_for_course(session_id: str) -> None:

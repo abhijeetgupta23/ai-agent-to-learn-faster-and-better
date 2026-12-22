@@ -37,6 +37,8 @@ ACTIONS = {
     "/agent/checkins/{piece_id}/answer": "Answered a check-in",
     "/agent/sessions/start_stream": "Started a map lesson",
     "/courses/{course_id}/sessions": "Started a course",
+    "/courses/{course_id}/placement/questions": "Opened the placement questions",
+    "/courses/{course_id}/placement/answers": "Answered or skipped placement",
     "/gateway/v1/chat/completions": "Project code asked a model",
 }
 

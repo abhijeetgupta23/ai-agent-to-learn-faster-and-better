@@ -39,6 +39,7 @@ _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
     "leak_check": "giveaway", "sandbox": "run", "jev_pressure": "reviewer",
     "judge_scorer": "reviewer", "judge_stronger": "reviewer",
     "grader_question": "reviewer", "grader_verdict": "reviewer",
+    "grader_placement_questions": "reviewer", "grader_placement": "reviewer",
 }
 _WRAPPERS = ("tutor_turn", "lesson_build")  # they only hold other steps
 _LABELS = {
@@ -48,7 +49,9 @@ _LABELS = {
     "leak_check": "Giveaway check", "sandbox": "Run box", "jev_pressure": "Pressure check",
     "pressure_check": "Pressure check", "judge_scorer": "Reviewer",
     "judge_stronger": "Stronger reviewer", "judge": "Reviewer", "grader": "Check-in grader",
-    "grader_question": "Check-in question", "grader_verdict": "Check-in grading", "session_store": "Saved work",
+    "grader_question": "Check-in question", "grader_verdict": "Check-in grading",
+    "grader_placement_questions": "Placement questions", "grader_placement": "Placement grading",
+    "session_store": "Saved work",
     "browser": "Learner's page", "request": "Request", "gateway": "Project code's model call",
     "giveaway_score": "Scoring the reply", "learner_history": "Saved work, past pieces",
     "evidence": "Learning record", "teacher_tools": "Tutor's tools",

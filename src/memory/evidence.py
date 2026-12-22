@@ -15,7 +15,14 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from src.schemas import DueCheckin, EvidenceRow, LearnerProfile, SavedQuestion, TeacherNote
+from src.schemas import (
+    DueCheckin,
+    EvidenceRow,
+    LearnerProfile,
+    SavedPlacement,
+    SavedQuestion,
+    TeacherNote,
+)
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +49,7 @@ class EvidenceStore:
     def __init__(self, root: str | None = None):
         root = root or os.environ.get("ADAPTIVE_LEARNING_STORE_DIR", "./data/store")
         self.root = Path(root)
-        for d in ("evidence", "profiles", "notes", "checkins", "mastery"):
+        for d in ("evidence", "profiles", "notes", "checkins", "placements", "mastery"):
             (self.root / d).mkdir(parents=True, exist_ok=True)
 
     def _path(self, folder: str, user: str, ext: str) -> Path:
@@ -110,6 +117,14 @@ class EvidenceStore:
         for c in concepts:
             self._append(EvidenceRow(user_id=user, kind="due", piece_id=piece, concept_ids=[c],
                                      at=later, due_at=at + timedelta(days=due_days())))
+
+    def add_placement(self, user, course_id, levels: dict[str, str], source, at=None) -> None:
+        """Where each concept of a course starts (#209): one row per concept."""
+        at = at or _now()
+        for concept, level in levels.items():
+            self._append(EvidenceRow(user_id=user, kind="placement", piece_id=course_id,
+                                     concept_ids=[concept], at=at, level=level,
+                                     course_id=course_id, source=source))
 
     def rows(self, user: str) -> list[EvidenceRow]:
         path = self._path("evidence", user, "jsonl")
@@ -181,6 +196,32 @@ class EvidenceStore:
             if saved.piece_id == piece and saved.due_at == due_at:
                 return saved.question
         return None
+
+    # --- placement questions (#209) ---------------------------------------
+
+    def placed(self, user: str, course_id: str) -> bool:
+        """Answered or skipped: the placement rows are the record."""
+        return any(r.kind == "placement" and r.course_id == course_id for r in self.rows(user))
+
+    def save_placement(self, user: str, placement: SavedPlacement) -> None:
+        with open(self._path("placements", user, "jsonl"), "a", encoding="utf-8") as f:
+            f.write(placement.model_dump_json() + "\n")
+
+    def saved_placement(self, user: str, course_id: str) -> SavedPlacement | None:
+        """The latest questions written for this course, or None."""
+        path = self._path("placements", user, "jsonl")
+        if not path.exists():
+            return None
+        found = None
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                saved = SavedPlacement.model_validate_json(line)
+            except ValidationError:
+                log.warning("skipping bad placement line for %s", user)
+                continue
+            if saved.course_id == course_id:
+                found = saved
+        return found
 
     # --- profile ----------------------------------------------------------
 
