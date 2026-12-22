@@ -333,7 +333,8 @@ class TutorMoveLog(_Strict):
     cost_usd: float = Field(ge=0)
 
 
-EvidenceKind = Literal["run", "help", "trap", "pass", "due", "built_alone", "dispute"]
+EvidenceKind = Literal["run", "help", "trap", "pass", "due", "built_alone", "dispute",
+                       "checkin_pass", "checkin_missed"]
 NOTE_MAX_WORDS = 30
 
 
@@ -344,8 +345,8 @@ def _cap_words(v: str | None) -> str | None:
 
 
 class EvidenceRow(_Strict):
-    """One dated fact the code saw: a run, a help press, a trap hit, a pass, a due check-in, a clean rebuild
-    or a decided dispute."""
+    """One dated fact the code saw: a run, a help press, a trap hit, a pass, a due check-in, a clean rebuild,
+    a decided dispute or a graded check-in."""
 
     user_id: str = Id
     kind: EvidenceKind
@@ -361,6 +362,35 @@ class EvidenceRow(_Strict):
     turn_id: str | None = Field(default=None, min_length=1)
     milestone_id: str | None = Field(default=None, min_length=1)
     upheld: bool | None = None
+
+
+class DueCheckin(_Strict):
+    """A piece whose check-in has fallen due (#135). Code works it out from the evidence rows."""
+
+    piece_id: str = Id
+    concept_ids: list[str] = Field(min_length=1)
+    due_at: UtcTime
+
+
+class SavedQuestion(_Strict):
+    """The grader's question for one due date, kept so a reload shows the same one (#135)."""
+
+    piece_id: str = Id
+    due_at: UtcTime
+    question: str = Id
+
+
+class CheckinQuestion(_Strict):
+    """The grader's typed reply when asked for a check-in question (#135)."""
+
+    question: str = Id
+
+
+class CheckinVerdict(_Strict):
+    """The grader's typed verdict on a check-in answer (#135)."""
+
+    passed: bool
+    reason: str
 
 
 class FormatChoice(str, Enum):

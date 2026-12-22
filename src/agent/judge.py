@@ -13,6 +13,8 @@ from src.harness.retry import call_with_retries
 from src.harness.timing import timed
 from src.redact import redact
 from src.schemas import (
+    CheckinQuestion,
+    CheckinVerdict,
     DisputeRuling,
     JudgeRubric,
     JudgeVerdict,
@@ -76,7 +78,8 @@ def _reply_json(model, system: str, user: str, schema):
 
     cost.check_daily_cap(guards.DAILY_USD_CAP)
     name = getattr(model, "model_name", None) or getattr(model, "model", None) or "unknown"
-    label = {StrongerDecision: "judge_stronger", DisputeRuling: "judge_dispute"}.get(
+    label = {StrongerDecision: "judge_stronger", DisputeRuling: "judge_dispute",
+             CheckinQuestion: "grader_question", CheckinVerdict: "grader_verdict"}.get(
         schema, "judge_scorer")
     msgs = [SystemMessage(content=system), HumanMessage(content=user)]
 
