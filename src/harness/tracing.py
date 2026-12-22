@@ -77,6 +77,14 @@ def blank_secrets(text: str) -> str:
 # ---- the two destinations ----------------------------------------------------
 
 
+def _langsmith_names(attributes) -> dict:
+    """Ours, plus the names LangSmith reads the run type and the model from."""
+    model = attributes.get("model")
+    kind = "llm" if model else "tool" if attributes.get("tool") else "chain"
+    return {**attributes, "langsmith.span.kind": kind,
+            **({"gen_ai.request.model": model} if model else {})}
+
+
 class _AgentOnly(SpanProcessor):
     """Pass on agent spans only, with their content, parented on the nearest agent span."""
 
@@ -90,7 +98,7 @@ class _AgentOnly(SpanProcessor):
         parent, content = ending
         self.inner.on_end(ReadableSpan(
             name=span.name, context=span.context, parent=parent or span.parent,
-            resource=span.resource, attributes={**(span.attributes or {}), **content},
+            resource=span.resource, attributes={**_langsmith_names(span.attributes or {}), **content},
             events=span.events, links=span.links, kind=span.kind, status=span.status,
             start_time=span.start_time, end_time=span.end_time,
             instrumentation_scope=span.instrumentation_scope,

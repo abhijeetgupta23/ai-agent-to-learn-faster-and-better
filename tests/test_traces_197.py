@@ -777,3 +777,18 @@ def test_a_failed_span_has_the_error_status_with_the_class_only(traces):
         assert (bad.status.status_code.name, bad.status.description) == ("ERROR", "ValueError")
         assert good.status.status_code.name == "UNSET"
     assert MARK not in dump(traces.spans("teacher"))
+
+
+def test_langsmith_gets_its_own_names_for_the_run_type_and_the_model(traces):
+    """It filters and prices by these, not by our `model` (Codex on PR 206)."""
+    from src.harness import tracing
+    with tracing.span("loop", agent=True):
+        with tracing.span("teacher", agent=True, model="m-1"):
+            pass
+        with tracing.span("tool:teach", agent=True, tool="teach"):
+            pass
+    got = {s.name: attrs(s) for s in traces.agent()}
+    assert {n: a["langsmith.span.kind"] for n, a in got.items()} == {
+        "loop": "chain", "teacher": "llm", "tool:teach": "tool"}
+    assert got["teacher"]["gen_ai.request.model"] == "m-1"
+    assert "gen_ai.request.model" not in got["loop"]
