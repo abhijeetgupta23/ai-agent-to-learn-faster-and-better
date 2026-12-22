@@ -25,3 +25,16 @@ def test_the_caption_is_shown_when_not_rebuilding(model):
     got = play("await page.tick();" + 'return page.visible("work");',
                storage={"lf_course_session": SAVED}, **drawn)
     assert CAPTION in got
+
+
+from test_run_chart_131 import assert_refused_then_accepted, bars_of, session  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("caption", [
+    "Ninety percent of tests passed.", "You passed thirty tests.", "Half the tests pass.",
+    "Run 1 passed 25% of tests.", "Twice as many tests pass now.",
+])
+def test_an_amount_the_check_cannot_match_is_refused(model, caption):
+    sid = session("P=1")
+    assert_refused_then_accepted(model, sid, bars_of(sid), caption)

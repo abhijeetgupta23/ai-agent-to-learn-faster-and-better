@@ -122,6 +122,13 @@ _NUMBER_WORDS = {word: n for n, word in enumerate(
     "fifteen sixteen seventeen eighteen nineteen twenty".split())}
 
 
+# Amounts the caption check cannot match against a bar, so a caption may not use them (Codex, PR 220).
+_UNCHECKED_AMOUNTS = set(
+    "thirty forty fifty sixty seventy eighty ninety hundred hundreds thousand thousands million "
+    "billion percent percentage half halves quarter quarters third thirds twice thrice double "
+    "doubled triple tripled dozen dozens".split())
+
+
 class RunBar(BaseModel):
     """One bar as the model proposes it."""
 
@@ -149,9 +156,13 @@ def check_run_chart(bars: list[RunBar], caption: str, history: list[dict]) -> st
             return f"the bar for Run {bar.run} is wrong: it passed {passed} of {total}"
     if len(caption.split()) > CAPTION_MAX_WORDS:
         return f"the caption is over {CAPTION_MAX_WORDS} words"
+    words = re.findall(r"[a-z]+", caption.lower())
+    if "%" in caption or (unchecked := [w for w in words if w in _UNCHECKED_AMOUNTS]):
+        what = "%" if "%" in caption else unchecked[0]
+        return f"the caption says {what!r}: give counts as plain numbers the bars show"
     shown = {str(v) for b in bars for v in (b.run, b.passed, b.total)}
     written = _NUMBER.findall(caption) + [
-        str(_NUMBER_WORDS[w]) for w in re.findall(r"[a-z]+", caption.lower()) if w in _NUMBER_WORDS]
+        str(_NUMBER_WORDS[w]) for w in words if w in _NUMBER_WORDS]
     if stray := [n for n in written if n not in shown]:
         return f"the caption says {stray[0]}, which no bar shows"
     return ""
