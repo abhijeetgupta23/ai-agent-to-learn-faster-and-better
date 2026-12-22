@@ -32,12 +32,13 @@ _EVENT_PART = {
     "browser": "page", "request": "page", "input_check": "safety", "teacher_model": "teacher",
     "teacher_gate": "teacher", "leak_check": "giveaway", "sandbox": "run", "judge": "reviewer",
     "pressure_check": "reviewer", "session_store": "storage", "learner_history": "storage", "evidence": "storage",
-    "teacher_tools": "teacher", "giveaway_score": "giveaway",
+    "teacher_tools": "teacher", "giveaway_score": "giveaway", "grader": "reviewer",
 }
 _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
     "jev_screen": "safety", "teacher": "teacher", "teacher_backup": "teacher", "orchestrator": "teacher",
     "leak_check": "giveaway", "sandbox": "run", "jev_pressure": "reviewer",
     "judge_scorer": "reviewer", "judge_stronger": "reviewer",
+    "grader_question": "reviewer", "grader_verdict": "reviewer",
 }
 _WRAPPERS = ("tutor_turn", "lesson_build")  # they only hold other steps
 _LABELS = {
@@ -46,7 +47,8 @@ _LABELS = {
     "teacher_gate": "Teacher's reply checks", "orchestrator": "Lesson planner",
     "leak_check": "Giveaway check", "sandbox": "Run box", "jev_pressure": "Pressure check",
     "pressure_check": "Pressure check", "judge_scorer": "Reviewer",
-    "judge_stronger": "Stronger reviewer", "judge": "Reviewer", "session_store": "Saved work",
+    "judge_stronger": "Stronger reviewer", "judge": "Reviewer", "grader": "Check-in grader",
+    "grader_question": "Check-in question", "grader_verdict": "Check-in grading", "session_store": "Saved work",
     "browser": "Learner's page", "request": "Request", "gateway": "Project code's model call",
     "giveaway_score": "Scoring the reply", "learner_history": "Saved work, past pieces",
     "evidence": "Learning record", "teacher_tools": "Tutor's tools",

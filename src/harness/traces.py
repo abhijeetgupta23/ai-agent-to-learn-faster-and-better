@@ -33,6 +33,8 @@ ACTIONS = {
     "/agent/sessions/{session_id}/dispute": "Disputed a tutor message",
     "/agent/sessions/{session_id}/respond_stream": "Answered a lesson",
     "/agent/sessions/{session_id}/format": "Changed the format",
+    "/agent/checkins/{piece_id}/question": "Opened a check-in",
+    "/agent/checkins/{piece_id}/answer": "Answered a check-in",
     "/agent/sessions/start_stream": "Started a map lesson",
     "/courses/{course_id}/sessions": "Started a course",
     "/gateway/v1/chat/completions": "Project code asked a model",

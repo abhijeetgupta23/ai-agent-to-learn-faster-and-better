@@ -15,7 +15,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from src.schemas import EvidenceRow, LearnerProfile, TeacherNote
+from src.schemas import DueCheckin, EvidenceRow, LearnerProfile, SavedQuestion, TeacherNote
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +27,13 @@ def due_days() -> int:
     return int(os.environ.get("EVIDENCE_DUE_DAYS", "14"))
 
 
+def _piece_id(row: EvidenceRow) -> str:
+    """Map lessons once saved the printed step object as the piece id (#221): use its concept."""
+    if row.piece_id.startswith("step_number=") and row.concept_ids:
+        return row.concept_ids[0]
+    return row.piece_id
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -35,7 +42,7 @@ class EvidenceStore:
     def __init__(self, root: str | None = None):
         root = root or os.environ.get("ADAPTIVE_LEARNING_STORE_DIR", "./data/store")
         self.root = Path(root)
-        for d in ("evidence", "profiles", "notes"):
+        for d in ("evidence", "profiles", "notes", "checkins", "mastery"):
             (self.root / d).mkdir(parents=True, exist_ok=True)
 
     def _path(self, folder: str, user: str, ext: str) -> Path:
@@ -89,6 +96,21 @@ class EvidenceStore:
                                  concept_ids=list(concepts), at=at or _now(),
                                  turn_id=turn_id, milestone_id=piece, upheld=upheld))
 
+    def add_checkin(self, user, piece, concepts, passed: bool, at=None) -> None:
+        """A graded check-in (#135). Either result closes the due rows written before `at`.
+
+        A miss schedules the next check-in, due_days() later, so the piece can still be learned:
+        its milestone stays passed, so no new pass will ever write a due row for it."""
+        at = at or _now()
+        self._append(EvidenceRow(user_id=user, kind="checkin_pass" if passed else "checkin_missed",
+                                 piece_id=piece, concept_ids=list(concepts), at=at))
+        if passed:
+            return
+        later = at + timedelta(microseconds=1)  # written after the miss, so the miss doesn't close it
+        for c in concepts:
+            self._append(EvidenceRow(user_id=user, kind="due", piece_id=piece, concept_ids=[c],
+                                     at=later, due_at=at + timedelta(days=due_days())))
+
     def rows(self, user: str) -> list[EvidenceRow]:
         path = self._path("evidence", user, "jsonl")
         if not path.exists():
@@ -119,6 +141,46 @@ class EvidenceStore:
         return sorted(
             c for c, d in latest.items() if d <= now and not (c in passes and passes[c] > d)
         )
+
+    # --- check-ins (#135) -------------------------------------------------
+
+    def checkins(self, user: str, now: datetime) -> list[DueCheckin]:
+        """One per piece with a due date that has arrived and no graded check-in since."""
+        rows = self.rows(user)
+        closed: dict[str, datetime] = {}
+        for r in rows:
+            if r.kind in ("checkin_pass", "checkin_missed"):
+                piece = _piece_id(r)
+                closed[piece] = max(r.at, closed.get(piece, r.at))
+        due: dict[str, list[EvidenceRow]] = {}
+        for r in rows:
+            piece = _piece_id(r)
+            if (r.kind == "due" and r.due_at and r.due_at <= now
+                    and (piece not in closed or r.at > closed[piece])):
+                due.setdefault(piece, []).append(r)
+        return [DueCheckin(piece_id=piece,
+                           concept_ids=sorted({c for r in found for c in r.concept_ids}),
+                           due_at=min(r.due_at for r in found))
+                for piece, found in due.items()]
+
+    def save_question(self, user: str, question: SavedQuestion) -> None:
+        with open(self._path("checkins", user, "jsonl"), "a", encoding="utf-8") as f:
+            f.write(question.model_dump_json() + "\n")
+
+    def saved_question(self, user: str, piece: str, due_at: datetime) -> str | None:
+        """The question already written for this due date; a later due date has none yet."""
+        path = self._path("checkins", user, "jsonl")
+        if not path.exists():
+            return None
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                saved = SavedQuestion.model_validate_json(line)
+            except ValidationError:
+                log.warning("skipping bad check-in line for %s", user)
+                continue
+            if saved.piece_id == piece and saved.due_at == due_at:
+                return saved.question
+        return None
 
     # --- profile ----------------------------------------------------------
 

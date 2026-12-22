@@ -585,8 +585,9 @@ def test_a_pass_opens_the_next_milestone_for_run_tutor_and_submit():
 
 
 def test_a_pass_in_one_session_does_not_open_another():
+    # #135: a learner's own passes carry into their new session, so the check is across learners.
     ok(submit(session_after_run()))
-    r = action(new_session(), ms=MS2)
+    r = action(new_session("someone-else-189"), ms=MS2)
     assert r.status_code == 409 and FIRST in r.text
 
 

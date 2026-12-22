@@ -318,3 +318,9 @@ How to use it:
 - replaces: none
 - affects: `docs/visual/index.html`, `src/agent/` (`tools`, `checks_out`), `src/server/app.py`
 - why: In plain words: the learner sees their own progress, not numbers a model made up. The tutor proposes the chart and code refuses any bar or caption number that differs from the saved Runs; the page draws it. It is a green board block above the test list with one chalk bar per Run, a dot on Runs after help and "timeout" on timed-out ones. Before there is a chart it is a quiet paper line, "Run your code to see your progress". From the second Run, "Up / Same / Down" shows directly under the Run button, above the chart and the test list, and is scrolled into view if it would be off screen. The guess goes in the Run's own request, so that request waits for a press, for 4 seconds at most; a press sends it at once.
+
+## D-052 · A due check-in is a card on home, then one question on the board
+- date: 2026-12-22 · status: active · source: owner (story #135, no mockup)
+- replaces: none
+- affects: `docs/visual/index.html`, `src/agent/grader.py`, `src/server/app.py`
+- why: In plain words: a skill passed days ago should be checked without help before it counts as learned. The home page shows one "Check-in due" card per piece, in the course door's style, above the subject list. It opens a board screen with the grader's question, one answer box, Submit and no help buttons. The result reads "Learned" or "Not yet" with the reason; "Not yet" has a button back to the piece, reopened with its passes (a new session if this browser has none saved). A map lesson's piece cannot be reopened, so it has no button. Submit is light, not chalk, so "Start learning" stays the one chalk button. The grader also reads the piece's public title and "done looks like", never its tests or solution. No email reminder yet: it is its own story.

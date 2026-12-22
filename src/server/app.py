@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import (
     JSONResponse,
@@ -52,7 +52,7 @@ from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost, events, tracing
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import configure_logging, log_turn, timed_turn
-from src.agent import giveaway, judge
+from src.agent import giveaway, grader, judge
 from src.agent.checks_out import leak_check
 from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
 from src.agent.guard_in import screen_message
@@ -83,6 +83,7 @@ from src.server.guards import (
     rate_limited_response,
 )
 from src.schemas import (
+    DueCheckin,
     FormatChoice,
     JudgeRubric,
     JudgeVerdict,
@@ -90,6 +91,7 @@ from src.schemas import (
     LearnerProfile,
     LearningGraph,
     Modality,
+    SavedQuestion,
     SessionTurn,
     Submission,
     TeacherAction,
@@ -359,12 +361,11 @@ KEEP_TURNS = 8  # turns of the current piece a reopened page replays (placeholde
 
 
 def _piece_key(sess: dict) -> str:
-    ts = sess.get("teacher_state")
-    if ts is not None:
-        return str(getattr(ts, "piece_id", "") or "")
     st = sess.get("state")
     step = st.get("current_step") if isinstance(st, dict) else None
-    return str(step or "")
+    if step:  # a map lesson: each planned step, even of the same concept, starts its turns afresh
+        return str(step)
+    return str(getattr(sess.get("teacher_state"), "piece_id", "") or "")
 
 
 def _keep_turn(sess: dict, events: list[str]) -> None:
@@ -969,12 +970,16 @@ def start_course_session(course_id: str, req: CourseSessionRequest, request: Req
         "course_id": course_id,
         "cost_usd": 0.0,
     }
+    # Milestones this learner already passed stay passed, so a lost session is no dead end (#135).
+    passed = {r.piece_id for r in EvidenceStore().rows(req.user_id) if r.kind == "pass"}
+    sess["passed_milestones"] = [m.id for m in course.milestones if m.id in passed]
     _course_piece(sess, _first_milestone(course))
     try:
         _save_session(session_id, sess)
     except StoreUnavailable:
         raise HTTPException(status_code=503, detail=SAVING_DOWN)
-    return {"session_id": session_id}
+    # The page reads these, so a passed piece shows its Next and Rebuild buttons at once (Codex, PR 222).
+    return {"session_id": session_id, "passed_milestones": sess["passed_milestones"]}
 
 
 def _first_milestone(course: LoadedCourse):
@@ -1760,6 +1765,109 @@ def _dispute_locked(session_id: str, req: DisputeRequest, request: Request, timi
     return _dispute_view(record)
 
 
+# ---- days-later check-in (#135): a code timer opens it, only the grader writes skill ----
+
+MAX_CHECKIN_ANSWER = 2000
+GRADER_BUSY = "The grader is unavailable. Your check-in is still due; try again in a minute."
+CHECKIN_MISSED = "Not yet. The tutor will go over it with you."
+
+
+class CheckinRequest(BaseModel):
+    user_id: str = Field(min_length=1, max_length=200)
+
+
+class CheckinAnswerRequest(CheckinRequest):
+    answer: str = Field(min_length=1, max_length=MAX_CHECKIN_ANSWER)
+
+    @field_validator("answer")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("write an answer")
+        return value
+
+
+def _due_checkin(store: EvidenceStore, user: str, piece_id: str, at: datetime) -> DueCheckin:
+    found = next((c for c in store.checkins(user, at) if c.piece_id == piece_id), None)
+    if found is None:
+        raise HTTPException(status_code=409, detail="no check-in is due for this piece")
+    return found
+
+
+def _public_piece(piece_id: str) -> dict:
+    """The piece's title and "done looks like" from a course's public view; empty for a map lesson."""
+    for folder in sorted(COURSES_DIR.iterdir()) if COURSES_DIR.is_dir() else []:
+        if not (folder / "course.json").is_file():
+            continue
+        try:
+            view = _course(folder.name).public_view()
+        except Exception as e:  # one broken course folder must not stop a check-in
+            events.failure("grader", "course_unreadable", e)
+            continue
+        for m in view["milestones"]:
+            if m["id"] == piece_id:
+                return {"title": m["title"], "done_looks_like": m["brief"]["done_looks_like"]}
+    return {}
+
+
+def _grader_failed(e: Exception):
+    """Nothing was decided and nothing is written: the check-in stays due."""
+    if isinstance(getattr(e, "cause", e), BudgetExceeded):
+        return budget_exhausted_response()
+    events.failure("grader", "failed", e)
+    raise HTTPException(status_code=503, detail=GRADER_BUSY)
+
+
+@app.get("/agent/checkins")
+def list_checkins(user_id: str = Query(min_length=1, max_length=200)):
+    """The check-ins that are due: read from the evidence rows, no model."""
+    due = EvidenceStore().checkins(user_id, datetime.now(timezone.utc))
+    return {"checkins": [c.model_dump(mode="json") for c in due]}
+
+
+@app.post("/agent/checkins/{piece_id:path}/question")  # a concept id may hold "/"
+def checkin_question(piece_id: str, req: CheckinRequest):
+    with timed_turn("checkin_question"), session_lock(f"checkin:{req.user_id}"):
+        store = EvidenceStore()
+        due = _due_checkin(store, req.user_id, piece_id, datetime.now(timezone.utc))
+        question = store.saved_question(req.user_id, piece_id, due.due_at)
+        if question is None:
+            if daily_budget_exhausted():
+                return budget_exhausted_response()
+            try:
+                question = grader.write_question(due.concept_ids, **_public_piece(piece_id))
+                store.save_question(req.user_id, SavedQuestion(
+                    piece_id=piece_id, due_at=due.due_at, question=question))
+            except Exception as e:
+                return _grader_failed(e)
+        return {"question": question}
+
+
+@app.post("/agent/checkins/{piece_id:path}/answer")  # a concept id may hold "/"
+def checkin_answer(piece_id: str, req: CheckinAnswerRequest):
+    with timed_turn("checkin_answer"), session_lock(f"checkin:{req.user_id}"):
+        store = EvidenceStore()
+        at = datetime.now(timezone.utc)  # a pass saved while grading stays open
+        due = _due_checkin(store, req.user_id, piece_id, at)
+        question = store.saved_question(req.user_id, piece_id, due.due_at)
+        if question is None:
+            raise HTTPException(status_code=409, detail="open the check-in first")
+        if daily_budget_exhausted():
+            return budget_exhausted_response()
+        try:
+            verdict = grader.grade(due.concept_ids, question, req.answer)
+            # Skill first: if the second write fails the check-in stays due, not lost.
+            if verdict.passed:
+                grader.save_learned(req.user_id, due.concept_ids, at)
+            store.add_checkin(req.user_id, piece_id, due.concept_ids, verdict.passed, at=at)
+        except Exception as e:
+            return _grader_failed(e)
+        reason = redact(verdict.reason).text
+        if verdict.passed:
+            return {"passed": True, "reason": reason}
+        return {"passed": False, "reason": reason, "message": CHECKIN_MISSED, "back_to": piece_id}
+
+
 def _no_chat_for_course(session_id: str) -> None:
     """A course session has no chat: say so before the body is read."""
     sess = _load_session(session_id)
@@ -1990,10 +2098,13 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 notes = verdict.text
             message = observation_message(req.correct, notes)
             tstate = sess.get("teacher_state")
+            step = sess["state"].get("current_step")
+            # A lesson opened before #221 saved the printed step as its piece id.
+            if tstate is not None and step is not None and tstate.piece_id == str(step):
+                tstate.piece_id = step.concept_id
             if tstate is None:
                 st = sess["state"]
-                piece = str(st.get("current_step") or st.get("current_concept") or "default")
-                step = st.get("current_step")
+                piece = step.concept_id if step is not None else str(st.get("current_concept") or "default")
                 tstate = sess["teacher_state"] = TeacherState(
                     piece_id=piece,
                     user_id=sess.get("user_id", ""),

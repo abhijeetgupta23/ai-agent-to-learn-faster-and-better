@@ -40,6 +40,7 @@ Code: `src/schemas.py` (the records), `src/course.py` (the loader).
 | `progress_gate` | Progress is shown before a session closes. | gate 3 |
 | `mastery_gate` | `confirm_mastery` only after an unaided use after a real gap, in a later session. | gate 4 |
 | dispute | The learner says one tutor turn is wrong: `upheld` (tutor was wrong), `stands`, or `open` (not checked yet). Ruled by `judge.rule_dispute` (#134). | |
+| check-in | One fresh, unaided question on a passed piece once its due date arrives (`EVIDENCE_DUE_DAYS`). The grader (`src/agent/grader.py`) writes it and rules pass or miss (#135). | |
 | `TeacherTurn` | One teacher reply: `feedback`, `action`, `rung` (1-5), `text`. Word caps apply. | |
 | gate (teacher) | `check_turn` in `src/agent/gate.py`: rejects a `TeacherTurn` that helps before a first run, jumps a rung, or calls a tool. `GateMiddleware` re-asks up to 3 times. | |
 | run history | One saved entry per Run of a course milestone: number, tests passed and total, help used before it, timeout, guess (#131). | |

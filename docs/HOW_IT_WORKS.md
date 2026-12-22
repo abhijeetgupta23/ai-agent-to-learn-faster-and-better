@@ -292,6 +292,27 @@ Code: `src/server/app.py` (`/dispute`), `judge.rule_dispute`.
 
 ---
 
+## Days-later check-in (#135)
+
+**In plain words:** Some days after you pass a piece, the home page shows "Check-in due". You answer one fresh question with no help, and only that answer can mark the skill learned.
+
+```
+pass ──▶ due date (EVIDENCE_DUE_DAYS, 14) ──▶ card ──▶ grader writes a question ──▶ your answer
+                                                                                     │ Jev screen, stronger model
+                                                              Learned ◀── pass ──────┤
+                                             Not yet, back to the piece ◀── miss ────┘
+```
+
+| Rule | What code does |
+|---|---|
+| Grader down | 503, nothing written, the check-in stays due |
+| The grader reads | concept ids, the piece's public title and "done looks like"; never the tutor chat, tests or solution |
+| Skill level | `MasteryLog` written only on the grader's pass |
+
+Code: `src/agent/grader.py`, `src/server/app.py` (`/agent/checkins`), `src/memory/evidence.py`.
+
+---
+
 ## Checks on the way in
 
 **In plain words:** Before a learner's note reaches the teacher or their profile, code blanks out keys, emails, phones, cards and IPs, and Jev checks it for tricks and off-topic chat. A blocked note gets a fixed reply and the model is never called.
