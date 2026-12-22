@@ -56,7 +56,7 @@ EVENT_STEPS = [("browser", "page"), ("request", "page"), ("input_check", "safety
                ("teacher_model", "teacher"), ("teacher_gate", "teacher"),
                ("leak_check", "giveaway"), ("sandbox", "run"), ("judge", "reviewer"),
                ("pressure_check", "reviewer"), ("session_store", "storage")]
-OK_SPANS = [("jev_screen", "safety"), ("teacher", "teacher"), ("backup", "teacher"),
+OK_SPANS = [("jev_screen", "safety"), ("teacher", "teacher"), ("teacher_backup", "teacher"),
             ("orchestrator", "teacher"), ("leak_check", "giveaway"), ("sandbox", "run"),
             ("jev_pressure", "reviewer"), ("judge_scorer", "reviewer"),
             ("judge_stronger", "reviewer")]
@@ -860,3 +860,13 @@ def test_no_learner_text_code_reply_or_key_is_on_the_panel(admin, store, model, 
     for body in bodies:
         assert MARK not in body, body[max(0, body.find(MARK) - 200): body.find(MARK) + 100]
     assert MARK not in db_dump(store.path)
+
+
+def test_every_step_name_the_code_uses_belongs_to_a_part():
+    """A renamed step would leave its part's state stale without any error."""
+    from pathlib import Path
+    code = "\n".join(p.read_text() for p in (Path(__file__).parents[1] / "src/agent").glob("*.py"))
+    code += (Path(__file__).parents[1] / "src/course.py").read_text()
+    from src.server import panel
+    for name in panel._SPAN_PART:
+        assert f'"{name}"' in code, name

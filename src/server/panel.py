@@ -33,14 +33,14 @@ _EVENT_PART = {
     "pressure_check": "reviewer", "session_store": "storage",
 }
 _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
-    "jev_screen": "safety", "teacher": "teacher", "backup": "teacher", "orchestrator": "teacher",
+    "jev_screen": "safety", "teacher": "teacher", "teacher_backup": "teacher", "orchestrator": "teacher",
     "leak_check": "giveaway", "sandbox": "run", "jev_pressure": "reviewer",
     "judge_scorer": "reviewer", "judge_stronger": "reviewer",
 }
 _WRAPPERS = ("tutor_turn", "lesson_build")  # they only hold other steps
 _LABELS = {
     "jev_screen": "Safety check", "input_check": "Safety check", "teacher": "Teacher",
-    "backup": "Backup teacher", "teacher_model": "Teacher model",
+    "teacher_backup": "Backup teacher", "teacher_model": "Teacher model",
     "teacher_gate": "Teacher's reply checks", "orchestrator": "Lesson planner",
     "leak_check": "Giveaway check", "sandbox": "Run box", "jev_pressure": "Pressure check",
     "pressure_check": "Pressure check", "judge_scorer": "Reviewer",
