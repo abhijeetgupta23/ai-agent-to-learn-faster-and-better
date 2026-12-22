@@ -164,7 +164,7 @@ tutor: draw_run_chart(bars, caption) -> code check -> refused (with the reason) 
 locked (no Run) -> Run -> ask (1) -> point (2) -> hint (3) -> principle (4)
 ```
 
-- A milestone starts at ask. After a passing Run, the next one starts one step below the highest reached.
+- A milestone starts at ask, or at point if placement calls any of its concepts new (#209, below). After a passing Run, the next one starts one step below the highest reached, which can only lower a placed start.
 - Only presses count in "Help used". The map lessons keep the 1-5 rungs.
 
 Before the teacher replies, code records the answer (`_record_v2_answer` in `src/server/app.py`): the learner profile is updated as in v1, the answer counts as an attempt, and "I'm stuck" raises the allowed rung by one. When the run route (#129) lands, real runs replace "an answer counts as an attempt".
@@ -313,6 +313,36 @@ Code: `src/agent/grader.py`, `src/server/app.py` (`/agent/checkins`), `src/memor
 
 ---
 
+## Placement before milestone 1 (#209)
+
+**In plain words:** The first time you open a course, the grader asks up to 3 short questions. Your answers change where help starts and what the tutor watches for. You can skip them.
+
+```
+open course ──▶ grader writes up to 3 questions ──▶ your answers ──▶ Jev screen, stronger model
+                                                 └─ Skip ─────────▶ every concept "new"
+                              one `placement` row per concept ◀──────┘
+```
+
+| Placement | Help starts at | Tutor |
+|---|---|---|
+| carries over | ask (1) | can look the placement up |
+| trap | ask (1) | also told `Watch for: <concept>` |
+| new | point (2) | can look the placement up |
+
+| Rule | What code does |
+|---|---|
+| A milestone mixes placements | any "new" concept starts it at point, else ask |
+| Questions | at most 3, each under 40 words, every course concept in exactly one, or the reply is rejected |
+| Asked once | the saved rows are the record; unanswered questions come back unchanged while the course's concepts are the same |
+| Blank answer, pressure flag, or Jev down | that question's concepts are "new" |
+| Grader down | 503, no placement saved, the course opens with today's start; offered again next time |
+| The grader reads | concept ids, course and milestone titles, "done looks like", your answers; never the tutor chat, tests or solution |
+| Teacher | reads placements (`learner_history`, or the context when it has no tools), never writes them |
+
+Code: `src/agent/grader.py`, `src/server/app.py` (`/courses/{course_id}/placement/...`), `src/memory/patterns.py`.
+
+---
+
 ## Checks on the way in
 
 **In plain words:** Before a learner's note reaches the teacher or their profile, code blanks out keys, emails, phones, cards and IPs, and Jev checks it for tricks and off-topic chat. A blocked note gets a fixed reply and the model is never called.
@@ -445,7 +475,7 @@ learner acts -> EvidenceStore row (dated) -> starting rung, due check-ins, count
 teacher note -> shown as a "hunch", last 5 only
 ```
 
-- **Starting help:** a new piece starts with less help for concepts the rows show the learner has used (none 2, seen 1, used 0). Try-first still applies.
+- **Starting help:** a new piece starts with less help for concepts the rows show the learner has used (none 2, seen 1, used 0). Try-first still applies. A placement row does not count as seen; a course reads it through its own help ladder.
 - **Check-ins:** a pass sets each concept due `EVIDENCE_DUE_DAYS` (14) later.
 - **Patterns:** the model may name one, but it is used only once code has counted it `PATTERN_MIN_COUNT` (2) times.
 - **Skill state is grader-only:** the store has no writer for it, and the gate refuses a teacher tool call that tries.

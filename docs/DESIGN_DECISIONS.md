@@ -324,3 +324,9 @@ How to use it:
 - replaces: none
 - affects: `docs/visual/index.html`, `src/agent/grader.py`, `src/server/app.py`
 - why: In plain words: a skill passed days ago should be checked without help before it counts as learned. The home page shows one "Check-in due" card per piece, in the course door's style, above the subject list. It opens a board screen with the grader's question, one answer box, Submit and no help buttons. The result reads "Learned" or "Not yet" with the reason; "Not yet" has a button back to the piece, reopened with its passes (a new session if this browser has none saved). A map lesson's piece cannot be reopened, so it has no button. Submit is light, not chalk, so "Start learning" stays the one chalk button. The grader also reads the piece's public title and "done looks like", never its tests or solution. No email reminder yet: it is its own story.
+
+## D-053 · Up to 3 questions on the board before milestone 1, with Skip
+- date: 2026-12-22 · status: active · source: owner (story #209, no mockup)
+- replaces: "every course milestone's help starts at ask" (#132); D-046 otherwise stands
+- affects: `docs/visual/index.html`, `src/agent/` (`grader`, `tools`), `src/memory/`, `src/schemas.py`, `src/server/app.py`
+- why: In plain words: people who code already know some of a course, so help should not start the same for everyone. A learner who has not been placed on the course sees "3 quick questions before you start" (fewer if the grader writes fewer) in the check-in's board style, one box each, with a light Submit and an underlined Skip. "Writing your questions…" shows if that takes a moment. Carries over and trap start help at "ask", new at "point", and the tutor is told which traps to watch. The result is not shown to the learner. If the grader can't be reached, milestone 1 opens with a plain line saying the questions will be back.
