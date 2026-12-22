@@ -3105,6 +3105,7 @@ document.getElementById("placement-form").addEventListener("submit", e => { e.pr
 document.getElementById("placement-skip").addEventListener("click", () => sendPlacement(true));
 document.getElementById("placement-home").addEventListener("click", leavePlacement);
 
+let keptPasses = [];
 async function openCourse(courseId, at = 0) {
   // A saved lesson still loading must not reappear over the course, and a lesson started while
   // the course loads wins over it (Codex, PR 181): both sides check this one generation.
@@ -3120,10 +3121,11 @@ async function openCourse(courseId, at = 0) {
         body: JSON.stringify({ user_id: visitorId() }) }),
     ]);
     if (!cv.ok || !sv.ok) throw new Error("status " + (cv.ok ? sv.status : cv.status));
-    const view = await cv.json(), sid = (await sv.json()).session_id;
+    const view = await cv.json(), made = await sv.json(), sid = made.session_id;
     if (gen !== restoreGen) { doors.forEach(b => { b.disabled = false; }); return; } // the learner went elsewhere
     courseView = view;
     courseSession = sid;
+    keptPasses = made.passed_milestones || []; // passed in an earlier session (#135)
   } catch (e) {
     doors.forEach(b => { b.disabled = false; });
     if (gen !== restoreGen) return;
@@ -3140,7 +3142,7 @@ async function openCourse(courseId, at = 0) {
   tutorTurns = {};
   helpState = {};
   disputes = {}; disputing = new Set(); disputeNotes = {};
-  passed = new Set();
+  passed = new Set(keptPasses);
   passing = {}; offered = {};
   readRebuild({});
   runCharts = {};
