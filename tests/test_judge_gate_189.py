@@ -293,7 +293,7 @@ def test_judge_gets_latest_code_explanation_rubric_hints_and_saved_run(monkeypat
     calls = spy_judge(monkeypatch)
     runner.outcome = "fail"
     sid = session_after_run("OLD_CODE_MARKER = 1")
-    model.replies = [turn("help", 3, HINT)]
+    model.replies = [turn("help", 1, HINT)]
     ok(tutor(sid, "stuck"))
     runner.outcome = "pass"
     run(sid, "NEW_CODE_MARKER = 2")
@@ -312,7 +312,7 @@ def test_judge_gets_latest_code_explanation_rubric_hints_and_saved_run(monkeypat
 def test_hints_are_kept_per_milestone_for_the_copy_check(runner, model):
     runner.outcome = "fail"
     sid = session_after_run()
-    model.replies = [turn("help", 3, HINT), turn("help", 4, "A second hint about raising an error.")]
+    model.replies = [turn("help", 1, HINT), turn("help", 2, "A second hint about raising an error.")]
     ok(tutor(sid, "stuck"))
     ok(tutor(sid, "stuck"))
     kept = json.dumps(saved(sid)["milestone_hints"][MS1])
@@ -393,7 +393,7 @@ def test_fail_gives_a_plain_reason_and_records_nothing(judge):
 def test_copied_hint_gets_the_copied_reason(runner, model, judge):
     runner.outcome = "fail"
     sid = session_after_run()
-    model.replies = [turn("help", 3, HINT)]
+    model.replies = [turn("help", 1, HINT)]
     ok(tutor(sid, "stuck"))
     runner.outcome = "pass"
     run(sid, f"# {HINT}\nx = 1")

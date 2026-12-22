@@ -460,7 +460,7 @@ def test_leak_check_that_cannot_run_records_a_fallback(log, jev, model):
     sid = new_session()
     run(sid)
     jev.down = True
-    model.replies = [turn("help", 3, LEAKY), turn("help", 3, LEAKY)]
+    model.replies = [turn("help", 1, LEAKY), turn("help", 1, LEAKY)]
     r = tutor(sid, "stuck")
     assert r.json()["text"] == teacher_mod.SAFE_HINT
     found = [x for x in rows(log) if x["step"] == "leak_check"]
@@ -474,7 +474,7 @@ def test_two_leaking_hints_record_one_fallback(log, jev, model):
     sid = new_session()
     run(sid)
     jev.leak = [0.9, 0.9]
-    model.replies = [turn("help", 3, LEAKY), turn("help", 3, LEAKY)]
+    model.replies = [turn("help", 1, LEAKY), turn("help", 1, LEAKY)]
     r = tutor(sid, "stuck")
     assert r.json()["text"] == teacher_mod.SAFE_HINT
     assert_row(one(log, "fallback"), r, "leak_check", "fallback", sid)
@@ -486,7 +486,7 @@ def test_one_leaking_hint_that_is_retried_successfully_records_nothing(log, jev,
     sid = new_session()
     run(sid)
     jev.leak = [0.9, 0.0]
-    model.replies = [turn("help", 3, LEAKY), turn("help", 3, "Which id is missing?")]
+    model.replies = [turn("help", 1, LEAKY), turn("help", 1, "Which id is missing?")]
     assert tutor(sid, "stuck").json()["text"] == "Which id is missing?"
     assert rows(log) == []
 

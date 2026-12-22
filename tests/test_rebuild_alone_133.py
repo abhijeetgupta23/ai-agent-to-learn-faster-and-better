@@ -57,7 +57,7 @@ def tutor(sid, kind="message", ms=MS1, text="why?"):
         "kind": kind, "text": text})
 
 
-def shown_to_learner(sid, model, text, action_="help", rung=3, ms=MS1):
+def shown_to_learner(sid, model, text, action_="help", rung=1, ms=MS1):
     """The tutor says `text` to this learner (before the rebuild starts)."""
     model.replies = [turn(action_, rung, text)]
     kind = "stuck" if action_ == "help" else "message"

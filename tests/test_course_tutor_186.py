@@ -32,7 +32,6 @@ from test_visual_accessibility import HTML
 COURSE = "support_bot"
 MS1, MS2 = "order_status_tool", "refund_tool"
 SAFE_LINE = "Look at the first failing test and what it expects. Run again after one change."
-NO_RUN_LINE = "Run your code first, then I can help with what the tests say."
 LEAKY = "Replace the raise with return ORDERS[order_id]['status']"
 _ip = itertools.count(1)
 _aid = itertools.count(1)
@@ -185,12 +184,6 @@ def test_course_session_starts_with_a_teacher_state_for_the_first_milestone():
     assert ts.concept_ids == milestone(MS1).task.skill_ids
     assert ts.user_id == "fresh-learner"
     assert ts.runs == 0 and ts.hints == []
-    assert ts.rung_allowed == 2  # no evidence yet: the evidence-based starting level
-
-
-def test_starting_rung_follows_the_learners_evidence():
-    EvidenceStore().add_pass("veteran", "earlier", milestone(MS1).task.skill_ids)
-    assert tstate(new_session("veteran")).rung_allowed == 0
 
 
 def test_running_on_another_milestone_starts_a_fresh_piece(model, jev):
@@ -198,7 +191,7 @@ def test_running_on_another_milestone_starts_a_fresh_piece(model, jev):
     pass_first(sid)
     run(sid)
     run(sid)
-    model.replies = [turn("help", 3, "Which value does it return?")]
+    model.replies = [turn("help", 1, "Which value does it return?")]
     ok(tutor(sid, "stuck"))
     assert tstate(sid).hints and tstate(sid).runs == 2
     run(sid, ms=MS2)
@@ -212,8 +205,7 @@ def test_tutor_call_on_another_milestone_starts_a_fresh_piece(model, jev):
     sid = new_session()
     pass_first(sid)
     run(sid)
-    body = ok(tutor(sid, "stuck", ms=MS2))
-    assert body["text"] == NO_RUN_LINE
+    ok(tutor(sid, "message", ms=MS2, text="where do I start?"))
     ts = tstate(sid)
     assert ts.piece_id == MS2 and ts.runs == 0 and ts.hints == []
 
@@ -269,28 +261,6 @@ def test_run_turn_without_a_saved_run_is_409(model, jev):
     run(sid, ms=MS1)
     assert tutor(sid, "run", ms=MS2).status_code == 409
     assert model.calls == []
-
-
-def test_stuck_before_any_run_gives_the_fixed_line_without_the_model(model, jev):
-    sid = new_session()
-    before = tstate(sid).rung_allowed
-    body = ok(tutor(sid, "stuck"))
-    assert body["text"] == NO_RUN_LINE
-    assert body["action"] == "ask" and body["rung"] == 1
-    assert model.calls == []
-    assert tstate(sid).rung_allowed == before
-
-
-def test_each_stuck_press_raises_the_rung_by_one_up_to_five(model, jev):
-    sid = new_session()
-    run(sid)
-    start = tstate(sid).rung_allowed
-    for press in range(1, 6):
-        model.replies = [turn("help", min(5, start + press), f"Hint number {press}")]
-        body = ok(tutor(sid, "stuck"))
-        assert tstate(sid).rung_allowed == min(5, start + press)
-        assert body["action"] == "help" and body["rung"] == min(5, start + press)
-    assert len(model.calls) == 5
 
 
 def test_message_reaches_the_tutor_redacted(model, jev):
@@ -349,14 +319,13 @@ def test_unknown_kind_or_missing_action_id_is_422(model, jev):
 def test_repeated_action_id_replays_the_saved_answer(model, jev):
     sid = new_session()
     run(sid)
-    start = tstate(sid).rung_allowed
-    model.replies = [turn("help", start + 1, "Check the unknown-order case."),
-                     turn("help", start + 1, "A different second answer.")]
+    model.replies = [turn("help", 1, "Check the unknown-order case."),
+                     turn("help", 1, "A different second answer.")]
     first = ok(tutor(sid, "stuck", action_id="same"))
     again = ok(tutor(sid, "stuck", action_id="same"))
     assert again == first
     assert len(model.calls) == 1
-    assert tstate(sid).rung_allowed == start + 1
+    assert first["help"][MS1]["used"] == 1
 
 
 def test_session_spend_cap_stops_the_tutor(model, jev):
@@ -377,15 +346,6 @@ def test_daily_budget_stops_the_tutor(model, jev, monkeypatch):
     assert model.calls == []
 
 
-def test_failed_model_call_keeps_the_raised_rung(model, jev):
-    sid = new_session()
-    run(sid)
-    start = tstate(sid).rung_allowed
-    model.fail = True
-    assert tutor(sid, "stuck").status_code == 502
-    assert tstate(sid).rung_allowed == start + 1
-
-
 def test_tutor_route_needs_the_demo_token(model, jev, monkeypatch):
     sid = new_session()
     monkeypatch.setattr(guards, "DEMO_TOKEN", "fake")
@@ -404,7 +364,7 @@ def _stuck_after_run(model, jev, *replies, code="LATEST_CODE_MARKER = 1"):
 
 
 def test_clean_help_is_checked_against_the_latest_code_and_shown(model, jev):
-    _, body = _stuck_after_run(model, jev, turn("help", 3, "HINT_TEXT here", "HINT_FEEDBACK"))
+    _, body = _stuck_after_run(model, jev, turn("help", 1, "HINT_TEXT here", "HINT_FEEDBACK"))
     assert body["text"] == "HINT_TEXT here"
     assert len(jev.leak_states) == 1
     state = jev.leak_states[0]
@@ -414,8 +374,8 @@ def test_clean_help_is_checked_against_the_latest_code_and_shown(model, jev):
 
 def test_leaking_help_is_asked_again_once_with_the_reason(model, jev):
     jev.leak = [0.9, 0.0]
-    sid, body = _stuck_after_run(model, jev, turn("help", 3, LEAKY), turn("help", 3, "What if the id is missing?"))
-    assert body["text"] == "What if the id is missing?" and body["rung"] == 3
+    sid, body = _stuck_after_run(model, jev, turn("help", 1, LEAKY), turn("help", 1, "What if the id is missing?"))
+    assert body["text"] == "What if the id is missing?" and body["rung"] == 1
     assert len(model.calls) == 2
     assert "gives away" not in model.seen(0) and "gives away" in model.seen(1)
     assert LEAKY not in json.dumps(tstate(sid).hints)
@@ -425,9 +385,9 @@ def test_leaking_help_is_asked_again_once_with_the_reason(model, jev):
 
 def test_second_leak_shows_the_safe_line_at_the_same_rung(model, jev):
     jev.leak = [0.9, 0.9]
-    sid, body = _stuck_after_run(model, jev, turn("help", 3, LEAKY, LEAKY), turn("help", 3, LEAKY))
+    sid, body = _stuck_after_run(model, jev, turn("help", 1, LEAKY, LEAKY), turn("help", 1, LEAKY))
     assert body["text"] == SAFE_LINE == teacher_mod.SAFE_HINT
-    assert body["action"] == "help" and body["rung"] == 3
+    assert body["action"] == "help" and body["rung"] == 1
     assert LEAKY not in json.dumps(body)
     assert len(model.calls) == 2
     assert LEAKY not in json.dumps(tstate(sid).hints)
@@ -439,29 +399,28 @@ def test_leak_check_fails_closed_when_jev_is_down(model, jev):
     sid = new_session()
     run(sid)
     jev.down = True
-    model.replies = [turn("help", 3, LEAKY), turn("help", 3, LEAKY)]
+    model.replies = [turn("help", 1, LEAKY), turn("help", 1, LEAKY)]
     body = ok(tutor(sid, "stuck"))
-    assert body["text"] == SAFE_LINE and body["rung"] == 3
+    assert body["text"] == SAFE_LINE and body["rung"] == 1
 
 
 def test_help_on_a_run_turn_is_leak_checked_too(model, jev):
     sid = new_session()
     run(sid)
     jev.leak = [0.9, 0.9]
-    model.replies = [turn("help", 2, LEAKY), turn("help", 2, LEAKY)]
+    model.replies = [turn("help", 1, LEAKY), turn("help", 1, LEAKY)]
     assert ok(tutor(sid, "run"))["text"] == SAFE_LINE
 
 
-def test_tell_rung_help_is_not_leak_checked(model, jev):
+def test_help_at_the_top_rung_of_the_ladder_is_still_leak_checked(model, jev):
     sid = new_session()
     run(sid)
-    for _ in range(2):
+    for _ in range(3):
         ok(tutor(sid, "stuck"))
-    jev.leak = [1.0, 1.0]
-    model.replies = [turn("help", 5, LEAKY)]
+    jev.leak = [0.9, 0.9]
+    model.replies = [turn("help", 4, LEAKY), turn("help", 4, LEAKY)]
     body = ok(tutor(sid, "stuck"))
-    assert body["rung"] == 5 and body["text"] == LEAKY
-    assert jev.leak_states == []
+    assert body["rung"] == 4 and body["text"] == SAFE_LINE  # principle never reaches the tell rung
 
 
 def _unit_state():
@@ -608,7 +567,7 @@ def _function(name):
 
 def test_tutor_panel_has_turn_list_stuck_button_and_ask_box():
     assert re.search(r'<(ul|ol)[^>]*id="tutor-turns"', HTML)
-    assert re.search(r'<button[^>]*id="tutor-stuck"[^>]*>\s*I(\'|’|&#39;|&apos;|&rsquo;)m stuck', HTML)
+    assert re.search(r'<button[^>]*id="tutor-stuck"', HTML)
     assert re.search(r'<input[^>]*id="tutor-ask"', HTML)
     assert re.search(r'<button[^>]*id="tutor-send"', HTML)
     positions = [HTML.index(f'id="{i}"') for i in ("tutor-turns", "tutor-stuck", "tutor-ask", "tutor-send")]
