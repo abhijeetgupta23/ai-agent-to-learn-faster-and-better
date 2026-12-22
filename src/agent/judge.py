@@ -19,6 +19,8 @@ from src.schemas import (
     JudgeRubric,
     JudgeVerdict,
     MethodQuestion,
+    PlacementGrade,
+    PlacementQuestions,
     RubricScore,
     StrongerDecision,
     TestResult,
@@ -79,8 +81,9 @@ def _reply_json(model, system: str, user: str, schema):
     cost.check_daily_cap(guards.DAILY_USD_CAP)
     name = getattr(model, "model_name", None) or getattr(model, "model", None) or "unknown"
     label = {StrongerDecision: "judge_stronger", DisputeRuling: "judge_dispute",
-             CheckinQuestion: "grader_question", CheckinVerdict: "grader_verdict"}.get(
-        schema, "judge_scorer")
+             CheckinQuestion: "grader_question", CheckinVerdict: "grader_verdict",
+             PlacementQuestions: "grader_placement_questions",
+             PlacementGrade: "grader_placement"}.get(schema, "judge_scorer")
     msgs = [SystemMessage(content=system), HumanMessage(content=user)]
 
     def call():
