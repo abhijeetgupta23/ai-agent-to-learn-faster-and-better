@@ -82,6 +82,8 @@ TEACHER_DEFAULT_MODEL = "z-ai/glm-5.3:free"
 # Default model per provider, used when ADAPTIVE_LEARNING_TEACHER_MODEL is unset.
 TEACHER_DEFAULT_MODELS = {"openrouter": TEACHER_DEFAULT_MODEL, "anthropic": DEFAULT_MODEL}
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+# Seconds one request to a teacher or judge model may wait. A placeholder until an eval sets it (PARKED P-18).
+TEACHER_TIMEOUT_SECONDS = 20
 
 
 def teacher_chat_model(provider: str | None = None, model: str | None = None):
@@ -89,6 +91,7 @@ def teacher_chat_model(provider: str | None = None, model: str | None = None):
 
     Langchain packages are imported here so other importers of this module
     don't pay for them. A missing key raises ConfigError before any call.
+    SDK retries are off: call_with_retries is the only retry layer (#195).
     """
     provider = (
         provider or os.environ.get("ADAPTIVE_LEARNING_TEACHER_PROVIDER") or TEACHER_DEFAULT_PROVIDER
@@ -104,14 +107,16 @@ def teacher_chat_model(provider: str | None = None, model: str | None = None):
             raise ConfigError("OPENROUTER_API_KEY is not set")
         from langchain_openai import ChatOpenAI
 
-        return ChatOpenAI(model=model, base_url=OPENROUTER_BASE_URL, api_key=key)
+        return ChatOpenAI(model=model, base_url=OPENROUTER_BASE_URL, api_key=key,
+                          timeout=TEACHER_TIMEOUT_SECONDS, max_retries=0)
     if provider == "anthropic":
         key = os.environ.get("ANTHROPIC_API_KEY")
         if not key:
             raise ConfigError("ANTHROPIC_API_KEY is not set")
         from langchain_anthropic import ChatAnthropic
 
-        return ChatAnthropic(model=model, api_key=key)
+        return ChatAnthropic(model=model, api_key=key,
+                             timeout=TEACHER_TIMEOUT_SECONDS, max_retries=0)
     raise ConfigError(f"Unknown teacher provider {provider!r}; use 'openrouter' or 'anthropic'")
 
 

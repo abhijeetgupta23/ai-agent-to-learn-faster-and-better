@@ -5,10 +5,12 @@ Why this exists: the agent's only external dependency at runtime is the
 Anthropic API, and API calls fail in two distinct ways that deserve distinct
 handling:
 
-  - *Transient* failures (timeouts, connection resets, 429 rate limits,
+  - *Transient* failures (connect timeouts, connection resets, 429 rate limits,
     5xx server errors) usually succeed on a retry. We retry these — at most
     twice, with linear backoff (1s, then 2s). Anything more aggressive risks
     amplifying an outage; anything less leaves easy wins on the table.
+  - A request that *ran out of time* is transient too but is not retried (#195):
+    the caller gets the error at once, so a backup model can answer.
   - *Permanent* failures (401 bad key, 400 malformed request, schema
     validation bugs) will fail identically on every retry. Retrying these
     only adds latency and cost, so we don't.
@@ -49,6 +51,8 @@ class ExternalCallError(Exception):
         self.transient = transient
         self.cause = cause
         kind = "transient (retries exhausted)" if transient else "permanent (not retried)"
+        if transient and is_timeout(cause):
+            kind = "timed out (not retried)"
         super().__init__(
             f"External call '{label}' failed after {attempts} attempt(s) — "
             f"{kind}: {type(cause).__name__}: {cause}"
@@ -136,6 +140,8 @@ def call_with_retries(
         except ExternalCallError:
             raise  # already wrapped by a nested call; don't double-wrap
         except Exception as exc:
+            if is_timeout(exc):  # waiting again on a slow model holds the turn; the caller moves on
+                raise ExternalCallError(label, attempts, transient=True, cause=exc) from exc
             if not is_transient(exc):
                 raise ExternalCallError(label, attempts, transient=False, cause=exc) from exc
             retry_index = attempts - 1  # 0 after first failure
