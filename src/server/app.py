@@ -91,6 +91,7 @@ from src.schemas import (
     LearnerProfile,
     LearningGraph,
     Modality,
+    SavedPlacement,
     SavedQuestion,
     SessionTurn,
     Submission,
@@ -1865,6 +1866,91 @@ def checkin_answer(piece_id: str, req: CheckinAnswerRequest):
         if verdict.passed:
             return {"passed": True, "reason": reason}
         return {"passed": False, "reason": reason, "message": CHECKIN_MISSED, "back_to": piece_id}
+
+
+# ---- placement before milestone 1 (#209): the grader asks once per learner per course ----
+
+PLACEMENT_DOWN = "The grader is unavailable, so the questions are skipped for now."
+PLACEMENT_DONE = "you have already been placed on this course"
+
+
+class PlacementAnswersRequest(CheckinRequest):
+    answers: dict[str, str] = Field(default_factory=dict, max_length=3)
+    skip: bool = False
+
+    @field_validator("answers")
+    @classmethod
+    def _not_too_long(cls, value: dict[str, str]) -> dict[str, str]:
+        if any(len(answer) > MAX_CHECKIN_ANSWER for answer in value.values()):
+            raise ValueError(f"an answer is over {MAX_CHECKIN_ANSWER} characters")
+        return value
+
+
+def _placement_failed(e: Exception):
+    """Nothing is saved, so the questions are offered again next time."""
+    if isinstance(getattr(e, "cause", e), BudgetExceeded):
+        return budget_exhausted_response()
+    events.failure("grader", "failed", e)
+    raise HTTPException(status_code=503, detail=PLACEMENT_DOWN)
+
+
+def _saved_questions(store: EvidenceStore, user: str, course: LoadedCourse) -> SavedPlacement | None:
+    """The saved questions, unless the course's concepts have changed since they were written."""
+    saved = store.saved_placement(user, course.id)
+    if saved is None:
+        return None
+    asked = sorted(c for q in saved.questions for c in q.concept_ids)
+    return saved if asked == sorted(s.id for s in course.skills) else None
+
+
+def _question_id(index: int) -> str:
+    return f"q{index + 1}"
+
+
+@app.post("/courses/{course_id}/placement/questions")
+def placement_questions(course_id: str, req: CheckinRequest):
+    course = _course(course_id)
+    with timed_turn("placement_questions"), session_lock(f"placement:{req.user_id}"):
+        store = EvidenceStore()
+        if store.placed(req.user_id, course_id):
+            return {"done": True, "questions": []}
+        saved = _saved_questions(store, req.user_id, course)
+        if saved is None:
+            if daily_budget_exhausted():
+                return budget_exhausted_response()
+            try:
+                saved = SavedPlacement(course_id=course_id,
+                                       questions=grader.write_placement(course))
+                store.save_placement(req.user_id, saved)
+            except Exception as e:
+                return _placement_failed(e)
+        return {"done": False, "questions": [
+            {"id": _question_id(i), **q.model_dump()} for i, q in enumerate(saved.questions)]}
+
+
+@app.post("/courses/{course_id}/placement/answers")
+def placement_answers(course_id: str, req: PlacementAnswersRequest):
+    """Place every concept of the course and save it; Skip needs no grader."""
+    course = _course(course_id)
+    with timed_turn("placement_answers"), session_lock(f"placement:{req.user_id}"):
+        store = EvidenceStore()
+        if store.placed(req.user_id, course_id):
+            raise HTTPException(status_code=409, detail=PLACEMENT_DONE)
+        if req.skip:
+            levels = {s.id: "new" for s in course.skills}
+        else:
+            saved = _saved_questions(store, req.user_id, course)
+            if saved is None:
+                raise HTTPException(status_code=409, detail="open the questions first")
+            if daily_budget_exhausted():
+                return budget_exhausted_response()
+            try:
+                levels = grader.place(saved.questions, [
+                    req.answers.get(_question_id(i), "") for i in range(len(saved.questions))])
+            except Exception as e:
+                return _placement_failed(e)
+        store.add_placement(req.user_id, course_id, levels, "skipped" if req.skip else "grader")
+        return {"placements": levels}
 
 
 def _no_chat_for_course(session_id: str) -> None:

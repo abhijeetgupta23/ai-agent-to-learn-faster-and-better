@@ -425,6 +425,13 @@ class PlacementGrade(_Strict):
     placements: dict[str, PlacementLevel]
 
 
+class SavedPlacement(_Strict):
+    """The grader's questions for one course, kept so they come back until answered (#209)."""
+
+    course_id: str = Id
+    questions: list[PlacementQuestion] = Field(min_length=1, max_length=3)
+
+
 class FormatChoice(str, Enum):
     """How the learner wants cards shown. Set only by the learner's tap (#154)."""
 
