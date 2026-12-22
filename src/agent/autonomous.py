@@ -20,7 +20,7 @@ import os
 from typing import Any, Callable
 
 from src.graph.retriever import ground_context
-from src.harness import cost
+from src.harness import cost, tracing
 from src.harness.retry import call_with_retries
 from src.llm import _THINKING, DEFAULT_MODEL, _thinking_sink, get_client
 from src.memory.store import MemoryStore
@@ -195,7 +195,33 @@ def _usage(response) -> dict:
     }
 
 
+def _plain(content) -> str:
+    """A message's content as text for the trace; thinking blocks are left out."""
+    if isinstance(content, str):
+        return content
+    parts = []
+    for block in content:
+        if not isinstance(block, dict):
+            block = {k: getattr(block, k) for k in ("text", "name", "input") if hasattr(block, k)}
+        if block:
+            parts.append(block.get("text") or json.dumps(block, default=str))
+    return "\n".join(parts)
+
+
 def _execute_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], None]) -> Any:
+    """`_run_tool` inside a span. Code also calls this outside the loop (the chat's next step)."""
+    # The model chooses `name`, and a span name reaches Logfire: only known names are used.
+    tool = name if any(t["name"] == name for t in TOOL_SCHEMAS) else "unknown"
+    with tracing.agent_parent("lesson_build"), tracing.span(f"tool:{tool}", agent=True,
+                                                            tool=tool) as span:
+        span.content(prompt=json.dumps(args, default=str))
+        out = _run_tool(name, args, state, emit)
+        span.content(reply=json.dumps(out, default=str))
+        span.set(outcome="ok")
+        return out
+
+
+def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], None]) -> Any:
     """Run one tool against the session state. Returns the payload sent back to
     the model (kept compact — the learner-facing artifact goes out via emit,
     not into the orchestrator's context)."""
@@ -308,6 +334,7 @@ def _prime_cache(messages: list) -> list:
     return out
 
 
+@tracing.agent_loop("lesson_build")
 def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], None]) -> str:
     """
     One learner-visible turn: append the user message, then let the model run
@@ -346,7 +373,13 @@ def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], N
                         sink("text", event.delta.text)
                 return s.get_final_message()
 
-        response = call_with_retries(_call, label="llm:agent_orchestrator")
+        with tracing.span("orchestrator", agent=True, model=AGENT_MODEL) as span:
+            span.content(prompt=tracing.transcript(
+                [("system", AGENT_SYSTEM)] + [(m["role"], _plain(m["content"])) for m in messages]))
+            response = call_with_retries(_call, label="llm:agent_orchestrator")
+            span.content(reply=_plain(response.content))
+            span.usage(AGENT_MODEL, _usage(response))
+            span.set(outcome="ok")
         cost.record(AGENT_MODEL, _usage(response))
         # Append raw blocks — thinking blocks must round-trip verbatim.
         messages.append({"role": "assistant", "content": response.content})

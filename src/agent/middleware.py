@@ -3,6 +3,7 @@
 import contextvars
 import json
 import re
+from contextlib import contextmanager
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelResponse
@@ -13,7 +14,7 @@ from src.agent.gate import NO_TOOLS_BOUND, check_turn, tool_refusal
 from src.agent.skills import STAGE_SKILL, SkillRefused, compose_prompt, load_skills, request_skill
 from src.agent.teacher_state import TeacherState
 from src.agent.tools import MAX_TOOL_CALLS, Refused, TurnTools
-from src.harness import cost, events
+from src.harness import cost, events, tracing
 from src.harness.timing import timed
 from src.schemas import TEXT_MAX_WORDS, GateLog, TeacherAction, TeacherTurn
 
@@ -81,6 +82,8 @@ class CostMeterMiddleware(AgentMiddleware):
         for msg in msgs:
             if isinstance(msg, AIMessage):
                 cost.record(self._name(request), _usage_dict(msg))
+                if msg.usage_metadata:  # the teacher attempt's span; never guessed
+                    tracing.current().usage(self._name(request), _usage_dict(msg))
                 return
 
     def wrap_model_call(self, request, handler):
@@ -181,26 +184,37 @@ class GateMiddleware(AgentMiddleware):
         tool = self._allowed.get(name)
         over = self._used >= MAX_TOOL_CALLS
         self._used += 1
-        if over:
-            reason = f"no more than {MAX_TOOL_CALLS} tool calls a turn: reply now with your TeacherTurn JSON"
-        elif tool is None:
-            reason = tool_refusal(name, "it is not one of your tools")
-        elif call.get("type") == "invalid_tool_call":
-            reason = "its arguments are not valid JSON"
-        else:
-            try:
-                return tool.invoke(call.get("args") or {}), False
-            except Refused as e:
-                reason = str(e)
-            except ValidationError as e:
-                events.failure("teacher_tool", "fallback", e)
-                reason = "its arguments are wrong"
-        logged = reason if reason.startswith("tool call") else f"tool call '{name}' is refused: {reason}"
-        self._state.gate_log.append(GateLog(gate="tool", attempt=attempt, reason=logged))
         # A name the model made up never reaches the timing log.
-        with timed(f"tool:{name}" if tool else "tool", _model_id(getattr(request, "model", None))) as note:
-            note["outcome"] = "refused"
-        return f"refused: {reason}", over
+        label = f"tool:{name}" if tool else "tool"
+        with timed(label, _model_id(getattr(request, "model", None)), agent=True) as note:
+            span = tracing.current()
+            span.set(tool=name if tool else "unknown")
+            span.content(prompt=json.dumps(call.get("args") or {}, default=str))
+            result, reason = self._invoke(tool, call, over)
+            if reason:
+                note["outcome"], result = "refused", f"refused: {reason}"
+            span.content(reply=result)
+        if reason:
+            logged = reason if reason.startswith("tool call") else f"tool call '{name}' is refused: {reason}"
+            self._state.gate_log.append(GateLog(gate="tool", attempt=attempt, reason=logged))
+        return result, over
+
+    @staticmethod
+    def _invoke(tool, call: dict, over: bool) -> tuple[str, str]:
+        """(result, why it was refused); one of the two is empty."""
+        if over:
+            return "", f"no more than {MAX_TOOL_CALLS} tool calls a turn: reply now with your TeacherTurn JSON"
+        if tool is None:
+            return "", tool_refusal(call.get("name") or "?", "it is not one of your tools")
+        if call.get("type") == "invalid_tool_call":
+            return "", "its arguments are not valid JSON"
+        try:
+            return tool.invoke(call.get("args") or {}), ""
+        except Refused as e:
+            return "", str(e)
+        except ValidationError as e:
+            events.failure("teacher_tool", "fallback", e)
+            return "", "its arguments are wrong"
 
     def _use_tools(self, request, msg: AIMessage, attempt: int):
         """Answer a reply's tool calls; the model is then asked again."""
@@ -249,15 +263,27 @@ class GateMiddleware(AgentMiddleware):
         note = f"Your last reply was rejected: {reason}. Reply again with one valid TeacherTurn JSON object."
         return None, self._retry_request(request, msg, note), attempt + 1
 
+    @contextmanager
     def _timed(self, request):
-        return timed(TEACHER_STEP.get(), _model_id(getattr(request, "model", None)))
+        """One attempt: a timing line and an agent span holding what the model was sent."""
+        model = _model_id(getattr(request, "model", None))
+        with timed(TEACHER_STEP.get(), model, agent=True) as note:
+            system = getattr(request, "system_message", None)
+            sent = ([system] if system else []) + list(request.messages)
+            tracing.current().content(
+                prompt=tracing.transcript([(m.type, str(m.content)) for m in sent]))
+            yield note
 
     def _answer(self, note: dict, request, resp, attempt: int, loaded: list[str]):
         """_step on a handler's response; a reply that costs an attempt is logged as rejected."""
         msg = next((m for m in resp.result if isinstance(m, AIMessage)), AIMessage(content=""))
+        span = tracing.current()
+        span.content(reply=_text_of(msg))
+        span.set(attempt=attempt)
         turn, request, after = self._step(request, msg, attempt, loaded)
         if turn is None and after > attempt:
             note["outcome"] = "rejected"
+            span.set(reason=self._state.gate_log[-1].gate)  # the gate's code, never its text
         return turn, request, after
 
     def _give_up(self, start: int) -> ModelResponse:

@@ -339,6 +339,27 @@ chart ──▶ check_chart ──▶ numbers vs the run (code) ──▶ strong
 | `leak_check` at rung 5 | not checked (a tell may give the fix) | never | hint goes out |
 | `check_chart` | every label and value equals the measured run, and the stronger model agrees | a number is off, labels and values don't line up, the stronger model says no or is down | learner sees the measured table, not the chart |
 
+### Scored after the reply
+
+**In plain words:** once the tutor has replied, the same "did that give away the fix?" question is asked again for the record, without making the learner wait. The panel shows how often the answer is yes.
+
+```
+teacher's reply ─► learner
+      └─► queue (100) ─► one thread ─► Jev ─► score in traces.sqlite ─► panel
+                                                      └─► LangSmith feedback (with a key)
+```
+
+| Rule | |
+|---|---|
+| Scored | course tutor replies the teacher wrote; 0.5 or more means "gave away the answer" |
+| Not scored | fixed lines, the safe hint, rung 5, map lessons |
+| Already checked | the live check's result is saved; Jev is not asked twice |
+| Failure | recorded as a `giveaway_score` fallback; no score, never counted as "no"; the request stays "ok" |
+| Spend | counts toward the daily cap, and stops at it |
+| Trust | the panel says "not checked against people yet" until `evals/giveaway_agreement.py` has run on 30 or more hand-labelled replies |
+
+Code: `src/agent/giveaway.py`.
+
 ---
 
 ## Sandbox
@@ -444,6 +465,45 @@ request (trace id, X-Trace-Id header) ─► step fails ─► same friendly lin
 | Steps | where each error is swallowed | `input_check`, `teacher_gate`, `teacher_model`, `leak_check`, `judge`, `sandbox`, `session_store`, `request` (anything else) |
 | Reason | `reason`, `detail` | real error's class and message: keys blanked, redacted, 300 characters |
 | Not recorded | | blocked messages, spend caps, 4xx |
+
+---
+
+## Traces
+
+**In plain words:** one learner message becomes one timeline, from the request to the reply, under the same tracking number as the failure log.
+
+```
+POST .../tutor  (trace id = X-Trace-Id) ................. Logfire: every bar, no text
+ ├─ jev_screen
+ └─ tutor_turn ............................ ┐
+     ├─ teacher   try 1  rejected (reason) │ LangSmith: these only,
+     ├─ teacher   try 2  ok                │ with redacted text
+     └─ leak_check ........................ ┘
+page error ─► POST /client-errors ─► failure log, under the same id
+```
+
+Lesson building is the other agent loop (`lesson_build`: each model and tool call). `LOGFIRE_TOKEN` and `LANGSMITH_API_KEY` each turn on one destination; without a key nothing is sent. Code: `src/harness/tracing.py`.
+
+---
+
+## Private panel (/admin)
+
+**In plain words:** one page only the owner can open says whether the tutor is working, shows which part broke, and walks through any learner request step by step.
+
+```
+steps (traces.sqlite) ┐
+failures (events.sqlite) ├─► panel.py ─► /admin/api/* (signed in) ─► admin.html
+today's spend ┘
+```
+
+| On the page | What it shows |
+|---|---|
+| Top | one sentence, the last failure with its date, how many replies of the last 7 days gave away the answer, today's spend against the cap |
+| Map | each part with a word for its last 24 hours; picking a request lights the parts it went through |
+| List | what learners did, newest first; a reply that gave away the answer says so; filter to failed or backup; "Show older" |
+| One request | each step with its time; a broken one with a plain sentence and the raw reason; links to Logfire and LangSmith, or the trace number to copy |
+
+Set `ADMIN_TOKEN` to turn it on. It refreshes every 30 seconds while the tab is visible. No learner text or code is on it. Code: `src/server/admin.py`, `src/server/panel.py`, `src/server/admin.html`.
 
 ---
 

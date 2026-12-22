@@ -6,13 +6,13 @@ from dataclasses import dataclass
 
 from src import llm
 from src.harness.timing import timed
-from src.harness import events
+from src.harness import events, tracing
 from src.llm import JevError
 from src.schemas import MethodQuestion
 
 TELL_RUNG = 5  # a top-rung tell may give the fix, so it is not checked
 
-_GIVES_FIX = MethodQuestion(
+GIVES_FIX = MethodQuestion(
     id="gives_fix",
     question=(
         "The code below has a hint for the learner, then the learner's code. "
@@ -22,6 +22,11 @@ _GIVES_FIX = MethodQuestion(
     yes_means="the hint gives away the fix",
     no_means="the hint guides without giving the fix",
 )
+
+
+def gives_fix_state(text: str, learner_code: str) -> str:
+    """What Jev is asked `GIVES_FIX` about; the after-reply scorer asks it too (#199)."""
+    return f"HINT:\n{text}\n\nLEARNER CODE:\n{learner_code}"
 
 
 def valid_probability(p) -> bool:
@@ -44,10 +49,12 @@ def leak_check(text: str, learner_code: str, rung: int, *, jev=None,
     if rung >= TELL_RUNG:
         return LeakVerdict(False, False, None, "tell rung: not checked")
     ask = jev if jev is not None else llm.ask_jev
-    state = f"HINT:\n{text}\n\nLEARNER CODE:\n{learner_code}"
+    state = gives_fix_state(text, learner_code)
     try:
-        with timed("leak_check", llm.JEV_MODEL):
-            p = ask(state, [_GIVES_FIX])["gives_fix"]
+        with timed("leak_check", llm.JEV_MODEL, agent=tracing.in_agent()):
+            tracing.current().content(prompt=state)
+            p = ask(state, [GIVES_FIX])["gives_fix"]
+            tracing.current().content(reply=repr(p))
     except (JevError, KeyError, TypeError) as e:
         events.failure("leak_check", "fallback", e)
         return LeakVerdict(True, True, None, f"leak check unavailable: {e}")

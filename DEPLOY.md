@@ -27,6 +27,9 @@ full annotated list.
 | `ADAPTIVE_LEARNING_TEACHER_MODEL` | no (default `z-ai/glm-5.3:free`, a placeholder) | Teacher model id. Upgrades follow the #106 evals. |
 | `DEMO_TOKEN` | recommended | If set, session endpoints require `X-Demo-Token`. Leave unset only for a fully open demo. |
 | `OPS_CHECK_TOKEN` | recommended | Unlocks `GET /ops/llm-check` for the 6-hourly uptime job (header `X-Ops-Token`); set the same value as the GitHub Actions secret `OPS_CHECK_TOKEN`. Unset: the route answers 404 and the job's model check fails. |
+| `ADMIN_TOKEN` | no | Signs you in at `/admin`, the private panel. Use a long random value (`openssl rand -hex 32`); changing it signs everyone out. Unset: every `/admin` route answers 404. |
+| `LOGFIRE_PROJECT_URL` | no | The Logfire project page (`https://...`) the panel links a request's trace to. Unset: no link. |
+| `LANGSMITH_PROJECT_URL` | no | The LangSmith project page (`https://...`) the panel links a request's agent run to. Unset: no link. |
 | `DEEPSEEK_API_KEY` | yes, while `ADAPTIVE_LEARNING_EXTRACT_MODEL` is `deepseek-chat` | Graph extraction model access. |
 | `DEMO_SESSION_USD_CAP` | no (default 1.00) | Per-session cost cap; the session ends gracefully when crossed. |
 | `DEMO_DAILY_USD_CAP` | no (default 20.00) | Daily global spend cap; session endpoints return "budget exhausted" when crossed. |
@@ -38,7 +41,17 @@ full annotated list.
 | `GATEWAY_RUN_MAX_CALLS` | no (default 20) | Most model calls a single Run may make; placeholder, unmeasured. |
 | `GATEWAY_MODELS` | no | Models a Run may ask for through the gateway; others are refused. |
 | `ADAPTIVE_LEARNING_MAX_STEPS` | no (default 10) | Agent-loop iteration cap. |
-| `LANGSMITH_TRACING` + `LANGSMITH_API_KEY` | no | Set both to enable LangSmith tracing (config-only; no code change). |
+| `LOGFIRE_TOKEN` | no | Sends every step of every request to Logfire: names, ids, timings, tokens, cost, outcome and error class, no text. A token starting `pylf_v1_eu_` goes to the EU region, any other to the US one. Unset or blank: nothing is sent. |
+| `LANGSMITH_API_KEY` | no | Sends the two agent loops (teacher and lesson building) to LangSmith, with redacted prompts and replies. Unset or blank: nothing is sent. |
+| `LANGSMITH_ENDPOINT` | no (default `https://api.smith.langchain.com`) | Only for another LangSmith region. |
+
+### Traces
+
+Set the keys with `fly secrets set LOGFIRE_TOKEN=... LANGSMITH_API_KEY=...`. Do not set
+`LANGSMITH_TRACING`: the server forces LangChain's own tracing off, because that would send
+unredacted text.
+
+Keep LangSmith Engine off: it is billed per run.
 
 ## 3. Persistence
 

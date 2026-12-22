@@ -289,7 +289,25 @@ How to use it:
 - affects: `docs/visual/index.html`, `src/server/app.py`
 - why: In plain words: help should follow a real attempt and grow slowly. Before the first Run on a milestone the button is disabled and reads "Run once to unlock help". After it, a line under the button shows "Help used: N · Next press:" and the step it opens (ask, point, hint, principle), with the count and step in chalk. The line is hidden while locked and during a rebuild.
 
-## D-047 · Dispute a tutor turn: a quiet link, and the verdict sits on that turn
+## D-047 · One trace per learner message, in Logfire and LangSmith
+- date: 2026-12-22 · status: active · source: owner (story #197)
+- replaces: the opt-in `LANGSMITH_TRACING` wrap in `src/llm.py`
+- affects: `src/harness/tracing.py`, `src/harness/timing.py`, `src/harness/events.py`, `src/server/app.py`, `src/agent/`, `docs/visual/index.html`, `DEPLOY.md`
+- why: In plain words: each part knew a piece of what happened; now one tracking number joins them. OpenTelemetry with no vendor SDK. Logfire gets every step without text (attributes are an allow-list); LangSmith gets only the two agent loops, with redacted text, while the owner is the only tester (P-19). LangChain's own tracing is forced off so nothing goes out unredacted. The page reports its errors to `POST /client-errors`, recorded as `fallback` so strangers can't set off the uptime email. A missing key sends nothing; export runs in the background. LangSmith Engine stays off (billed per run). No switch.
+
+## D-048 · The private panel is a drawn map, a list of requests and one request's steps
+- date: 2026-12-22 · status: active · source: owner (story #198)
+- replaces: none (the plain sign-in page from step 2 is replaced by this page)
+- affects: `src/server/admin.html`
+- why: In plain words: "is it working, and if not why?" should be answered without matching four websites by hand. A sentence says it, a map of the real parts shows where (a word under each part as well as colour), and picking a request lights its path and lists its steps with the raw reason beside a plain sentence. The mockup's "Reply shown" box is left out: nothing measures it. On a phone the map is redrawn in three columns without the words on the lines, so nothing scrolls sideways. Unlit parts dim their icons and lines only, so every word stays readable. No trace link means the trace number and a copy button.
+
+## D-049 · Tutor replies are scored "gave away the answer" after they are sent
+- date: 2026-12-22 · status: active · source: owner (story #199)
+- replaces: none
+- affects: `src/agent/giveaway.py`, `src/agent/` (`teacher`, `checks_out`), `src/harness/traces.py`, `src/server/` (`app`, `panel`, `admin.html`), `evals/giveaway_agreement.py`
+- why: In plain words: a tutor that hands over the fix raises no error, so nobody knew how often it happened. Our own scorer asks Jev the live check's question in the background and reuses the live result when there is one. It works without LangSmith; a hosted evaluator may cost money. The background call is left out of the request's trace, so it adds no time or steps to the request. The panel says the rate is not checked against people until it has been compared with 30 or more hand-labelled replies. A reply that gave it away is marked in words.
+
+## D-050 · Dispute a tutor turn: a quiet link, and the verdict sits on that turn
 - date: 2026-12-22 · status: active · source: owner (story #134, no mockup)
 - replaces: none
 - affects: `docs/visual/index.html`

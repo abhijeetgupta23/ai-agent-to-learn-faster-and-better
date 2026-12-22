@@ -26,7 +26,7 @@ import queue
 import re
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,18 +34,25 @@ from typing import Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse, RedirectResponse
+from fastapi.responses import (
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.checks import RunUnavailable
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
-from src.harness import ExternalCallError, cost, events
+from src.harness import ExternalCallError, cost, events, tracing
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import configure_logging, log_turn, timed_turn
-from src.agent import judge
+from src.agent import giveaway, judge
 from src.agent.checks_out import leak_check
 from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
 from src.agent.guard_in import screen_message
@@ -60,6 +67,7 @@ from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
 from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
 from src.tools import update_learner_model
+from src.server import admin
 from src.server.gateway import make_router as make_gateway_router
 from src.server.ops_check import make_router as make_ops_router
 from src.server import run_tokens
@@ -71,6 +79,7 @@ from src.server.guards import (
     budget_exhausted_response,
     client_ip,
     daily_budget_exhausted,
+    is_admin_path,
     rate_limited_response,
 )
 from src.schemas import (
@@ -118,10 +127,21 @@ def _course(course_id: str) -> LoadedCourse:
         raise HTTPException(status_code=404, detail=f"unknown course: {course_id} ({e})")
 
 
-app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    tracing.setup()  # reads the keys; without them nothing is sent (#197)
+    try:
+        yield
+    finally:
+        giveaway.drain(timeout=3)
+        tracing.shutdown()
+
+
+app = FastAPI(title="Adaptive Learning Agent", version="0.1.0", lifespan=_lifespan)
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
 app.include_router(make_gateway_router())  # POST /gateway/v1/chat/completions, for Run boxes
 app.include_router(make_ops_router())  # GET /ops/llm-check, the uptime job's model check
+app.include_router(admin.make_router())  # /admin, the private panel (#198)
 
 
 @app.middleware("http")
@@ -129,32 +149,40 @@ async def log_server_errors(request: Request, call_next):
     """Give the request its trace id (src/harness/events.py), and record every 5xx and unhandled
     exception for the uptime check (src/server/errors.py).
 
-    Added last, so it is the outermost middleware: a 401 gets a trace id too. The scope is set
-    before call_next, so the route, its threads and its streamed reply all see it."""
-    with events.scope(path=request.url.path):
+    Outside DemoTokenMiddleware, so a 401 gets a trace id too. The id is the request span's. The
+    scope is set before call_next, so the route, its threads and its streamed reply all see it."""
+    with events.scope(request.scope.get(tracing.TRACE_ID_KEY), path=request.url.path):
         request.state.trace_id = events.trace_id()  # a client's X-Trace-Id is never read
+        panel = is_admin_path(request.url.path)  # its errors are not a learner's failures
         try:
             response = await call_next(request)
         except Exception as e:
             ERRORS.record(request.url.path, 500, type(e).__name__)
-            if request.url.path != OPS_CHECK_PATH:
+            if request.url.path != OPS_CHECK_PATH and not panel:
                 _record_failure(e)
             raise
         # The model check reports its own failures to the uptime job; logging them too would
         # turn one blip that passed on retry into a failed errors_6h check for six hours.
         if response.status_code >= 500 and request.url.path != OPS_CHECK_PATH:
             ERRORS.record(request.url.path, response.status_code, "http")
-            if not events.failed_recorded():  # a 5xx nobody explained
+            if not panel and not events.failed_recorded():  # a 5xx nobody explained
                 events.record("request", "failed", f"HTTP{response.status_code}")
         response.headers["X-Trace-Id"] = events.trace_id()
+        if panel:
+            for name, value in admin.HEADERS.items():
+                response.headers.setdefault(name, value)  # the page sets its own policy
         return response
+
+
+app.add_middleware(tracing.RequestSpanMiddleware)  # added last: the outermost of ours
 
 
 @app.exception_handler(Exception)
 def unhandled_error_handler(request: Request, exc: Exception):
     """The plain 500 the server would send anyway, built here so it carries the trace id."""
-    return PlainTextResponse(
-        "Internal Server Error", status_code=500, headers={"X-Trace-Id": request.state.trace_id})
+    headers = admin.HEADERS if is_admin_path(request.url.path) else {}
+    return PlainTextResponse("Internal Server Error", status_code=500,
+                             headers={**headers, "X-Trace-Id": request.state.trace_id})
 
 
 def _record_failure(exc: BaseException) -> None:
@@ -187,6 +215,59 @@ def external_call_error_handler(request, exc: ExternalCallError):
     """
     _record_failure(exc)
     return JSONResponse(status_code=502, content=exc.to_payload())
+
+# ---- browser errors (#197) ---------------------------------------------------
+
+CLIENT_ERROR_MAX_BYTES = 4096
+client_error_limiter = RateLimiter(max_per_hour=20, window_s=60)  # 20 a minute from one client
+# All clients together: a made-up X-Forwarded-For gets past the one above, and each report is a row.
+client_errors_total = RateLimiter(max_per_hour=200)
+
+
+class ClientError(BaseModel):
+    """What the page reports. It is a stranger's text: redacted, then cut, before it is saved.
+    The body limit bounds it until then: a key cut in half could not be recognised."""
+
+    trace_id: str = ""
+    kind: Literal["error", "promise", "request"]
+    message: str = ""
+    source: str = ""
+
+
+def _record_client_error(report: ClientError) -> None:
+    # File name and line only: no folders and no query string, which can hold the demo token.
+    source = re.sub(r"[?#][^:]*", "", report.source).rsplit("/", 1)[-1][:80]
+    tail = f" ({source})" if source else ""
+    # Redacted before it is cut to leave room for the source.
+    message = redact(tracing.blank_secrets(report.message)).text[:events.MAX_DETAIL - len(tail)]
+
+    def save():  # `fallback`: a stranger must not be able to set off the uptime email
+        events.record("browser", "fallback", report.kind, message + tail)
+
+    if re.fullmatch(r"[0-9a-fA-F]{32}", report.trace_id):  # file it under the page's request
+        with events.scope(report.trace_id.lower(), path="/client-errors"):
+            save()
+    else:
+        save()
+
+
+@app.post("/client-errors", status_code=204)
+async def client_errors(request: Request):
+    """An uncaught error or failed request on the page. Gated by DEMO_TOKEN like other routes."""
+    if not (client_error_limiter.check(client_ip(request)) and client_errors_total.check("all")):
+        return Response(status_code=429)
+    body = b""
+    async for chunk in request.stream():  # stop reading once it is too big
+        body += chunk
+        if len(body) > CLIENT_ERROR_MAX_BYTES:
+            return Response(status_code=413)
+    try:
+        report = ClientError.model_validate_json(body)
+    except ValidationError:
+        return Response(status_code=422)
+    await run_in_threadpool(_record_client_error, report)
+    return Response(status_code=204)
+
 
 # Visual demo — see docs/visual/index.html. Mount at /visual.
 _VISUAL_DIR = Path(__file__).resolve().parents[2] / "docs" / "visual"
@@ -1334,6 +1415,7 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
                         tstate, message, entry["last_code"] if entry else "",
                         context=_milestone_brief(course, milestone.id), tools=tools,
                     )
+                    giveaway.later_reply(tstate)
                 except ConfigError as e:  # missing model key: same 502 as a failed call
                     raise ExternalCallError("teacher", 1, False, e) from e
     except Exception as e:
@@ -1451,6 +1533,7 @@ def _fail_turn(sess: dict, course: LoadedCourse, milestone, tstate: TeacherState
         if not isinstance(e, BudgetExceeded):
             events.failure("teacher_model", "fallback", e)  # the verdict still reaches the learner
         return None
+    giveaway.later_reply(tstate)
     shown = _shown_turn(turn)
     _keep_tutor_turns(sess, milestone.id, [{"role": "tutor", **shown}])
     _keep_hints(sess, milestone.id, tstate)
@@ -1752,6 +1835,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         except judge.JudgeUnavailable as e:
             # Nothing was judged: record nothing, keep only the spend; the check stays open.
             log.warning("check not judged: %s", e.verdict.steps[-1] if e.verdict.steps else "")
+            events.failure("judge", "failed", e)
             yield from _closing_events(sess, _fixed_turn(CHECK_BUSY), meter)
             return
         log.info("check judged: decided_by=%s passed=%s", verdict.decided_by, verdict.passed)

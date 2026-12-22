@@ -26,13 +26,13 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from src.harness import tracing
 from src.harness.retry import ExternalCallError
 from src.redact import redact
 
 OUTCOMES = ("failed", "fallback")  # did not get what they asked for / got a weaker substitute
 KEEP_DAYS = 30
 MAX_DETAIL = 300
-_SECRET_NAMES = ("_KEY", "_TOKEN", "_SECRET")
 _COLUMNS = ("at", "trace_id", "session", "path", "step", "outcome", "reason", "detail", "ms")
 _SESSION_PATH = re.compile(r"^/agent/sessions/(?!start_stream(?:/|$))([^/]+)")
 
@@ -55,6 +55,11 @@ CREATE TABLE IF NOT EXISTS events (
 
 def _ago(**delta) -> str:
     return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat(timespec="microseconds")
+
+
+# Fallbacks that did not weaken the reply: a page's report, and a wrong tool call (asked
+# again), and the scorer that runs after the reply.
+NOT_A_BACKUP = ("browser", "teacher_tool", "giveaway_score")
 
 
 class EventStore:
@@ -97,6 +102,22 @@ class EventStore:
         query = f"SELECT {', '.join(_COLUMNS)} FROM events {where}ORDER BY id DESC LIMIT ?"
         found = self._run(lambda c: c.execute(query, (*wanted.values(), limit)).fetchall(), [])
         return [dict(zip(_COLUMNS, r)) for r in found]
+
+    def since(self, at: str) -> list[dict]:
+        """Rows from `at` (ISO time) on, oldest first."""
+        query = f"SELECT {', '.join(_COLUMNS)} FROM events WHERE at >= ? ORDER BY at, id"
+        found = self._run(lambda c: c.execute(query, (at,)).fetchall(), [])
+        return [dict(zip(_COLUMNS, r)) for r in found]
+
+    def trace_outcomes(self) -> list[tuple[str, str]]:
+        """Each (trace id, outcome) once, without fallbacks that are not a weaker reply."""
+        return self._run(lambda c: c.execute(
+            f"SELECT DISTINCT trace_id, outcome FROM events WHERE NOT (outcome = 'fallback' "
+            f"AND step IN ({', '.join('?' * len(NOT_A_BACKUP))}))", NOT_A_BACKUP).fetchall(), [])
+
+    def last_failed_at(self) -> str | None:
+        return self._run(lambda c: c.execute(
+            "SELECT MAX(at) FROM events WHERE outcome = 'failed'").fetchone()[0])
 
     def count_failed_since(self, hours: float) -> int:
         """`failed` rows the error log does not already have."""
@@ -171,14 +192,11 @@ def counted_by_error_log() -> None:
 
 
 def _clean(detail: str) -> str:
-    secrets = [v for k, v in os.environ.items() if v and k.endswith(_SECRET_NAMES)]
-    for value in sorted(secrets, key=len, reverse=True):
-        detail = detail.replace(value, "[key]")
-    return redact(detail).text[:MAX_DETAIL]  # cut last, so a half-cut secret can't slip through
+    return redact(tracing.blank_secrets(detail)).text[:MAX_DETAIL]  # cut last, so a half-cut secret can't slip through
 
 
 def record(step: str, outcome: str, reason: str, detail: str = "", ms: int | None = None) -> None:
-    """Write one JSON line to stdout and save one row."""
+    """Write one JSON line to stdout, save one row and mark the current span."""
     if outcome not in OUTCOMES:
         raise ValueError(f"outcome must be one of {OUTCOMES}, not {outcome!r}")
     current = _SCOPE.get() or _Scope("")
@@ -188,6 +206,8 @@ def record(step: str, outcome: str, reason: str, detail: str = "", ms: int | Non
     }
     if outcome == "failed":
         current.failed = True
+    # No detail: it can hold a provider's text.
+    tracing.add_event("failure", {"step": step, "outcome": outcome, "reason": reason})
     print(json.dumps(row), flush=True)
     EVENTS.add({**row, "counted": current.logged})
 

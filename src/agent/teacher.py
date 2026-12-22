@@ -17,7 +17,7 @@ from src.agent.middleware import (
 from src.agent.skills import compose_prompt, load_skills
 from src.agent.teacher_state import TeacherState
 from src.agent.tools import TurnTools
-from src.harness import ExternalCallError, call_with_retries, events
+from src.harness import ExternalCallError, call_with_retries, events, tracing
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import timed
 from src.llm import TEACHER_DEFAULT_MODELS, teacher_chat_model
@@ -134,6 +134,7 @@ def _messages(state: TeacherState, message: str) -> list:
     return msgs
 
 
+@tracing.agent_loop("tutor_turn")
 def run_teacher_turn(
     state: TeacherState, message: str, model=None, context: str | None = None,
     tools: TurnTools | None = None,
@@ -221,6 +222,7 @@ def _shown_text(turn: TeacherTurn) -> str:
     return " ".join(p for p in parts if p)
 
 
+@tracing.agent_loop("tutor_turn")  # both tries under one parent
 def teach_with_leak_check(
     state: TeacherState, message: str, code: str, context: str | None = None, model=None, jev=None,
     tools: TurnTools | None = None,
@@ -231,6 +233,8 @@ def teach_with_leak_check(
     saved hints or history.
     """
     hints, history = list(state.hints), list(state.history)
+    state.unscored = None
+    live: float | None = None  # the live check's result for the reply that goes out
     code = redact(code).text
     asked = message
     rung: int | None = None  # of the first leaking turn
@@ -240,11 +244,13 @@ def teach_with_leak_check(
             break
         passed = False
         try:
-            passed = not leak_check(_shown_text(turn), code, turn.rung, jev=jev).blocked
+            verdict = leak_check(_shown_text(turn), code, turn.rung, jev=jev)
+            passed = not verdict.blocked
         finally:
             if not passed:  # also on an error, so an unchecked hint is never saved
                 state.hints[:], state.history[:] = hints, history
         if passed:
+            live = verdict.p_yes
             break
         if rung is not None:  # the second leak
             events.record("leak_check", "fallback", "SafeHintSent", "two hints in a row were not shown")
@@ -260,4 +266,5 @@ def teach_with_leak_check(
         asked = f"{message}\n\n{_LEAK_RETRY}"
     if rung is not None:
         state.history[-2] = ("learner", redact(message).text)  # the retry note is not the learner's
+    state.unscored = (_shown_text(turn), code, turn.rung, turn.action.value, live)  # for #199
     return turn

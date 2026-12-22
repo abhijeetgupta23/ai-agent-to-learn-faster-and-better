@@ -15,12 +15,14 @@ dependencies = [
     "langchain-openai>=1.7,<2",
     "langchain-anthropic>=1.7,<2",
     "langgraph>=1.2,<2",
+    "opentelemetry-sdk>=1.40,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.40,<2",
     "modal>=1.7,<2; python_version >= \"3.11\"",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.6"]
-# Opt-in observability: enable with LANGSMITH_TRACING=true (see src/llm.py).
+# The LangSmith SDK; the app's own traces do not need it (src/harness/tracing.py).
 tracing = ["langsmith>=0.1"]
 
 [tool.ruff]
