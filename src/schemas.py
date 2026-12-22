@@ -334,8 +334,10 @@ class TutorMoveLog(_Strict):
 
 
 EvidenceKind = Literal["run", "help", "trap", "pass", "due", "built_alone", "dispute",
-                       "checkin_pass", "checkin_missed"]
+                       "checkin_pass", "checkin_missed", "placement"]
+PlacementLevel = Literal["carries_over", "trap", "new"]
 NOTE_MAX_WORDS = 30
+PLACEMENT_QUESTION_MAX_WORDS = 39  # "under 40 words" (#209)
 
 
 def _cap_words(v: str | None) -> str | None:
@@ -346,7 +348,7 @@ def _cap_words(v: str | None) -> str | None:
 
 class EvidenceRow(_Strict):
     """One dated fact the code saw: a run, a help press, a trap hit, a pass, a due check-in, a clean rebuild,
-    a decided dispute or a graded check-in."""
+    a decided dispute, a graded check-in or a placement."""
 
     user_id: str = Id
     kind: EvidenceKind
@@ -362,6 +364,10 @@ class EvidenceRow(_Strict):
     turn_id: str | None = Field(default=None, min_length=1)
     milestone_id: str | None = Field(default=None, min_length=1)
     upheld: bool | None = None
+    # Only for kind="placement" (#209): one row per concept, piece_id is the course.
+    level: PlacementLevel | None = None
+    course_id: str | None = Field(default=None, min_length=1)
+    source: Literal["grader", "skipped"] | None = None
 
 
 class DueCheckin(_Strict):
@@ -391,6 +397,32 @@ class CheckinVerdict(_Strict):
 
     passed: bool
     reason: str
+
+
+class PlacementQuestion(_Strict):
+    """One of the grader's questions before milestone 1, about a group of concepts (#209)."""
+
+    text: str
+    concept_ids: list[str] = Field(min_length=1)
+
+    @field_validator("text")
+    @classmethod
+    def _short(cls, v: str) -> str:
+        if not 0 < len(v.split()) <= PLACEMENT_QUESTION_MAX_WORDS:
+            raise ValueError(f"needs 1 to {PLACEMENT_QUESTION_MAX_WORDS} words")
+        return v
+
+
+class PlacementQuestions(_Strict):
+    """The grader's typed reply when asked for the placement questions (#209)."""
+
+    questions: list[PlacementQuestion] = Field(min_length=1, max_length=3)
+
+
+class PlacementGrade(_Strict):
+    """The grader's typed placement of each concept, from the learner's answers (#209)."""
+
+    placements: dict[str, PlacementLevel]
 
 
 class FormatChoice(str, Enum):

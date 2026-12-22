@@ -31,8 +31,9 @@ def usable_patterns(named: list[str], counts: dict[str, int]) -> list[str]:
 
 
 def prior_level(rows: list[EvidenceRow], concept: str) -> PriorLevel:
-    """used = all tests passed or a pass row; seen = any other row; none = no rows."""
-    mine = [r for r in rows if concept in r.concept_ids]
+    """used = all tests passed or a pass row; seen = any other row; none = no rows.
+    A placement (#209) is an answer to a question, not work seen, so it counts as no row."""
+    mine = [r for r in rows if concept in r.concept_ids and r.kind != "placement"]
     if not mine:
         return "none"
     for r in mine:

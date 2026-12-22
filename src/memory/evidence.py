@@ -101,6 +101,14 @@ class EvidenceStore:
         self._append(EvidenceRow(user_id=user, kind="checkin_pass" if passed else "checkin_missed",
                                  piece_id=piece, concept_ids=list(concepts), at=at or _now()))
 
+    def add_placement(self, user, course_id, levels: dict[str, str], source, at=None) -> None:
+        """Where each concept of a course starts (#209): one row per concept."""
+        at = at or _now()
+        for concept, level in levels.items():
+            self._append(EvidenceRow(user_id=user, kind="placement", piece_id=course_id,
+                                     concept_ids=[concept], at=at, level=level,
+                                     course_id=course_id, source=source))
+
     def rows(self, user: str) -> list[EvidenceRow]:
         path = self._path("evidence", user, "jsonl")
         if not path.exists():
