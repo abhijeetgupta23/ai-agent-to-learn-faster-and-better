@@ -283,7 +283,13 @@ How to use it:
 - affects: `docs/visual/index.html`, `src/server/app.py`, `src/agent/tools.py`
 - why: In plain words: the tutor decides when your work is ready to send in, and a broken tutor never locks you out. The submit box looks as before. It shows when the latest Run passes every test and either the tutor offered review or the last tutor call failed or fell back. Offers are saved, so the box is back after a reload. When the tutor moves a map lesson on, its reply stays as a "tutor" line above the new lesson, and takes no answer while that lesson is written.
 
-## D-046 · One trace per learner message, in Logfire and LangSmith
+## D-046 · "I'm stuck" is locked until a Run, then counted: four named steps
+- date: 2026-12-22 · status: active · source: owner (story #132, mockup `docs/issues/132/`)
+- replaces: "I'm stuck" always pressable in the course Tutor panel (#186)
+- affects: `docs/visual/index.html`, `src/server/app.py`
+- why: In plain words: help should follow a real attempt and grow slowly. Before the first Run on a milestone the button is disabled and reads "Run once to unlock help". After it, a line under the button shows "Help used: N · Next press:" and the step it opens (ask, point, hint, principle), with the count and step in chalk. The line is hidden while locked and during a rebuild.
+
+## D-047 · One trace per learner message, in Logfire and LangSmith
 - date: 2026-12-22 · status: active · source: owner (story #197)
 - replaces: the opt-in `LANGSMITH_TRACING` wrap in `src/llm.py`
 - affects: `src/harness/tracing.py`, `src/harness/timing.py`, `src/harness/events.py`, `src/server/app.py`, `src/agent/`, `docs/visual/index.html`, `DEPLOY.md`

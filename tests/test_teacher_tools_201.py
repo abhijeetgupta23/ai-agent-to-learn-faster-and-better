@@ -541,7 +541,7 @@ def test_effects_do_not_carry_over_to_the_next_turn(model):
 def test_a_leak_retry_starts_with_empty_effects(model, jev):
     sid = session("PASS = 1")
     jev.leak = [0.9, 0.0]
-    model.replies = [calls("offer_review"), turn("help", 2, "return ORDERS[x]"),
+    model.replies = [calls("offer_review"), turn("help", 1, "return ORDERS[x]"),
                      turn(text="What did you expect?")]
     body = ok(tutor(sid, "run"))
     assert body["text"] == "What did you expect?" and body["effects"] == []
