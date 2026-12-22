@@ -33,6 +33,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcess
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
 from src.harness import cost
+from src.harness.retry import refusal
 from src.redact import redact
 
 log = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ FLUSH_S = 3.0
 # The only attributes a span can carry. Anything else is dropped, so learner text cannot reach
 # Logfire through a new attribute by accident. Add a name here only if its value never holds text.
 ATTRIBUTES = frozenset({
-    "model", "outcome", "ms", "error_type", "reason", "attempt", "tool", "course",
+    "model", "outcome", "ms", "error_type", "http_status", "refused_by", "reason", "attempt", "tool", "course",
     "tokens", "cost_usd", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
     "http.request.method", "http.route", "http.response.status_code", "langsmith.is_root",
 })
@@ -295,13 +296,17 @@ class _Span:
             log.warning("tracing could not rename a span: %s", type(e).__name__)
 
     def fail(self, exc: BaseException) -> None:
-        """Note the error class, never the message. A caller's own failure outcome is kept.
+        """Note the error class and who refused, never the message. A caller's own failure outcome is kept.
         The span's status is what the viewers' error filters read."""
         if self._outcome in (None, "ok"):
             self.set(outcome="failed")
-        self.set(error_type=type(exc).__name__)
+        refused = refusal(exc)
+        self.set(error_type=type(exc).__name__, **refused)
+        said = type(exc).__name__
+        if refused:
+            said += f": {refused['http_status']} from {refused['refused_by']}"
         try:
-            self._span.set_status(trace.Status(trace.StatusCode.ERROR, type(exc).__name__))
+            self._span.set_status(trace.Status(trace.StatusCode.ERROR, said))
         except Exception as e:
             log.warning("tracing could not set a status: %s", type(e).__name__)
 
