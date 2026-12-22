@@ -2463,17 +2463,19 @@ async function askTutor(kind, label, text) {
     else if (!resp.ok) why = d.message || why;
     else {
       tutorDown = Boolean(d.fallback);
-      applyOffers(milestoneId, d.effects || []);
+      // A fallback keeps review open for this milestone, as the server saves it (Codex, PR 205).
+      applyOffers(milestoneId, (d.effects || []).concat(d.fallback ? ["offer_review"] : []));
       const turn = { ...d, role: "tutor", label };
       turns.push(turn);
       list.appendChild(turnItem(turn, label));
       why = "";
     }
-    if (why) { takeBack(); tutorDown = true; }
+    if (why) { takeBack(); tutorDown = true; applyOffers(milestoneId, ["offer_review"]); }
   } catch (e) {
     if (gen !== tutorGen) return;
     takeBack();
     tutorDown = true;
+    applyOffers(milestoneId, ["offer_review"]);
   }
   showSubmit();
   showNext();

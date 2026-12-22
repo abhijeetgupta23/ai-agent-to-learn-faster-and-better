@@ -53,3 +53,21 @@ def test_a_failed_tutor_call_keeps_review_open_after_a_reload(model):
     model.no_tools_error = _bad_request("invalid temperature")
     assert tutor(sid, "run").status_code == 502
     assert "offer_review" in offers(sid)
+
+
+# ---- the page keeps review open after a fallback, even when a later reply has no offer ----
+from test_judge_gate_189_page import PASSING, node, play as play_page  # noqa: E402
+from test_teacher_tools_201_page import ASK, BUTTONS, RUN, reply  # noqa: E402
+
+
+@node
+def test_a_question_after_a_fallback_reply_keeps_submit_open():
+    fallback = {**reply(), "fallback": True}
+    got = play_page(RUN + ASK + BUTTONS, run=PASSING, tutor=[fallback, reply()])
+    assert got["submit"] is True
+
+
+@node
+def test_a_question_after_a_failed_tutor_call_keeps_submit_open():
+    got = play_page(RUN + ASK + BUTTONS, run=PASSING, tutor=[reply(), reply()], tutor_status=[502, 200])
+    assert got["submit"] is True

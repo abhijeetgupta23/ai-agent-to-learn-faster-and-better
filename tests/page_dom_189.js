@@ -129,7 +129,8 @@ async function fetch(url, opts = {}) {
   else if (/\/tutor$/.test(url)) {
     const set = server.tutor || { feedback: "", action: "ask", rung: 1, text: "ok", cost: {} };
     data = Array.isArray(set) ? (set.length > 1 ? set.shift() : set[0]) : set;  // one reply per call
-    status = server.tutor_status || 200;
+    const st = server.tutor_status || 200;
+    status = Array.isArray(st) ? (st.length > 1 ? st.shift() : st[0]) : st;  // one status per call
   }
   else if (/\/submit$/.test(url)) data = server.submit;
   else if (/\/rebuild$/.test(url)) data = { rebuild: { [body.milestone_id]: { active: body.action === "start" } }, built_alone: (server.session || {}).built_alone || [] };  // #133
