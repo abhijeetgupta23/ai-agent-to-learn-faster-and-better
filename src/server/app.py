@@ -1010,11 +1010,14 @@ def get_session(session_id: str):
     ts = sess.get("teacher_state")
     runs = sess.get("runs") or {}
     if sess.get("kind") == "course":
-        milestone_id = ts.piece_id if ts is not None else _first_milestone(_course(sess["course_id"])).id
+        course = _course(sess["course_id"])
+        milestone_id = ts.piece_id if ts is not None else _first_milestone(course).id
         return {"kind": "course", "course_id": sess.get("course_id"),
                 "last_result": _last_result(sess), "milestone_id": milestone_id,
                 "tutor_turns": sess.get("tutor_turns") or {},
-                "passed_milestones": sess.get("passed_milestones") or []}
+                "passed_milestones": sess.get("passed_milestones") or [],
+                "tutor_offers": sess.get("tutor_offers") or {},
+                "passing_milestones": _passing_milestones(sess, course)}
     return {
         "piece": ts.piece_id if ts is not None else "",
         "rung": ts.rung_allowed if ts is not None else 0,
@@ -1025,6 +1028,19 @@ def get_session(session_id: str):
         "format_choice": sess.get("format_choice"),
         "last_events": sess.get("last_events") or [],
     }
+
+
+def _passing_milestones(sess: dict, course: LoadedCourse) -> list[str]:
+    """Milestones whose latest saved Run passed every test: a reopened page needs it (#201)."""
+    runs = sess.get("runs") or {}
+    passing = []
+    for milestone in course.milestones:
+        entry = runs.get(milestone.task.id)
+        if entry is not None:
+            passed, total = _test_counts(entry["last_result"])
+            if total and passed == total:
+                passing.append(milestone.id)
+    return passing
 
 
 MAX_TUTOR_TURNS = 20  # saved per milestone, newest last
@@ -1090,6 +1106,14 @@ def _keep_hints(sess: dict, milestone_id: str, tstate: TeacherState) -> list[str
     kept = saved.get(milestone_id, [])
     saved[milestone_id] = kept + [h for h in tstate.hints if h not in kept]
     return saved[milestone_id]
+
+
+def _keep_offers(sess: dict, milestone_id: str, effects: list[str]) -> None:
+    """What the gate allowed the tutor to offer, so a reload shows it again (#201)."""
+    if effects:
+        saved = sess.setdefault("tutor_offers", {})
+        kept = saved.get(milestone_id, [])
+        saved[milestone_id] = kept + [e for e in effects if e not in kept]
 
 
 def _require_previous_passed(sess: dict, course: LoadedCourse, milestone) -> None:
@@ -1189,6 +1213,7 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
     shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
     _keep_tutor_turns(sess, milestone.id, asked + [{"role": "tutor", **shown}])
     _keep_hints(sess, milestone.id, tstate)
+    _keep_offers(sess, milestone.id, tools.effects)
     answer = {**shown, "effects": list(tools.effects), "fallback": tools.fallback,
               "cost": _cost_summary(sess["cost_usd"])}
     _remember_action(sess, action_key, answer)
@@ -1509,8 +1534,14 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         if tools.question:  # the #192 state: the next typed answer is judged against it
             state["check_pending"], state["check_question"] = True, tools.question
             done["check"] = True
+        shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
+        if tools.question and tools.question not in shown["text"]:
+            # The learner always sees what will be judged.
+            shown["text"] = f"{shown['text']}\n{tools.question}".strip()
         # The demo page renders this event with fresh answer controls.
-        yield _sse_event("teacher_turn", turn.model_dump(mode="json", exclude={"note", "pattern"}))
+        yield _sse_event("teacher_turn", shown)
+        # Before the next lesson is written, so the page can drop the controls of this reply.
+        yield _sse_event("effects", {"effects": list(tools.effects)})
         if "teach_next_step" in tools.effects:
             nxt = _next_planned_step(state)
             if nxt is None:
@@ -1519,7 +1550,6 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             else:
                 yield from _advance_events(state, nxt, meter)
                 sess["teacher_state"] = None
-        yield _sse_event("effects", {"effects": list(tools.effects)})
         sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
         yield _sse_event("turn_done", {**done, "cost": _cost_summary(sess["cost_usd"])})
 
