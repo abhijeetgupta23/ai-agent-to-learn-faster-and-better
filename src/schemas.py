@@ -333,7 +333,7 @@ class TutorMoveLog(_Strict):
     cost_usd: float = Field(ge=0)
 
 
-EvidenceKind = Literal["run", "help", "trap", "pass", "due", "built_alone"]
+EvidenceKind = Literal["run", "help", "trap", "pass", "due", "built_alone", "dispute"]
 NOTE_MAX_WORDS = 30
 
 
@@ -344,7 +344,8 @@ def _cap_words(v: str | None) -> str | None:
 
 
 class EvidenceRow(_Strict):
-    """One dated fact the code saw: a run, a help press, a trap hit, a pass, a due check-in or a clean rebuild."""
+    """One dated fact the code saw: a run, a help press, a trap hit, a pass, a due check-in, a clean rebuild
+    or a decided dispute."""
 
     user_id: str = Id
     kind: EvidenceKind
@@ -356,6 +357,10 @@ class EvidenceRow(_Strict):
     rung: int | None = Field(default=None, ge=1, le=5)
     trap_family: str | None = Field(default=None, min_length=1)
     due_at: UtcTime | None = None  # only for kind="due"
+    # Only for kind="dispute" (#134). An upheld row is a tutor error, for evals.
+    turn_id: str | None = Field(default=None, min_length=1)
+    milestone_id: str | None = Field(default=None, min_length=1)
+    upheld: bool | None = None
 
 
 class FormatChoice(str, Enum):
@@ -452,6 +457,13 @@ class StrongerDecision(_Strict):
 
     passed: bool
     reason: str = ""
+
+
+class DisputeRuling(_Strict):
+    """The stronger model's typed answer on a disputed tutor claim (#134)."""
+
+    upheld: bool  # True: the learner is right, the tutor was wrong
+    reason: str
 
 
 class JudgeVerdict(_Strict):
