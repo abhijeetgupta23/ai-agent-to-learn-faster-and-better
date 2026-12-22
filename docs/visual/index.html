@@ -1109,6 +1109,50 @@ const DEMO_TOKEN = (() => {
 })();
 function authHeaders(h) { return DEMO_TOKEN ? { ...h, "X-Demo-Token": DEMO_TOKEN } : h; }
 
+// Browser errors (#197): uncaught errors and failed requests are reported with the last trace id the
+// server sent, at most 5 per page load. Reporting never throws and never reports itself.
+const pageFetch = window.fetch.bind(window);
+let lastTraceId = "", errorReports = 0;
+function reportError(kind, message, source) {
+  if (errorReports >= 5) return;
+  errorReports++;
+  // The server saves 300 characters, after it has blanked keys. It gets more than that, so that a
+  // key is never cut in half before it is recognised.
+  try {
+    pageFetch("/client-errors", {
+      method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), keepalive: true,
+      body: JSON.stringify({ trace_id: lastTraceId, kind, message: String(message).slice(0, 900), source }),
+    }).catch(() => {});
+  } catch (e) { /* nothing to do: the page carries on */ }
+}
+function failedRequest(url, opts, why) {
+  // The path only: no query string (it can hold the token) and no session id.
+  const path = String(url).split(/[?#]/)[0].replace(/(\/sessions\/)(?!start_stream)[^/]+/, "$1{id}");
+  reportError("request", `${(opts && opts.method) || "GET"} ${path}: ${why}`, "");
+}
+window.fetch = async (url, opts) => {
+  let resp;
+  try { resp = await pageFetch(url, opts); }
+  catch (err) {
+    if (!err || err.name !== "AbortError") failedRequest(url, opts, (err && err.message) || "network error");
+    throw err;
+  }
+  lastTraceId = (resp.headers && resp.headers.get("X-Trace-Id")) || lastTraceId;
+  if (resp.status >= 500) failedRequest(url, opts, resp.status);
+  return resp;
+};
+window.addEventListener("error", e => {
+  const file = String(e.filename || "").split(/[?#]/)[0].split("/").pop() || "page";
+  reportError("error", e.message, `${file}:${e.lineno || 0}`);
+});
+window.addEventListener("unhandledrejection", e => {
+  const why = e.reason;
+  if (why && why.name === "AbortError") return;
+  let message = "unhandled rejection";
+  try { message = String((why && why.message) || why); } catch (x) { /* an object with no text */ }
+  reportError("promise", message, "");
+});
+
 
 // The open lesson survives a refresh: its id is kept here and reopened on load.
 const SESSION_KEY = "lf.session";
@@ -2048,7 +2092,10 @@ function streamSSE(url, payload, onDone) {
     const decoder = new TextDecoder();
     let buffer = "";
     while (true) {
-      const { value, done } = await reader.read();
+      const { value, done } = await reader.read().catch(err => {
+        if (err.name !== "AbortError") failedRequest(url, { method: "POST" }, "the stream broke off");
+        throw err;
+      });
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       const events = buffer.split("\n\n");

@@ -1,5 +1,5 @@
 """
-One log line per model call and per finished turn (#195).
+One log line per model call and per finished turn (#195). Each timed call is also a span (#197).
 
     step=<label> model=<id> ms=<n> outcome=<ok|timeout|error:<Type>|rejected>
     turn=<route> total_ms=<n> [outcome=<replay|budget>]
@@ -15,6 +15,7 @@ import sys
 import time
 from contextlib import contextmanager
 
+from src.harness import tracing
 from src.harness.retry import is_timeout
 
 log = logging.getLogger("learnfaster.timing")
@@ -45,17 +46,20 @@ def _failure(exc: BaseException) -> str:
 
 
 @contextmanager
-def timed(label: str, model_id: str):
-    """Time one model call. The caller may set `outcome` on the yielded dict."""
+def timed(label: str, model_id: str, *, agent: bool = False):
+    """Time one model call, inside a span (`agent`: part of an agent loop). The caller may set `outcome` on the yielded dict."""
     note = {"outcome": "ok"}
     start = time.perf_counter()
-    try:
-        yield note
-    except BaseException as e:
-        note["outcome"] = _failure(e)
-        raise
-    finally:
-        log.info("step=%s model=%s ms=%d outcome=%s", label, model_id, _ms(start), note["outcome"])
+    with tracing.span(label, agent=agent, model=model_id) as span:
+        try:
+            yield note
+        except BaseException as e:
+            note["outcome"] = _failure(e)
+            raise
+        finally:
+            ms = _ms(start)
+            span.set(outcome=note["outcome"], ms=ms)
+            log.info("step=%s model=%s ms=%d outcome=%s", label, model_id, ms, note["outcome"])
 
 
 def log_turn(route: str, start: float, outcome: str = "") -> None:

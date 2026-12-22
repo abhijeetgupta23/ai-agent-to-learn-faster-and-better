@@ -288,3 +288,9 @@ How to use it:
 - replaces: "I'm stuck" always pressable in the course Tutor panel (#186)
 - affects: `docs/visual/index.html`, `src/server/app.py`
 - why: In plain words: help should follow a real attempt and grow slowly. Before the first Run on a milestone the button is disabled and reads "Run once to unlock help". After it, a line under the button shows "Help used: N · Next press:" and the step it opens (ask, point, hint, principle), with the count and step in chalk. The line is hidden while locked and during a rebuild.
+
+## D-047 · One trace per learner message, in Logfire and LangSmith
+- date: 2026-12-22 · status: active · source: owner (story #197)
+- replaces: the opt-in `LANGSMITH_TRACING` wrap in `src/llm.py`
+- affects: `src/harness/tracing.py`, `src/harness/timing.py`, `src/harness/events.py`, `src/server/app.py`, `src/agent/`, `docs/visual/index.html`, `DEPLOY.md`
+- why: In plain words: each part knew a piece of what happened; now one tracking number joins them. OpenTelemetry with no vendor SDK. Logfire gets every step without text (attributes are an allow-list); LangSmith gets only the two agent loops, with redacted text, while the owner is the only tester (P-19). LangChain's own tracing is forced off so nothing goes out unredacted. The page reports its errors to `POST /client-errors`, recorded as `fallback` so strangers can't set off the uptime email. A missing key sends nothing; export runs in the background. LangSmith Engine stays off (billed per run). No switch.

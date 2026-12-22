@@ -318,7 +318,7 @@ The image honours `$PORT` if the platform sets one (Railway, Heroku), else serve
 - **Access gate** — set `DEMO_TOKEN` and session endpoints require an `X-Demo-Token` header (401 otherwise); `/health` and `/visual` stay open.
 - **Budget caps** — a per-session USD cap terminates a session gracefully when crossed, and a persisted daily global cap flips session endpoints to a "budget exhausted for today" response (the counter is JSON on disk, so restarts don't reset the day). Spend is metered live in [`src/harness/cost.py`](src/harness/cost.py) and echoed in every session response.
 - **Rate limiting** — a crude per-IP sliding-window cap on session creation.
-- **LangSmith** — set `LANGSMITH_TRACING=true` + `LANGSMITH_API_KEY` to enable tracing; config-only, no code change.
+- **LangSmith** — set `LANGSMITH_API_KEY` to send the two agent loops. `LANGSMITH_TRACING` is ignored: the server forces it off.
 - **Message screening (Jev)** — set `TYPESAFE_API_KEY`, or leave it unset and `OPENROUTER_API_KEY` is used to reach Jev through OpenRouter. With neither, typed replies are blocked.
 
 ---

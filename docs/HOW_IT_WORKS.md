@@ -426,6 +426,24 @@ request (trace id, X-Trace-Id header) ─► step fails ─► same friendly lin
 
 ---
 
+## Traces
+
+**In plain words:** one learner message becomes one timeline, from the request to the reply, under the same tracking number as the failure log.
+
+```
+POST .../tutor  (trace id = X-Trace-Id) ................. Logfire: every bar, no text
+ ├─ jev_screen
+ └─ tutor_turn ............................ ┐
+     ├─ teacher   try 1  rejected (reason) │ LangSmith: these only,
+     ├─ teacher   try 2  ok                │ with redacted text
+     └─ leak_check ........................ ┘
+page error ─► POST /client-errors ─► failure log, under the same id
+```
+
+Lesson building is the other agent loop (`lesson_build`: each model and tool call). `LOGFIRE_TOKEN` and `LANGSMITH_API_KEY` each turn on one destination; without a key nothing is sent. Code: `src/harness/tracing.py`.
+
+---
+
 ## Saved sessions
 
 **In plain words:** every lesson is saved to a small database file on the disk the site keeps between restarts, so a refresh, a restart or a return days later picks up the same piece, help rung, hints and runs.

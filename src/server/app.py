@@ -26,7 +26,7 @@ import queue
 import re
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,15 +34,22 @@ from typing import Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse, RedirectResponse
+from fastapi.responses import (
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.checks import RunUnavailable
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
-from src.harness import ExternalCallError, cost, events
+from src.harness import ExternalCallError, cost, events, tracing
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import configure_logging, log_turn, timed_turn
 from src.agent import judge
@@ -117,7 +124,16 @@ def _course(course_id: str) -> LoadedCourse:
         raise HTTPException(status_code=404, detail=f"unknown course: {course_id} ({e})")
 
 
-app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    tracing.setup()  # reads the keys; without them nothing is sent (#197)
+    try:
+        yield
+    finally:
+        tracing.shutdown()
+
+
+app = FastAPI(title="Adaptive Learning Agent", version="0.1.0", lifespan=_lifespan)
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
 app.include_router(make_gateway_router())  # POST /gateway/v1/chat/completions, for Run boxes
 app.include_router(make_ops_router())  # GET /ops/llm-check, the uptime job's model check
@@ -128,9 +144,9 @@ async def log_server_errors(request: Request, call_next):
     """Give the request its trace id (src/harness/events.py), and record every 5xx and unhandled
     exception for the uptime check (src/server/errors.py).
 
-    Added last, so it is the outermost middleware: a 401 gets a trace id too. The scope is set
-    before call_next, so the route, its threads and its streamed reply all see it."""
-    with events.scope(path=request.url.path):
+    Outside DemoTokenMiddleware, so a 401 gets a trace id too. The id is the request span's. The
+    scope is set before call_next, so the route, its threads and its streamed reply all see it."""
+    with events.scope(request.scope.get(tracing.TRACE_ID_KEY), path=request.url.path):
         request.state.trace_id = events.trace_id()  # a client's X-Trace-Id is never read
         try:
             response = await call_next(request)
@@ -147,6 +163,9 @@ async def log_server_errors(request: Request, call_next):
                 events.record("request", "failed", f"HTTP{response.status_code}")
         response.headers["X-Trace-Id"] = events.trace_id()
         return response
+
+
+app.add_middleware(tracing.RequestSpanMiddleware)  # added last: the outermost of ours
 
 
 @app.exception_handler(Exception)
@@ -186,6 +205,59 @@ def external_call_error_handler(request, exc: ExternalCallError):
     """
     _record_failure(exc)
     return JSONResponse(status_code=502, content=exc.to_payload())
+
+# ---- browser errors (#197) ---------------------------------------------------
+
+CLIENT_ERROR_MAX_BYTES = 4096
+client_error_limiter = RateLimiter(max_per_hour=20, window_s=60)  # 20 a minute from one client
+# All clients together: a made-up X-Forwarded-For gets past the one above, and each report is a row.
+client_errors_total = RateLimiter(max_per_hour=200)
+
+
+class ClientError(BaseModel):
+    """What the page reports. It is a stranger's text: redacted, then cut, before it is saved.
+    The body limit bounds it until then: a key cut in half could not be recognised."""
+
+    trace_id: str = ""
+    kind: Literal["error", "promise", "request"]
+    message: str = ""
+    source: str = ""
+
+
+def _record_client_error(report: ClientError) -> None:
+    # File name and line only: no folders and no query string, which can hold the demo token.
+    source = re.sub(r"[?#][^:]*", "", report.source).rsplit("/", 1)[-1][:80]
+    tail = f" ({source})" if source else ""
+    # Redacted before it is cut to leave room for the source.
+    message = redact(tracing.blank_secrets(report.message)).text[:events.MAX_DETAIL - len(tail)]
+
+    def save():  # `fallback`: a stranger must not be able to set off the uptime email
+        events.record("browser", "fallback", report.kind, message + tail)
+
+    if re.fullmatch(r"[0-9a-fA-F]{32}", report.trace_id):  # file it under the page's request
+        with events.scope(report.trace_id.lower(), path="/client-errors"):
+            save()
+    else:
+        save()
+
+
+@app.post("/client-errors", status_code=204)
+async def client_errors(request: Request):
+    """An uncaught error or failed request on the page. Gated by DEMO_TOKEN like other routes."""
+    if not (client_error_limiter.check(client_ip(request)) and client_errors_total.check("all")):
+        return Response(status_code=429)
+    body = b""
+    async for chunk in request.stream():  # stop reading once it is too big
+        body += chunk
+        if len(body) > CLIENT_ERROR_MAX_BYTES:
+            return Response(status_code=413)
+    try:
+        report = ClientError.model_validate_json(body)
+    except ValidationError:
+        return Response(status_code=422)
+    await run_in_threadpool(_record_client_error, report)
+    return Response(status_code=204)
+
 
 # Visual demo — see docs/visual/index.html. Mount at /visual.
 _VISUAL_DIR = Path(__file__).resolve().parents[2] / "docs" / "visual"
@@ -1620,6 +1692,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         except judge.JudgeUnavailable as e:
             # Nothing was judged: record nothing, keep only the spend; the check stays open.
             log.warning("check not judged: %s", e.verdict.steps[-1] if e.verdict.steps else "")
+            events.failure("judge", "failed", e)
             yield from _closing_events(sess, _fixed_turn(CHECK_BUSY), meter)
             return
         log.info("check judged: decided_by=%s passed=%s", verdict.decided_by, verdict.passed)
