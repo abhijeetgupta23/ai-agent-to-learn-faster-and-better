@@ -142,6 +142,17 @@ After:  model calls a tool -> code gate allows/refuses -> model writes words -> 
 
 The tools are in `src/agent/tools.py`.
 
+### Help ladder in a course (#132)
+
+**In plain words:** "I'm stuck" unlocks after one Run and gives one more named step per press. Code picks the step; the teacher only writes the words.
+
+```
+locked (no Run) -> Run -> ask (1) -> point (2) -> hint (3) -> principle (4)
+```
+
+- A milestone starts at ask. After a passing Run, the next one starts one step below the highest reached.
+- Only presses count in "Help used". The map lessons keep the 1-5 rungs.
+
 Before the teacher replies, code records the answer (`_record_v2_answer` in `src/server/app.py`): the learner profile is updated as in v1, the answer counts as an attempt, and "I'm stuck" raises the allowed rung by one. When the run route (#129) lands, real runs replace "an answer counts as an attempt".
 
 ---

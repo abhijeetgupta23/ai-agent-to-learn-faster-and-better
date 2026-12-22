@@ -487,11 +487,14 @@
   #tutor-stuck, #tutor-send, #tutor-ask { min-height: 48px; border-radius: 0; border: 2px solid var(--on-board-muted); font-size: 17px; }
   #tutor-stuck { display: block; width: 100%; background: transparent; color: var(--chalk-ink); font-weight: 700; cursor: pointer; }
   #tutor-stuck:hover { background: var(--board-2); }
+  #help-used { margin: 8px 0 0; font-size: 15px; color: var(--chalk-ink); }
+  #help-used b { color: var(--chalk); }
   #tutor-form { display: flex; gap: 8px; margin-top: 8px; }
   #tutor-ask { flex: 1; min-width: 0; padding: 0 12px; background: transparent; color: var(--chalk-ink); }
   #tutor-ask::placeholder { color: var(--chalk-ink-2); }
   #tutor-send { flex: none; padding: 0 16px; border-color: var(--chalk-ink); background: var(--chalk-ink); color: var(--board-d); font-weight: 700; cursor: pointer; }
   #tutor-stuck:disabled, #tutor-send:disabled { opacity: .6; cursor: not-allowed; }
+  #tutor-stuck:disabled { opacity: 1; color: var(--on-board-muted); }  /* #132: locked label stays readable (6.1:1) */
   .work-side :focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
   #next-milestone { margin-top: 16px; }
   #next-milestone[hidden] { display: none; }
@@ -771,6 +774,7 @@
     <ol id="tutor-turns" aria-live="polite" aria-label="Tutor messages"></ol>
     <p id="tutor-text" role="status"></p>
     <button type="button" id="tutor-stuck">I&#39;m stuck</button>
+    <p id="help-used" role="status" hidden=""></p>
     <form id="tutor-form">
       <input type="text" id="tutor-ask" name="question" maxlength="2000" autocomplete="off" aria-label="Ask the tutor" placeholder="Ask the tutor…">
       <button type="submit" id="tutor-send">Send</button>
@@ -2319,6 +2323,10 @@ const COURSE_DONE = "Course complete. Nice work.";
 let rebuilding = new Set(), builtAlone = new Set();
 const HINTS_LOCKED = "Hints locked: rebuild it without the tutor. Run as often as you like.";
 let tutorGen = 0; // bumped with runGen: a reply for a left course or milestone is dropped
+// Help ladder (#132): Runs, presses and rung per milestone, as the server reports them.
+const HELP_RUNGS = ["ask", "point", "hint", "principle"];
+const HELP_LOCKED_LABEL = "Run once to unlock help";
+let helpState = {};
 function savedCourse() { try { return JSON.parse(localStorage.getItem(COURSE_KEY) || "null"); } catch (e) { return null; } }
 function rememberCourse() {
   try {
@@ -2350,7 +2358,7 @@ function turnItem(turn, label) {
   appendRich(body, [turn.feedback, turn.text].filter(Boolean).join(" "));
   li.appendChild(body);
   if (turn.action === "help") {
-    const level = document.createElement("span"); level.className = "turn-level"; level.textContent = `Help level ${turn.rung} of 5`;
+    const level = document.createElement("span"); level.className = "turn-level"; level.textContent = `Help: ${HELP_RUNGS[turn.rung - 1] || "tell"}`;
     li.appendChild(level);
   }
   return li;
@@ -2429,13 +2437,38 @@ async function submitWork() {
   setSubmitBusy(false);
   note.textContent = why;
 }
+// What the next press opens, by the server's rule: one up, else one below the previous milestone's reach.
+function nextRungName() {
+  const reached = (i) => (helpState[(courseView.milestones[i] || {}).id] || {}).rung || 0;
+  const here = reached(msIndex);
+  const next = here ? Math.min(HELP_RUNGS.length, here + 1) : Math.max(1, reached(msIndex - 1) - 1);
+  return HELP_RUNGS[next - 1];
+}
+// "I'm stuck" stays locked until this milestone has a Run; the counter sits under it.
+function showHelp() {
+  const milestone = courseView && courseView.milestones[msIndex];
+  if (!milestone) return;
+  const id = milestone.id, entry = helpState[id] || {};
+  const btn = document.getElementById("tutor-stuck"), line = document.getElementById("help-used");
+  btn.disabled = tutorPending > 0 || !entry.runs;
+  btn.textContent = entry.runs ? "I'm stuck" : HELP_LOCKED_LABEL;
+  line.hidden = !entry.runs || rebuilding.has(id);
+  line.textContent = "";
+  const part = (tag, text) => { const el = document.createElement(tag); el.textContent = text; line.appendChild(el); };
+  part("span", "Help used: ");
+  part("b", String(entry.used || 0));
+  part("span", " \u00b7 Next press: ");
+  part("b", nextRungName());
+}
 function setTutorBusy(n) {
   tutorPending = n;
-  ["tutor-stuck", "tutor-send"].forEach(id => { document.getElementById(id).disabled = n > 0; });
+  document.getElementById("tutor-send").disabled = n > 0;
+  document.getElementById("tutor-stuck").disabled = n > 0;
+  showHelp();
 }
 async function askTutor(kind, label, text) {
   if (!courseView) return;
-  const gen = tutorGen;
+  const gen = tutorGen, session = courseSession;
   const milestoneId = courseView.milestones[msIndex].id;
   const turns = tutorTurns[milestoneId] = tutorTurns[milestoneId] || [];
   const mine = kind === "message" ? { role: "learner", text } : null;
@@ -2457,6 +2490,7 @@ async function askTutor(kind, label, text) {
       body: JSON.stringify({ action_id: randomId("tutor"), milestone_id: milestoneId, kind, text: text || "" }),
     });
     const d = await resp.json().catch(() => ({}));
+    if (resp.ok && d.help && session === courseSession) helpState = d.help; // counted even if the learner moved on
     if (gen !== tutorGen) return; // the learner left this course or milestone
     if (d.status === "session_budget_reached") why = "This session reached its budget cap. Choose \u201cchange topic\u201d to start a new one.";
     else if (resp.status === 404) why = "This session has ended. Choose \u201cchange topic\u201d to start again.";
@@ -2612,6 +2646,7 @@ function showMilestone(i) {
   document.getElementById("rebuild-copy").hidden = true;
   document.getElementById("rebuild-note").textContent = "";
   showRebuild();
+  showHelp();
   rememberCourse();
 }
 // Everything but hiding the lesson panes, shared by a new course and a reopened one.
@@ -2634,6 +2669,7 @@ async function restoreCourse(saved) {
     courseView = view;
     courseSession = saved.session_id;
     tutorTurns = sess.tutor_turns || {};
+    helpState = sess.help || {};
     passed = new Set(sess.passed_milestones || []);
     passing = {}; offered = {};
     (sess.passing_milestones || []).forEach(id => { passing[id] = true; });
@@ -2676,6 +2712,7 @@ async function openCourse(courseId) {
   doors.forEach(b => { b.disabled = false; });
   ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
   tutorTurns = {};
+  helpState = {};
   passed = new Set();
   passing = {}; offered = {};
   readRebuild({});
@@ -2702,12 +2739,17 @@ async function runCode() {
   document.getElementById("rebuild-copy").hidden = true;
   saveCode();
   const gen = runGen;
+  const session = courseSession;
   try {
     const resp = await fetch(`/agent/sessions/${encodeURIComponent(courseSession)}/action`, {
       method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ action: "run", course_id: courseView.id, milestone_id: m.id,
         code: document.getElementById("code").value, action_id: randomId("run") }),
     });
+    if (resp.ok && session === courseSession) { // the server has this Run: help unlocks
+      helpState[m.id] = { ...helpState[m.id], runs: ((helpState[m.id] || {}).runs || 0) + 1 };
+      showHelp();
+    }
     if (gen !== runGen) return; // the learner left this course or milestone while it ran
     if (!resp.ok) throw new Error("status " + resp.status);
     const d = await resp.json();
