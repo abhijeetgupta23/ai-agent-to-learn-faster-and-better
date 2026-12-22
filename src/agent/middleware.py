@@ -106,9 +106,9 @@ def _text_of(msg: AIMessage) -> str:
     return str(c).strip()
 
 
-# The help-step label (#227): "Rung 2", maybe in brackets, with the mark that follows it.
+# The help-step label (#227): "Rung 2", maybe in brackets or bold, with the mark that follows it.
 _RUNG_LABEL = re.compile(
-    r"(?P<lead>[ \t]*)(?:[(\[][ \t]*)?\brung[ \t]*[1-5]\b(?:[ \t]*[)\]])?"
+    r"(?P<lead>[ \t]*)(?:[(\[*][ \t]*)*\brung[ \t]*[1-5]\b(?:[ \t]*[)\]*])*"
     r"(?P<mark>[ \t]*[—–:.-])?(?P<trail>[ \t]*)",
     re.IGNORECASE,
 )
