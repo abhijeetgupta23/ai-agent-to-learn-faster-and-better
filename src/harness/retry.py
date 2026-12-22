@@ -23,6 +23,7 @@ session gracefully and for the server to return a meaningful status code.
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Callable, TypeVar
 
@@ -115,6 +116,41 @@ def is_timeout(exc: BaseException) -> bool:
     except ImportError:
         return False
     return isinstance(exc, openai.APITimeoutError)
+
+
+_HOST_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/()-]{0,39}")
+
+
+def _metadata(exc: BaseException) -> dict:
+    """What OpenRouter adds when the company hosting the model refused: `provider_name`, `raw`."""
+    body = getattr(exc, "body", None)
+    found = body.get("metadata") if isinstance(body, dict) else None
+    return found if isinstance(found, dict) else {}
+
+
+def refusal(exc: BaseException) -> dict:
+    """`{"http_status", "refused_by"}` of the HTTP answer under `exc`, or {} when there was none (#215).
+
+    `refused_by` is the model's host when OpenRouter names one, else the address we called.
+    Neither value can hold a message, so both may go to a trace.
+    """
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        response = getattr(exc, "response", None)
+        if isinstance(response, httpx.Response):
+            name = _metadata(exc).get("provider_name")
+            if not (isinstance(name, str) and _HOST_NAME.fullmatch(name)):
+                name = response.request.url.host
+            return {"http_status": response.status_code, "refused_by": name}
+        exc = getattr(exc, "cause", None) or exc.__cause__
+    return {}
+
+
+def host_message(exc: BaseException) -> str:
+    """The host's own words about a refusal, or "". Never for a trace: it can hold any text."""
+    raw = _metadata(exc).get("raw")
+    return raw if isinstance(raw, str) else ""
 
 
 def call_with_retries(

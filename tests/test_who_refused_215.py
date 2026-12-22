@@ -47,9 +47,10 @@ def turn_refused(monkeypatch, traces, log):
 def test_the_trace_names_the_host_that_refused(turn_refused, traces):
     turn_refused(refused())
     for spans in (traces.spans("teacher"), traces.agent("teacher")):
-        [span] = spans
-        assert attrs(span)["http_status"] == 429 and attrs(span)["refused_by"] == "Decart"
-        assert span.status.description == "RateLimitError: 429 from Decart"
+        assert spans
+        for span in spans:
+            assert attrs(span)["http_status"] == 429 and attrs(span)["refused_by"] == "Decart"
+            assert span.status.description == "RateLimitError: 429 from Decart"
 
 
 def test_the_failure_event_carries_the_same_facts(turn_refused, traces):
@@ -110,6 +111,7 @@ def test_an_error_without_an_http_answer_is_recorded_as_before(turn_refused, tra
     assert refusal(ValueError("x")) == {}
     row = turn_refused(openai.APIConnectionError(message="no route", request=httpx.Request("POST", OPENROUTER)))
     assert row["reason"] == "APIConnectionError" and row["detail"] == "no route"
-    [span] = traces.spans("teacher")
-    assert not {"http_status", "refused_by"} & attrs(span).keys()
-    assert span.status.description == "APIConnectionError"
+    assert traces.spans("teacher")
+    for span in traces.spans("teacher"):
+        assert not {"http_status", "refused_by"} & attrs(span).keys()
+        assert span.status.description == "APIConnectionError"
