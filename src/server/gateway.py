@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from src import llm
-from src.harness import cost
+from src.harness import cost, events
 from src.server import run_tokens
 from src.server.guards import GATEWAY_PATH, budget_exhausted_response, daily_budget_exhausted
 
@@ -108,7 +108,8 @@ def make_router() -> APIRouter:
 
         try:
             text = await run_in_threadpool(_call)
-        except Exception:
+        except Exception as e:
+            events.failure("request", "failed", e)
             return _err(502, "model_error", "The model call failed.")
         finally:
             run_tokens.end_call(ticket, meter.total_usd)

@@ -100,10 +100,13 @@ so you can see what visitors saw.
 Between deploys, `.github/workflows/uptime.yml` runs the same HTTP smoke test every 6 hours
 (no model calls), plus `--errors`: the app logs every server error (time, path, status and error
 class only) to `errors.jsonl` on the Fly volume, `/health` reports `errors_6h`, and any error in
-the last 6 hours fails the run. Then it checks the model itself: `scripts/llm_check_live.py` calls
+the last 6 hours fails the run. `errors_6h` also counts failures that looked like normal replies
+(#196): each is a row in `events.sqlite` on the volume and a JSON line in `fly logs`, with the
+real reason and the request's `X-Trace-Id`. Then it checks the model itself: `scripts/llm_check_live.py` calls
 `GET /ops/llm-check` with the `OPS_CHECK_TOKEN` secret, and the app says "hi" to every model ID it
 is configured to use, with its own keys (thinking off, a few output tokens, counted in the daily
-spend). A failure is retried once after 60 s; a second one fails the run and names the model and an
+spend). It also asks Jev one tiny question (listed as `jev`) and says "hi" to the teacher's main
+model, never the backup. A missing key shows as `missing_key`. A failure is retried once after 60 s; a second one fails the run and names the model and an
 error class (`auth`, `credit`, `model_not_found`, `rate_limited`, `outage`, `empty_reply`). The
 route takes at most one call per 30 s and 6 an hour. A failed run is the alert: GitHub emails you.
 Run the checks by hand against any URL:

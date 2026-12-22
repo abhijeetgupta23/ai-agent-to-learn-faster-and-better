@@ -13,7 +13,7 @@ from src.agent.middleware import (
 )
 from src.agent.skills import compose_prompt, load_skills
 from src.agent.teacher_state import TeacherState
-from src.harness import ExternalCallError, call_with_retries
+from src.harness import ExternalCallError, call_with_retries, events
 from src.harness.cost import BudgetExceeded
 from src.llm import TEACHER_DEFAULT_MODELS, teacher_chat_model
 from src.memory.patterns import count_patterns, usable_patterns
@@ -143,6 +143,7 @@ def run_teacher_turn(
         except ExternalCallError as e:
             if not e.transient:
                 raise
+            events.failure("teacher_model", "fallback", e)
             # Name the backup's model: ADAPTIVE_LEARNING_TEACHER_MODEL may hold an OpenRouter id.
             backup = teacher_chat_model(TEACHER_BACKUP_PROVIDER, TEACHER_DEFAULT_MODELS[TEACHER_BACKUP_PROVIDER])
             result = attempt(backup, "llm:teacher:backup", "teacher_backup")
@@ -200,6 +201,7 @@ def teach_with_leak_check(
         if passed:
             break
         if rung is not None:  # the second leak
+            events.record("leak_check", "fallback", "SafeHintSent", "two hints in a row were not shown")
             turn = TeacherTurn.model_construct(feedback="", action=TeacherAction.help, rung=rung, text=SAFE_HINT)
             state.hints.append(turn.text)
             state.remember("learner", redact(message).text)

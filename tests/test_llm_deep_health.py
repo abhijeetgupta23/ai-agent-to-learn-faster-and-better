@@ -51,6 +51,9 @@ def env(tmp_path, monkeypatch):
         return "hi", "", {"input_tokens": 10, "output_tokens": 1}
 
     monkeypatch.setattr(llm, "_generate", fake_generate)
+    # Jev and the teacher are checked too (#196, tests/test_failure_log_196.py); healthy here.
+    monkeypatch.setattr(llm, "ping_jev", lambda: None, raising=False)
+    monkeypatch.setattr(llm, "ping_teacher", lambda: "hi", raising=False)
     return SimpleNamespace(app=app_mod.app, calls=calls, monkeypatch=monkeypatch)
 
 

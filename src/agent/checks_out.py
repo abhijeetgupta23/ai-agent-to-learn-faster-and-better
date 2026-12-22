@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from src import llm
 from src.harness.timing import timed
+from src.harness import events
 from src.llm import JevError
 from src.schemas import MethodQuestion
 
@@ -48,9 +49,11 @@ def leak_check(text: str, learner_code: str, rung: int, *, jev=None,
         with timed("leak_check", llm.JEV_MODEL):
             p = ask(state, [_GIVES_FIX])["gives_fix"]
     except (JevError, KeyError, TypeError) as e:
+        events.failure("leak_check", "fallback", e)
         return LeakVerdict(True, True, None, f"leak check unavailable: {e}")
     # Fail closed on a malformed answer (NaN, out of range, not a number).
     if not valid_probability(p):
+        events.record("leak_check", "fallback", "BadProbability", repr(p))
         return LeakVerdict(True, True, None, f"leak check unavailable: bad probability {p!r}")
     if p >= threshold:
         return LeakVerdict(True, True, p, "hint gives away the fix")
