@@ -258,3 +258,9 @@ How to use it:
 - replaces: the "Next milestone" button of D-038 that appeared once all tests passed
 - affects: `docs/visual/index.html`
 - why: In plain words: when every test passes, the learner says why they built it that way and presses "Submit for review"; "Next milestone" shows only after the reviewer passes the work. The button is board green, not chalk (board-page rule). A fail shows the reason under the button and the tutor's turn in the Tutor panel. After the last milestone the panel says "Course complete. Nice work." After a reload, passed milestones are restored; an unpassed one needs a new Run before the box shows.
+
+## D-042 · "I've got it" on a map lesson asks one check question; only a judge pass counts
+- date: 2026-12-22 · status: active · source: owner (story #192)
+- replaces: the one-tap "I've got it" self-report on reading and dialogue lessons (#161)
+- affects: `src/server/app.py`, `src/agent/judge.py`, `src/agent/guard_in.py`
+- why: In plain words: saying "I've got it" no longer proves anything. The tutor asks one question, and a hidden judge reads the typed answer; a pass marks the concept mastered and moves on, a fail says what is missing. A typed "I've got it" before any question is asked goes to the tutor and records nothing. Quizzes and lessons without check criteria move on as before.

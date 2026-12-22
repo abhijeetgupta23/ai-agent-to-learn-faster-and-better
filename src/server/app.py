@@ -1465,7 +1465,9 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 # "I've got it" alone proves nothing (#192): ask, and record nothing yet.
                 yield from _check_question_events(sess, tstate, meter)
                 return
-            yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
+            # On a checked lesson only a judge pass may record correct=True (#192).
+            if not (req.correct and criteria):
+                yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
             nxt = _next_planned_step(sess["state"]) if req.correct and not answered else None
             if nxt is not None:
                 yield from _advance_events(sess["state"], nxt, meter)
