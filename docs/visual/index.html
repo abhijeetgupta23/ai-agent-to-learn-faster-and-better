@@ -456,6 +456,7 @@
   /* light, not chalk: #start stays the one chalk-filled button on the page */
   #checkin-send, #checkin-back { background: var(--chalk-ink); color: var(--board-d); border: 0; border-radius: 0;
     min-height: 52px; padding: 0 28px; font-size: 18px; font-weight: 700; cursor: pointer; }
+  #checkin-send:hover:not(:disabled), #checkin-back:hover { background: var(--chalk); }
   #checkin-send:disabled { background: var(--board-2); color: var(--on-board-muted); cursor: not-allowed; }
   #checkin-note { margin: 16px 0 0; font-weight: 600; overflow-wrap: anywhere; }
   #checkin-note:empty { margin: 0; }
@@ -3272,7 +3273,7 @@ async function sendCheckin() {
     resp = await checkinCall(piece, "answer", { answer: box.value });
     if (resp.ok) verdict = await resp.json();
   } catch (e) { resp = null; }
-  if (verdict && typeof verdict.passed === "boolean") dropCard(piece); // saved, even if she has left
+  if (verdict && typeof verdict.passed === "boolean") dropCard(piece); // saved, even if the learner has left
   const why = verdict ? "" : await checkinTrouble(piece, resp);
   if (gen !== checkinGen) return;
   setCheckinBusy(false);
