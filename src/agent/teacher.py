@@ -146,7 +146,7 @@ def run_teacher_turn(
     if context is not None:
         state.context = context
 
-    def call(m, label, step, offered):
+    def call(m, label, step, offered, **retry):
         def invoke():
             if tools is not None:
                 tools.reset()  # a retry must not add to what the failed try did
@@ -157,7 +157,7 @@ def run_teacher_turn(
 
         token = TEACHER_STEP.set(step)
         try:
-            return call_with_retries(invoke, label=label)
+            return call_with_retries(invoke, label=label, **retry)
         except ExternalCallError as e:
             if isinstance(e.cause, BudgetExceeded):
                 raise e.cause from e  # a spend cap is not an upstream failure; callers handle it as before
@@ -165,10 +165,10 @@ def run_teacher_turn(
         finally:
             TEACHER_STEP.reset(token)
 
-    def attempt(m, label, step="teacher"):
+    def attempt(m, label, step="teacher", **retry):
         if tools is not None and not tools.no_tools:
             try:
-                return call(m, label, step, tools)
+                return call(m, label, step, tools, **retry)
             except ExternalCallError as e:
                 if not _tools_unsupported(e.cause):
                     raise
@@ -176,13 +176,15 @@ def run_teacher_turn(
                 with timed("teacher", _model_id(m)) as note:
                     note["outcome"] = "no_tools"
                 tools.no_tools = True
-        return call(m, label, step, None)
+        return call(m, label, step, None, **retry)
 
     if model is not None:
         result = attempt(model, "llm:teacher")
     else:
         try:
-            result = attempt(teacher_chat_model(), "llm:teacher")
+            # A backup is ready, so a busy free model (429) is not retried: the learner
+            # would wait through the backoff only to be rate limited again.
+            result = attempt(teacher_chat_model(), "llm:teacher", backoff=())
         except ExternalCallError as e:
             if not e.transient:
                 raise

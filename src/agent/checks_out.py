@@ -5,8 +5,8 @@ import math
 from dataclasses import dataclass
 
 from src import llm
-from src.harness import events
 from src.harness.timing import timed
+from src.harness import events
 from src.llm import JevError
 from src.schemas import MethodQuestion
 

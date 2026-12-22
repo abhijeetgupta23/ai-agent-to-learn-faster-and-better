@@ -7,8 +7,8 @@ import os
 from dataclasses import dataclass, field
 
 from src import llm
-from src.harness import events
 from src.harness.timing import timed
+from src.harness import events
 from src.llm import JevError
 from src.redact import redact
 from src.schemas import MethodQuestion
