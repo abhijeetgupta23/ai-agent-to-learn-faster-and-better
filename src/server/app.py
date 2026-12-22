@@ -420,9 +420,44 @@ def _lesson_context(artifact: dict) -> str:
     return "\n".join(x for x in parts if x)[:LESSON_CONTEXT_MAX]
 
 
+def _lesson_check(artifact: dict) -> dict | None:
+    """What a lesson's check question is judged against (#192); None for quizzes and other kinds."""
+    if not isinstance(artifact, dict):
+        return None
+    kind = artifact.get("type")
+    if kind == "reading":
+        found = artifact.get("key_takeaways") or []
+    elif kind == "socratic":
+        found = [artifact.get("target_insight")]
+    else:
+        return None
+    return {"criteria": [str(c) for c in found if str(c or "").strip()], "kind": kind}
+
+
 def _save_lesson_context(state: dict, event_type: str, payload: dict) -> None:
     if event_type == "artifact" and isinstance(payload, dict) and isinstance(state, dict):
         state["lesson_context"] = _lesson_context(payload.get("artifact"))
+        state["lesson_check"] = _lesson_check(payload.get("artifact"))
+        state["check_pending"], state["check_question"] = False, None  # a new lesson starts unasked
+
+
+CHECK_REQUEST = (
+    "I've got it. Before we move on, ask me one short question that checks I understood this "
+    'lesson and that I answer in my own words. Use action "ask". Do not give or hint at the answer.'
+)
+CHECK_FALLBACK = "In your own words, what is the main idea of this lesson, and why does it hold?"
+
+
+def _ask_turn(tstate: TeacherState, message: str, context: str, fallback: str) -> TeacherTurn:
+    """A gated teacher turn that must be an `ask`; any other kind is dropped for `fallback`."""
+    hints, history = list(tstate.hints), list(tstate.history)
+    turn = run_teacher_turn(tstate, message, context=context)
+    if turn.action != TeacherAction.ask:
+        tstate.hints[:], tstate.history[:] = hints, history  # never shown, so never saved
+        turn = _fixed_turn(fallback)
+        tstate.remember("learner", redact(message).text)
+        tstate.remember("teacher", turn.model_dump_json(exclude={"pattern", "note"}))
+    return turn
 
 
 def _advance_events(state: dict, step, meter: cost.CostMeter):
@@ -441,6 +476,13 @@ def _advance_events(state: dict, step, meter: cost.CostMeter):
     for t, p in events:
         _save_lesson_context(state, t, p)
         yield _sse_event(t, p)
+
+
+def _teacher_context(state: dict) -> str:
+    """The current step and the lesson shown for it, as the teacher is told."""
+    context = str(state.get("current_step") or "")
+    lesson_ctx = state.get("lesson_context")
+    return context + "\n" + lesson_ctx if lesson_ctx else context
 
 
 def _sse_event(event_type: str, data: dict) -> str:
@@ -1277,6 +1319,29 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 ERRORS.record("/agent/sessions/respond_stream", 503, "StoreUnavailable")
                 yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
 
+    def _check_question_events(sess: dict, tstate: TeacherState, meter: cost.CostMeter):
+        """Ask the lesson's check question, or repeat the one already waiting for an answer."""
+        state = sess["state"]
+        if state.get("check_pending") and state.get("check_question"):
+            turn = _fixed_turn(state["check_question"])
+        else:
+            context = _teacher_context(state)
+            try:
+                turn = yield from _thinking_events(
+                    "agent",
+                    lambda: _ask_turn(tstate, CHECK_REQUEST, context, CHECK_FALLBACK),
+                    meter,
+                )
+            except ConfigError as e:
+                raise ExternalCallError("teacher", 1, False, e) from e
+            state["check_pending"], state["check_question"] = True, turn.text
+        yield _sse_event("teacher_turn", turn.model_dump(mode="json", exclude={"note", "pattern"}))
+        sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+        yield _sse_event(
+            "turn_done",
+            {"status": "awaiting_learner", "check": True, "cost": _cost_summary(sess["cost_usd"])},
+        )
+
     def turn_events():
         meter = cost.CostMeter()
         try:
@@ -1322,8 +1387,13 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     concept_ids=[step.concept_id] if step is not None else [],
                 )
                 tstate.new_piece(piece)
-            yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
             answered = req.typed and bool((notes or "").strip())  # a typed answer goes to the teacher
+            criteria = (sess["state"].get("lesson_check") or {}).get("criteria")
+            if req.correct and not answered and criteria:
+                # "I've got it" alone proves nothing (#192): ask, and record nothing yet.
+                yield from _check_question_events(sess, tstate, meter)
+                return
+            yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
             nxt = _next_planned_step(sess["state"]) if req.correct and not answered else None
             if nxt is not None:
                 yield from _advance_events(sess["state"], nxt, meter)
@@ -1334,10 +1404,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     {"status": "awaiting_learner", "cost": _cost_summary(sess["cost_usd"])},
                 )
                 return
-            context = str(sess["state"].get("current_step") or "")
-            lesson_ctx = sess["state"].get("lesson_context")
-            if lesson_ctx:
-                context = context + "\n" + lesson_ctx
+            context = _teacher_context(sess["state"])
             try:
                 turn = yield from _thinking_events(
                     "agent", lambda: run_teacher_turn(tstate, message, context=context), meter
