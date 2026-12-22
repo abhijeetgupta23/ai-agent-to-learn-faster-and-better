@@ -32,6 +32,8 @@ def play(scenario, **server):
     parser = _Parser()
     parser.feed(HTML)
     server.setdefault("view", app_mod._course("support_bot").public_view())
+    server.setdefault("tutor", {"feedback": "", "action": "ask", "rung": 1, "text": "ok",
+                                "cost": {}, "effects": ["offer_review"]})  # #201
     script = "\n".join(re.findall(r"<script>(.*?)</script>", HTML, flags=re.S))
     payload = {"tree": _tree(parser.root), "script": script, "server": server, "scenario": scenario}
     done = subprocess.run(["node", str(DOM)], input=json.dumps(payload), capture_output=True,
@@ -55,7 +57,7 @@ def test_page_has_the_submit_button_and_the_labelled_why_box():
 
 
 @node
-def test_submit_is_offered_only_when_every_test_passes():
+def test_submit_is_offered_by_the_tutor_and_only_when_every_test_passes():
     scenario = """
     await page.open();
     const before = page.shown("submit-milestone");
@@ -65,6 +67,9 @@ def test_submit_is_offered_only_when_every_test_passes():
     """
     got = play(scenario, run=PASSING)
     assert got == {"before": False, "button": True, "why": True, "next": False}
+    quiet = {"feedback": "", "action": "ask", "rung": 1, "text": "ok", "cost": {}, "effects": []}
+    got = play(scenario, run=PASSING, tutor=quiet)  # #201: passing tests alone offer nothing
+    assert got["button"] is False and got["why"] is False
     for run in (FAILING, TIMEOUT):
         got = play(scenario, run=run)
         assert got["button"] is False and got["next"] is False

@@ -126,7 +126,11 @@ async function fetch(url, opts = {}) {
   calls.push({ url, method, body });
   let status = 200, data = null;
   if (/\/action$/.test(url)) data = server.run;
-  else if (/\/tutor$/.test(url)) data = { feedback: "", action: "ask", rung: 1, text: "ok", cost: {} };
+  else if (/\/tutor$/.test(url)) {
+    const set = server.tutor || { feedback: "", action: "ask", rung: 1, text: "ok", cost: {} };
+    data = Array.isArray(set) ? (set.length > 1 ? set.shift() : set[0]) : set;  // one reply per call
+    status = server.tutor_status || 200;
+  }
   else if (/\/submit$/.test(url)) data = server.submit;
   else if (method === "POST" && /\/courses\/[^/]+\/sessions$/.test(url)) data = { session_id: "sid1" };
   else if (/\/courses\/[^/]+$/.test(url)) data = server.view;
