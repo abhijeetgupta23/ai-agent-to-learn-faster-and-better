@@ -7,6 +7,7 @@ import os
 from dataclasses import dataclass, field
 
 from src import llm
+from src.harness.timing import timed
 from src.llm import JevError
 from src.redact import redact
 from src.schemas import MethodQuestion
@@ -82,7 +83,8 @@ def screen_message(text: str, context: str = "", *, jev=None) -> InputVerdict:
     red = redact(text)
     ask = jev if jev is not None else llm.ask_jev
     try:
-        answers = ask(red.text, [_INJECTION, _off_topic(context)])
+        with timed("jev_screen", llm.JEV_MODEL):
+            answers = ask(red.text, [_INJECTION, _off_topic(context)])
         p_inj, p_off = answers["injection"], answers["off_topic"]
     except (JevError, KeyError, TypeError, AttributeError):
         return _block("unavailable", TRY_AGAIN_REPLY, red.text, red.counts)

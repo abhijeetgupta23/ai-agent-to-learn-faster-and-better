@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass
 
 from src import llm
+from src.harness.timing import timed
 from src.llm import JevError
 from src.schemas import MethodQuestion
 
@@ -44,7 +45,8 @@ def leak_check(text: str, learner_code: str, rung: int, *, jev=None,
     ask = jev if jev is not None else llm.ask_jev
     state = f"HINT:\n{text}\n\nLEARNER CODE:\n{learner_code}"
     try:
-        p = ask(state, [_GIVES_FIX])["gives_fix"]
+        with timed("leak_check", llm.JEV_MODEL):
+            p = ask(state, [_GIVES_FIX])["gives_fix"]
     except (JevError, KeyError, TypeError) as e:
         return LeakVerdict(True, True, None, f"leak check unavailable: {e}")
     # Fail closed on a malformed answer (NaN, out of range, not a number).

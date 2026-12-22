@@ -102,6 +102,17 @@ def is_transient(exc: Exception) -> bool:
     return False
 
 
+def is_timeout(exc: BaseException) -> bool:
+    """True when a request ran out of time. A connect timeout is not counted."""
+    if isinstance(exc, (httpx.ReadTimeout, anthropic.APITimeoutError, TimeoutError)):
+        return True
+    try:
+        import openai
+    except ImportError:
+        return False
+    return isinstance(exc, openai.APITimeoutError)
+
+
 def call_with_retries(
     fn: Callable[[], R],
     *,
