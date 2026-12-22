@@ -42,6 +42,8 @@ Code: `src/schemas.py` (the records), `src/course.py` (the loader).
 | dispute | The learner says one tutor turn is wrong: `upheld` (tutor was wrong), `stands`, or `open` (not checked yet). Ruled by `judge.rule_dispute` (#134). | |
 | `TeacherTurn` | One teacher reply: `feedback`, `action`, `rung` (1-5), `text`. Word caps apply. | |
 | gate (teacher) | `check_turn` in `src/agent/gate.py`: rejects a `TeacherTurn` that helps before a first run, jumps a rung, or calls a tool. `GateMiddleware` re-asks up to 3 times. | |
+| run history | One saved entry per Run of a course milestone: number, tests passed and total, help used before it, timeout, guess (#131). | |
+| run chart | The tutor's bar chart of the run history, shown only after code has checked every number (#131). | |
 | rung | How much help a reply gives, 1 (a question) to 5 (most direct). Rises one step per "stuck" press. A course stops at 4: ask, point, hint, principle (#132). | |
 | safe turn | `SAFE_TURN`: the fixed reply sent after 3 rejected tries ("Run your code and tell me what you see first."). | |
 | `GateLog` | One row per rejected try: `gate` (`shape`, `try_first`, `rung`, `tool`), `attempt`, `reason`. | |

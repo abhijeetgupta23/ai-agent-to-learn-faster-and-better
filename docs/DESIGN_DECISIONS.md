@@ -312,3 +312,9 @@ How to use it:
 - replaces: none
 - affects: `docs/visual/index.html`
 - why: In plain words: when the tutor is wrong you can say so right there. Each tutor turn has an underlined "Dispute" link, not a button block, so it stays quiet. It opens a one-line note and Send inside the turn, then reads "Checking…". An upheld turn is struck through, its bar turns chalk and "You're right: the tutor was wrong" shows in chalk. Otherwise "The tutor's point stands" shows in white with the reason. Decided turns keep the verdict after a reload. It is hidden with the rest of the tutor while rebuilding alone.
+
+## D-051 · The learner's Runs as chalk bars, with a guess first
+- date: 2026-12-22 · status: active · source: owner (story #131, mockup `docs/issues/131/`)
+- replaces: none
+- affects: `docs/visual/index.html`, `src/agent/` (`tools`, `checks_out`), `src/server/app.py`
+- why: In plain words: the learner sees their own progress, not numbers a model made up. The tutor proposes the chart and code refuses any bar or caption number that differs from the saved Runs; the page draws it. It is a green board block above the test list with one chalk bar per Run, a dot on Runs after help and "timeout" on timed-out ones. Before there is a chart it is a quiet paper line, "Run your code to see your progress". From the second Run, "Up / Same / Down" shows under the tests. The guess goes in the Run's own request, so that request waits for a press, for 4 seconds at most.
