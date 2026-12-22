@@ -1,0 +1,179 @@
+// A small fake browser for the course page (issue #189): no packages, just Node.
+// stdin: {tree, script, server, scenario}; stdout: the JSON the scenario returns.
+const vm = require("vm");
+const input = JSON.parse(require("fs").readFileSync(0, "utf-8"));
+
+class El {
+  constructor(tag, attrs = {}) {
+    this.tagName = String(tag).toUpperCase(); this.attrs = {}; this.kids = []; this.parentNode = null;
+    this.listeners = {}; this.style = { setProperty() {}, removeProperty() {} }; this.dataset = {};
+    this.value = ""; this.hidden = false; this.disabled = false; this.className = ""; this.id = "";
+    const self = this;
+    const names = () => self.className.split(/\s+/).filter(Boolean);
+    this.classList = {
+      add: (...c) => { self.className = [...new Set([...names(), ...c])].join(" "); },
+      remove: (...c) => { self.className = names().filter(x => !c.includes(x)).join(" "); },
+      contains: c => names().includes(c),
+      toggle: (c, on) => { const want = on === undefined ? !names().includes(c) : on; self.classList[want ? "add" : "remove"](c); return want; },
+    };
+    for (const [k, v] of Object.entries(attrs)) this.setAttribute(k, v === null ? "" : v);
+  }
+  setAttribute(k, v) {
+    this.attrs[k] = String(v);
+    if (k === "id") this.id = String(v);
+    else if (k === "class") this.className = String(v);
+    else if (k === "hidden") this.hidden = true;
+    else if (k === "disabled") this.disabled = true;
+    else if (k === "value") this.value = String(v);
+  }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  hasAttribute(k) { return k in this.attrs; }
+  removeAttribute(k) { delete this.attrs[k]; if (k === "hidden") this.hidden = false; if (k === "disabled") this.disabled = false; }
+  toggleAttribute(k, on) { const want = on === undefined ? !(k in this.attrs) : on; want ? this.setAttribute(k, "") : this.removeAttribute(k); return want; }
+  appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.kids.push(c); return c; }
+  append(...cs) { cs.forEach(c => this.appendChild(typeof c === "string" ? text(c) : c)); }
+  prepend(...cs) { cs.reverse().forEach(c => this.insertBefore(typeof c === "string" ? text(c) : c, this.kids[0] || null)); }
+  insertBefore(c, ref) { if (!ref) return this.appendChild(c); if (c.parentNode) c.remove(); c.parentNode = this; this.kids.splice(this.kids.indexOf(ref), 0, c); return c; }
+  remove() { if (!this.parentNode) return; this.parentNode.kids.splice(this.parentNode.kids.indexOf(this), 1); this.parentNode = null; }
+  removeChild(c) { c.remove(); return c; }
+  replaceChildren(...cs) { this.kids.slice().forEach(c => c.remove()); this.append(...cs); }
+  replaceWith(c) { if (this.parentNode) { this.parentNode.insertBefore(c, this); this.remove(); } }
+  get children() { return this.kids.filter(k => k.tagName !== "#TEXT"); }
+  get childNodes() { return this.kids; }
+  get firstChild() { return this.kids[0] || null; }
+  get lastChild() { return this.kids[this.kids.length - 1] || null; }
+  get lastElementChild() { return this.children.slice(-1)[0] || null; }
+  get parentElement() { return this.parentNode; }
+  get textContent() { return this.tagName === "#TEXT" ? this.data : this.kids.map(k => k.textContent).join(""); }
+  set textContent(v) { if (this.tagName === "#TEXT") { this.data = String(v); return; } this.replaceChildren(); if (String(v) !== "") this.appendChild(text(v)); }
+  get innerText() { return this.textContent; }
+  set innerText(v) { this.textContent = v; }
+  get innerHTML() { return this.textContent; }
+  set innerHTML(v) { this.textContent = String(v).replace(/<[^>]*>/g, ""); }
+  get type() { return this.attrs.type || (this.tagName === "BUTTON" ? "submit" : "text"); }
+  set type(v) { this.attrs.type = String(v); }
+  addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
+  removeEventListener(t, f) { this.listeners[t] = (this.listeners[t] || []).filter(x => x !== f); }
+  dispatchEvent(e) {
+    e.target = e.target || this;
+    for (let n = this; n; n = e.bubbles === false ? null : n.parentNode) {
+      e.currentTarget = n;
+      [...(n.listeners[e.type] || [])].forEach(f => f.call(n, e));
+      if (n["on" + e.type]) n["on" + e.type](e);
+    }
+    return !e.defaultPrevented;
+  }
+  click() {
+    if (this.disabled) return;
+    const e = event("click"); this.dispatchEvent(e);
+    const form = this.closest("form");
+    if (!e.defaultPrevented && this.tagName === "BUTTON" && this.type === "submit" && form) form.requestSubmit();
+  }
+  requestSubmit() { this.dispatchEvent(event("submit")); }
+  focus() {} blur() {} scrollIntoView() {} scrollTo() {} select() {} setSelectionRange() {}
+  reportValidity() { return true; } checkValidity() { return true; } setCustomValidity() {}
+  getBoundingClientRect() { return { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 }; }
+  matches(sel) {
+    return sel.split(",").some(s => {
+      const parts = s.trim().split(/\s+/);
+      if (!simple(this, parts.pop())) return false;
+      let n = this.parentNode;
+      while (parts.length && n) { if (simple(n, parts[parts.length - 1])) parts.pop(); n = n.parentNode; }
+      return !parts.length;
+    });
+  }
+  closest(sel) { for (let n = this; n; n = n.parentNode) if (n.matches(sel)) return n; return null; }
+  all() { return this.children.flatMap(c => [c, ...c.all()]); }
+  querySelectorAll(sel) { return this.all().filter(e => e.matches(sel)); }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  contains(o) { for (; o; o = o.parentNode) if (o === this) return true; return false; }
+}
+function simple(el, s) {
+  const tag = (s.match(/^[a-zA-Z][\w-]*/) || [""])[0];
+  if (tag && el.tagName !== tag.toUpperCase()) return false;
+  for (const m of s.matchAll(/#([\w-]+)/g)) if (el.id !== m[1]) return false;
+  for (const m of s.matchAll(/\.([\w-]+)/g)) if (!el.classList.contains(m[1])) return false;
+  for (const m of s.matchAll(/\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]/g))
+    if (!el.hasAttribute(m[1]) || (m[2] !== undefined && el.getAttribute(m[1]) !== m[2])) return false;
+  return true;
+}
+function text(v) { const t = new El("#text"); t.data = String(v); return t; }
+function event(type) { return { type, bubbles: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.bubbles = false; } }; }
+function build(node) {
+  const el = new El(node.tag, node.attrs);
+  if (node.text) el.appendChild(text(node.text));
+  node.children.forEach(c => el.appendChild(build(c)));
+  return el;
+}
+
+const root = build(input.tree);
+const document = new El("document");
+document.appendChild(root);
+document.getElementById = id => document.all().find(e => e.id === id) || null;
+document.createElement = tag => new El(tag);
+document.createElementNS = (_, tag) => new El(tag);
+document.createTextNode = text;
+document.createDocumentFragment = () => new El("fragment");
+document.body = document.querySelector("body") || root;
+document.documentElement = root;
+
+const storage = new Map(Object.entries(input.server.storage || {}));
+const calls = [];
+const server = input.server;
+async function fetch(url, opts = {}) {
+  const method = opts.method || "GET";
+  const body = opts.body ? JSON.parse(opts.body) : null;
+  calls.push({ url, method, body });
+  let status = 200, data = null;
+  if (/\/action$/.test(url)) data = server.run;
+  else if (/\/tutor$/.test(url)) data = { feedback: "", action: "ask", rung: 1, text: "ok", cost: {} };
+  else if (/\/submit$/.test(url)) data = server.submit;
+  else if (method === "POST" && /\/courses\/[^/]+\/sessions$/.test(url)) data = { session_id: "sid1" };
+  else if (/\/courses\/[^/]+$/.test(url)) data = server.view;
+  else if (/\/courses$/.test(url)) data = { courses: [] };
+  else if (/\/agent\/sessions\/[^/]+$/.test(url)) data = server.session;
+  else status = 404;
+  return { ok: status < 300, status, json: async () => data || {}, text: async () => JSON.stringify(data || {}) };
+}
+
+const sandbox = {
+  document, fetch, console: { log() {}, warn() {}, error() {}, info() {} },
+  localStorage: { getItem: k => storage.has(k) ? storage.get(k) : null, setItem: (k, v) => storage.set(k, String(v)), removeItem: k => storage.delete(k) },
+  setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, requestAnimationFrame: f => setTimeout(f, 0),
+  URL, URLSearchParams, TextDecoder, TextEncoder, AbortController, crypto: require("crypto").webcrypto,
+  location: { search: "", pathname: "/visual/", hash: "", href: "http://localhost/visual/", origin: "http://localhost" },
+  history: { replaceState() {}, pushState() {} }, navigator: { userAgent: "test" },
+  matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+  addEventListener() {}, removeEventListener() {}, scrollTo() {},
+  Event: function (type) { return event(type); },
+};
+sandbox.window = sandbox.self = sandbox.globalThis = sandbox;
+vm.createContext(sandbox);
+vm.runInContext(input.script, sandbox);
+
+const tick = () => new Promise(r => setTimeout(r, 20));
+const page = {
+  calls, tick,
+  byId: id => document.getElementById(id),
+  shown: id => {
+    let n = document.getElementById(id);
+    if (!n) return false;
+    for (; n; n = n.parentNode) if (n.hidden || n.style.display === "none") return false;
+    return true;
+  },
+  panel: () => document.querySelector(".work-side").textContent,
+  click: async id => { const el = document.getElementById(id); if (!el) throw new Error("no element #" + id); el.click(); await tick(); },
+  type: (id, v) => { const el = document.getElementById(id); if (!el) throw new Error("no element #" + id); el.value = v; el.dispatchEvent(event("input")); },
+  open: async () => {
+    await sandbox.openCourse("support_bot"); await tick();
+    if (!document.getElementById("work-title").textContent) throw new Error("the course did not open");
+  },
+  title: () => document.getElementById("work-title").textContent,
+};
+sandbox.page = page;
+(async () => {
+  await tick();
+  const out = await vm.runInContext(`(async () => { ${input.scenario} })()`, sandbox);
+  process.stdout.write(JSON.stringify(out));
+  process.exit(0);
+})().catch(e => { process.stderr.write(String(e && e.stack || e)); process.exit(1); });

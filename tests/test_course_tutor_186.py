@@ -142,6 +142,13 @@ def run(sid, code="x = 1", ms=MS1):
     return r.json()
 
 
+def pass_first(sid):
+    """Mark milestone 1 passed, so the #189 gate opens milestone 2."""
+    sess = saved(sid)
+    sess["passed_milestones"] = [MS1]
+    app_mod.STORE[sid] = sess
+
+
 def tutor(sid, kind, ms=MS1, text=None, action_id=None, headers=None):
     body = {"action_id": action_id or f"t-{next(_aid)}", "milestone_id": ms, "kind": kind}
     if text is not None:
@@ -188,6 +195,7 @@ def test_starting_rung_follows_the_learners_evidence():
 
 def test_running_on_another_milestone_starts_a_fresh_piece(model, jev):
     sid = new_session()
+    pass_first(sid)
     run(sid)
     run(sid)
     model.replies = [turn("help", 3, "Which value does it return?")]
@@ -202,6 +210,7 @@ def test_running_on_another_milestone_starts_a_fresh_piece(model, jev):
 
 def test_tutor_call_on_another_milestone_starts_a_fresh_piece(model, jev):
     sid = new_session()
+    pass_first(sid)
     run(sid)
     body = ok(tutor(sid, "stuck", ms=MS2))
     assert body["text"] == NO_RUN_LINE
@@ -211,6 +220,7 @@ def test_tutor_call_on_another_milestone_starts_a_fresh_piece(model, jev):
 
 def test_milestone_title_brief_and_test_names_are_the_tutors_context(model, jev):
     sid = new_session()
+    pass_first(sid)
     for ms in (MS1, MS2):
         run(sid, ms=ms)
         ok(tutor(sid, "run", ms=ms))
@@ -244,6 +254,7 @@ def test_run_turn_shows_the_tutor_the_latest_results_and_code(model, jev):
 
 def test_run_turn_uses_that_milestones_run_not_the_most_recent_one(model, jev):
     sid = new_session()
+    pass_first(sid)
     run(sid, code="FIRST_MILESTONE_CODE = 1", ms=MS1)
     run(sid, code="SECOND_MILESTONE_CODE = 2", ms=MS2)
     ok(tutor(sid, "run", ms=MS1))
@@ -253,6 +264,7 @@ def test_run_turn_uses_that_milestones_run_not_the_most_recent_one(model, jev):
 
 def test_run_turn_without_a_saved_run_is_409(model, jev):
     sid = new_session()
+    pass_first(sid)
     assert tutor(sid, "run").status_code == 409
     run(sid, ms=MS1)
     assert tutor(sid, "run", ms=MS2).status_code == 409
@@ -566,6 +578,7 @@ def test_turns_are_saved_per_milestone_and_returned_on_reload(model, jev):
 
 def test_saved_turns_are_capped_at_20_per_milestone_newest_last(model, jev):
     sid = new_session()
+    pass_first(sid)
     for i in range(12):
         ok(tutor(sid, "message", text=f"question {i}"))
     ok(tutor(sid, "message", ms=MS2, text="other milestone"))
