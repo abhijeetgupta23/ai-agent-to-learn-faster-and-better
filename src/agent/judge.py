@@ -105,10 +105,17 @@ def _first_object(text: str, schema):
     while start != -1:
         try:
             _, end = decoder.raw_decode(text, start)
+        except ValueError as e:  # not JSON here: try the next brace
+            error = e
+            start = text.find("{", start + 1)
+            continue
+        try:
             return schema.model_validate_json(text[start:end])  # JSON rules, as before
         except ValueError as e:  # ValidationError is a ValueError
             error = e
-        start = text.find("{", start + 1)
+        # A whole object that does not fit: skip all of it, so an example nested inside it
+        # never becomes the answer (Codex, PR 225).
+        start = text.find("{", end)
     raise error
 
 
