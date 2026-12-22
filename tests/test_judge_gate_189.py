@@ -446,7 +446,7 @@ def test_fail_turn_goes_through_the_leak_check(judge, model, jev):
     judge.fail()
     sid = session_after_run("LATEST_CODE_MARKER = 1")
     jev.leak = [0.9, 0.9]
-    model.replies = [turn("help", 2, LEAKY), turn("help", 2, LEAKY)]
+    model.replies = [turn("help", 1, LEAKY), turn("help", 1, LEAKY)]
     response = submit(sid)
     ok(response)
     assert jev.leak_states and "LATEST_CODE_MARKER" in jev.leak_states[0]
