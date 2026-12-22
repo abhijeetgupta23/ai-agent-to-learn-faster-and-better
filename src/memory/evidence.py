@@ -97,9 +97,19 @@ class EvidenceStore:
                                  turn_id=turn_id, milestone_id=piece, upheld=upheld))
 
     def add_checkin(self, user, piece, concepts, passed: bool, at=None) -> None:
-        """A graded check-in (#135). Either result closes the due rows written before `at`."""
+        """A graded check-in (#135). Either result closes the due rows written before `at`.
+
+        A miss schedules the next check-in, due_days() later, so the piece can still be learned:
+        its milestone stays passed, so no new pass will ever write a due row for it."""
+        at = at or _now()
         self._append(EvidenceRow(user_id=user, kind="checkin_pass" if passed else "checkin_missed",
-                                 piece_id=piece, concept_ids=list(concepts), at=at or _now()))
+                                 piece_id=piece, concept_ids=list(concepts), at=at))
+        if passed:
+            return
+        later = at + timedelta(microseconds=1)  # written after the miss, so the miss doesn't close it
+        for c in concepts:
+            self._append(EvidenceRow(user_id=user, kind="due", piece_id=piece, concept_ids=[c],
+                                     at=later, due_at=at + timedelta(days=due_days())))
 
     def rows(self, user: str) -> list[EvidenceRow]:
         path = self._path("evidence", user, "jsonl")
