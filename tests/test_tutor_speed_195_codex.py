@@ -36,3 +36,39 @@ def test_a_judge_timeout_is_not_retried(monkeypatch):
         pass
     assert model.calls == 1
 
+
+
+def test_a_rate_limited_free_model_goes_to_the_backup_without_retrying(monkeypatch):
+    """Uptime run on 22 Dec: the free model answered 429 twice. Waiting through retries
+    only to be rate limited again is the slow path; the backup answers at once."""
+    from src.agent import teacher
+
+    built, tries = [], {"primary": 0, "backup": 0}
+
+    def build(provider=None, model=None):
+        built.append(provider or "primary")
+        return provider or "primary"
+
+    class Rate(Exception):
+        pass
+
+    monkeypatch.setattr(teacher, "teacher_chat_model", build)
+    monkeypatch.setattr(retry, "is_transient", lambda e: isinstance(e, Rate))
+
+    class _Agent:
+        def __init__(self, m):
+            self.m = m
+
+        def invoke(self, _):
+            if self.m == "primary":
+                tries["primary"] += 1
+                raise Rate("429")
+            tries["backup"] += 1
+            raise RuntimeError("stop here")
+
+    monkeypatch.setattr(teacher, "build_teacher", lambda state, m: _Agent(m))
+    try:
+        teacher.run_teacher_turn(teacher.TeacherState(piece_id="p", user_id="u"), "I'm stuck")
+    except Exception:
+        pass
+    assert tries == {"primary": 1, "backup": 1}

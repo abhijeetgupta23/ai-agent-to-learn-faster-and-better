@@ -124,10 +124,10 @@ def run_teacher_turn(
     def invoke(m):
         return build_teacher(state, m).invoke({"messages": msgs})
 
-    def attempt(m, label, step="teacher"):
+    def attempt(m, label, step="teacher", **retry):
         token = TEACHER_STEP.set(step)
         try:
-            return call_with_retries(lambda: invoke(m), label=label)
+            return call_with_retries(lambda: invoke(m), label=label, **retry)
         except ExternalCallError as e:
             if isinstance(e.cause, BudgetExceeded):
                 raise e.cause from e  # a spend cap is not an upstream failure; callers handle it as before
@@ -139,7 +139,9 @@ def run_teacher_turn(
         result = attempt(model, "llm:teacher")
     else:
         try:
-            result = attempt(teacher_chat_model(), "llm:teacher")
+            # A backup is ready, so a busy free model (429) is not retried: the learner
+            # would wait through the backoff only to be rate limited again.
+            result = attempt(teacher_chat_model(), "llm:teacher", backoff=())
         except ExternalCallError as e:
             if not e.transient:
                 raise
