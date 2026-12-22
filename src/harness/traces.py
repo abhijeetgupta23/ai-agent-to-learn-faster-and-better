@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -61,15 +62,19 @@ class TraceStore:
 
     def __init__(self, path: str | os.PathLike) -> None:
         self.path = Path(path)
+        self._setup = threading.Lock()
 
     def _run(self, fn, default=None):
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             conn = sqlite3.connect(self.path, timeout=TIMEOUT_S)
             try:
-                conn.execute("PRAGMA journal_mode=WAL")
-                for statement in _SCHEMA:
-                    conn.execute(statement)
+                # One at a time: SQLite does not wait for its turn here, so two first writes to a
+                # new file would lose one.
+                with self._setup:
+                    conn.execute("PRAGMA journal_mode=WAL")
+                    for statement in _SCHEMA:
+                        conn.execute(statement)
                 with conn:  # one transaction
                     return fn(conn)
             finally:
