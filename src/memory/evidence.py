@@ -78,6 +78,11 @@ class EvidenceStore:
             self._append(EvidenceRow(user_id=user, kind="due", piece_id=piece,
                                      concept_ids=[c], at=at, due_at=due_at))
 
+    def add_built_alone(self, user, piece, concepts, at=None) -> None:
+        """A clean rebuild (#133): every test passed, no tutor help, nothing copied."""
+        self._append(EvidenceRow(user_id=user, kind="built_alone", piece_id=piece,
+                                 concept_ids=list(concepts), at=at or _now()))
+
     def rows(self, user: str) -> list[EvidenceRow]:
         path = self._path("evidence", user, "jsonl")
         if not path.exists():

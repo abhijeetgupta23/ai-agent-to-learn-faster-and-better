@@ -271,6 +271,12 @@ How to use it:
 - affects: `src/harness/events.py`, `src/server/app.py`, `src/server/gateway.py`, `src/agent/` (`guard_in`, `middleware`, `teacher`, `checks_out`), `src/llm.py`, `src/server/ops_check.py`
 - why: In plain words: a friendly line used to hide why something broke, so the error count stayed at zero. Now each failure saves its step, real reason and a trace id, and the 6-hourly check sees it. Each row is recorded where the error is swallowed; the learner sees the same text as before. The message is kept (keys blanked, redacted, 300 characters) because the reason is the point; `/health` still shows only a number. A spend cap and a 4xx are not failures. The Jev and teacher checks run with the other model checks; the teacher ping allows 256 output tokens, so a reasoning model is not reported as empty.
 
+## D-044 · Rebuild it alone: the same work screen with the tutor switched off
+- date: 2026-12-22 · status: active · source: owner (story #133, mockup `docs/issues/133/`)
+- replaces: none
+- affects: `docs/visual/index.html`
+- why: In plain words: after the reviewer passes a milestone, "Rebuild it alone" puts the starter code back and the Tutor panel says "Hints locked". Earlier tutor turns, previous code and "Next milestone" are hidden until "Leave rebuild", which also brings back the code from before. A clean full pass shows "Built alone"; copied hint text shows a line asking for your own wording. The new buttons are outlined, and chalk marks only the "Rebuild alone" label (board-page rule).
+
 ## D-045 · One trace per learner message, in Logfire and LangSmith
 - date: 2026-12-22 · status: active · source: owner (story #197)
 - replaces: the opt-in `LANGSMITH_TRACING` wrap in `src/llm.py`
