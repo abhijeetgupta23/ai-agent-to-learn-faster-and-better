@@ -240,3 +240,9 @@ How to use it:
 - replaces: the page-only version of #130 (the page had no way to get the brief or starter code)
 - affects: `docs/visual/index.html`, `src/server/app.py`, `src/course.py`, `src/schemas.py`, `courses/support_bot/course.json`
 - why: a learner picks a code course on the home page and lands on one screen: brief, editor with line numbers, Run, and the test list, with a tutor panel beside it (empty until later stories). The course's public view is an allow-list (never solutions or test bodies). The list, test rows, failure lines and tutor text are set as plain text, never HTML. Run and Next milestone are board green, not chalk, because `#start` is the only chalk button on the page (board-page rule); the mockup showed chalk. Rows are tinted blocks, not ruled lines, for the same rule set. The editor does not wrap lines, so line numbers always match.
+
+## D-039 · Jev goes through OpenRouter when there is no TypeSafe key
+- date: 2026-12-22 · status: active · source: owner (story #182)
+- replaces: none
+- affects: `src/llm.py` (`jev_client_and_model`, `ask_jev`), `README.md`
+- why: In plain words: typed messages are screened by Jev, the live site has no TypeSafe key, so every reply was blocked. `ask_jev` now picks the route from whichever key exists: `TYPESAFE_API_KEY` first (unchanged), else `OPENROUTER_API_KEY` against `https://openrouter.ai/api`, with `jev-latest` sent as `~typesafe/jev-latest` and `jev-<x>` as `typesafe/jev-<x>`. A blank key counts as not set. No new setting or switch. Jev text now passes through OpenRouter on that route. The live OpenRouter call is not covered by the offline tests, so it is checked by typing a reply on the site after deploy.
