@@ -765,7 +765,7 @@ def test_a_requests_cost_adds_up_its_priced_model_calls(admin, panel):
 def test_opening_a_request_shows_its_steps_in_time_order(admin, model):
     sid = new_session()
     run(sid)
-    model.replies = [turn("help", 2, "Which id is missing?")]
+    model.replies = [turn("help", 1, "Which id is missing?")]
     r = tutor(sid)
     got = detail(admin, r)
     [row] = [x for x in listed(admin) if x["trace_id"] == r.headers["x-trace-id"]]
