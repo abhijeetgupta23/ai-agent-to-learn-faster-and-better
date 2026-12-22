@@ -1112,10 +1112,12 @@ let lastTraceId = "", errorReports = 0;
 function reportError(kind, message, source) {
   if (errorReports >= 5) return;
   errorReports++;
+  // The server saves 300 characters, after it has blanked keys. It gets more than that, so that a
+  // key is never cut in half before it is recognised.
   try {
     pageFetch("/client-errors", {
       method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), keepalive: true,
-      body: JSON.stringify({ trace_id: lastTraceId, kind, message: String(message).slice(0, 300), source }),
+      body: JSON.stringify({ trace_id: lastTraceId, kind, message: String(message).slice(0, 900), source }),
     }).catch(() => {});
   } catch (e) { /* nothing to do: the page carries on */ }
 }

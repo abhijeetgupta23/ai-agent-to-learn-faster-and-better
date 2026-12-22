@@ -929,3 +929,20 @@ def test_a_wrong_tool_call_that_was_asked_again_is_not_a_backup(admin, monkeypat
     got = detail(admin, r)
     assert got["result"] == "ok" and "teacher_tool" in [s["name"] for s in got["steps"]]
     assert listed(admin)[0]["result"] == "ok"
+
+
+def test_first_writes_to_a_new_file_at_the_same_moment_are_all_kept(mod, tmp_path):
+    import threading
+    for n in range(60):  # without the lock, about 1 in 10 of these lost a write
+        store, start = mod.TraceStore(tmp_path / f"{n}.sqlite"), threading.Barrier(4)
+        kept = []
+
+        def write():
+            start.wait()
+            kept.append(store.add([mod._row(made_span("teacher"))]))
+        threads = [threading.Thread(target=write) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert kept == [True] * 4
