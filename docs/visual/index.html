@@ -449,25 +449,33 @@
   .checkin :focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
   .checkin-tag { margin: 0 0 4px; color: var(--chalk); font-weight: 700; font-size: 16px; }
   #checkin-question { font-size: 22px; line-height: 1.45; margin: 0 0 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  #checkin-form label { display: block; font-weight: 700; margin: 0 0 6px; }
-  #checkin-answer { display: block; width: 100%; min-height: 168px; resize: vertical; margin: 0 0 16px; padding: 12px;
+  #checkin-form label, #placement-form label { display: block; font-weight: 700; margin: 0 0 6px; }
+  #checkin-answer, #placement-form textarea { display: block; width: 100%; min-height: 168px; resize: vertical; margin: 0 0 16px; padding: 12px;
     border: 2px solid var(--on-board-muted); border-radius: 0; background: #fff; color: var(--ink);
     font: 18px/1.45 "Source Sans 3", system-ui, sans-serif; }
   /* light, not chalk: #start stays the one chalk-filled button on the page */
-  #checkin-send, #checkin-back { background: var(--chalk-ink); color: var(--board-d); border: 0; border-radius: 0;
+  #checkin-send, #checkin-back, #placement-send { background: var(--chalk-ink); color: var(--board-d); border: 0; border-radius: 0;
     min-height: 52px; padding: 0 28px; font-size: 18px; font-weight: 700; cursor: pointer; }
-  #checkin-send:hover:not(:disabled), #checkin-back:hover { background: var(--chalk); }
-  #checkin-send:disabled { background: var(--board-2); color: var(--on-board-muted); cursor: not-allowed; }
+  #checkin-send:hover:not(:disabled), #checkin-back:hover, #placement-send:hover:not(:disabled) { background: var(--chalk); }
+  #checkin-send:disabled, #placement-send:disabled { background: var(--board-2); color: var(--on-board-muted); cursor: not-allowed; }
   #checkin-note { margin: 16px 0 0; font-weight: 600; overflow-wrap: anywhere; }
   #checkin-note:empty { margin: 0; }
   #checkin-verdict { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; color: var(--chalk); margin: 8px 0 12px; }
   #checkin-reason, #checkin-next { margin: 0 0 16px; font-size: 20px; overflow-wrap: anywhere; }
   #checkin-next:empty { display: none; }
   #checkin-back { margin: 0 24px 0 0; }
-  #checkin-retry, #checkin-home { background: transparent; color: var(--chalk-ink); border: 0; border-radius: 0; padding: 0;
+  #checkin-retry, #checkin-home, #placement-skip, #placement-home { background: transparent; color: var(--chalk-ink); border: 0; border-radius: 0; padding: 0;
     min-height: 48px; font-size: 18px; font-weight: 600; cursor: pointer; text-decoration: underline;
     text-decoration-color: var(--chalk); text-decoration-thickness: 3px; text-underline-offset: 5px; }
-  #checkin-home { display: block; margin-top: 24px; }
+  #checkin-home, #placement-home { display: block; margin-top: 24px; }
+  /* before milestone 1 (#209): the check-in look, with up to three shorter boxes */
+  #placement-title { margin-bottom: 24px; }
+  #placement-form label { font-size: 20px; line-height: 1.45; margin-bottom: 8px; overflow-wrap: anywhere; }
+  #placement-form textarea { min-height: 104px; margin-bottom: 24px; }
+  .placement-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+  #placement-send { min-height: 52px; }
+  #placement-skip:disabled { cursor: not-allowed; opacity: .6; }
+  #placement-line { margin: 0 0 16px; padding: 12px; background: var(--paper-2); font-weight: 600; }
   .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 492px); min-height: 70vh; }
   .work[hidden] { display: none; }
   .work-main { padding: 24px var(--gutter) 56px; min-width: 0; }
@@ -824,9 +832,25 @@
   </div>
 </section>
 
+<!-- Before milestone 1 (#209): the grader's placement questions, or Skip. -->
+<section class="checkin" id="placement" aria-labelledby="placement-title" hidden="">
+  <div class="checkin-in">
+    <h2 class="work-h" id="placement-title" tabindex="-1" aria-live="polite"></h2>
+    <form id="placement-form" hidden="">
+      <div id="placement-fields"></div>
+      <div class="placement-row">
+        <button type="submit" id="placement-send">Submit</button>
+        <button type="button" id="placement-skip">Skip</button>
+      </div>
+    </form>
+    <button type="button" id="placement-home">Back to home</button>
+  </div>
+</section>
+
 <!-- Code course work screen: brief, editor, Run, tests; tutor panel beside it. Hidden until a course starts. -->
 <div class="work" id="work" hidden="">
   <div class="work-main">
+    <p id="placement-line" role="status" hidden=""></p>
     <h2 class="work-h" id="work-title" tabindex="-1"></h2>
     <div class="rebuild-bar" id="rebuild-bar" hidden="">
       <span class="rebuild-tag">Rebuild alone</span>
@@ -1267,6 +1291,7 @@ let streamCtl = null; // lets "change topic" stop a stream that is still running
 function resetToSetup() {
   restoreGen++;
   hideCheckin();
+  hidePlacement();
   leaveCourse();
   forgetCourse();
   forgetSession();
@@ -2931,6 +2956,7 @@ function resetRun() {
 function showMilestone(i) {
   resetRun();
   msIndex = i;
+  document.getElementById("placement-line").hidden = true;
   const m = courseView.milestones[i];
   document.getElementById("work-title").textContent = m.title;
   document.getElementById("brief-why").textContent = m.brief.why;
@@ -2998,7 +3024,88 @@ async function restoreCourse(saved) {
     if (hint) hint.textContent = "Couldn't reopen your course";
   }
 }
-async function openCourse(courseId) {
+// ---- before milestone 1 (#209): the grader asks once, or the learner skips ----
+const PLACEMENT_DOWN_LINE = "The grader couldn't be reached, so the course starts without the questions. "
+  + "They'll be back next time you open it.";
+let placement = null, placementBusy = false; // placement: {courseId, at} while its questions are up
+function placementCall(courseId, what, body) {
+  return fetch(`/courses/${encodeURIComponent(courseId)}/placement/${what}`, {
+    method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ user_id: visitorId(), ...body }) });
+}
+// Any refusal (grader down, daily budget) or lost connection is null.
+async function placementReply(courseId, what, body) {
+  try {
+    const r = await placementCall(courseId, what, body);
+    return r.ok ? await r.json() : null;
+  } catch (e) { return null; }
+}
+function showPlacement(title) {
+  document.getElementById("home").style.display = "none";
+  document.getElementById("nav-replays").hidden = true;
+  document.getElementById("placement-title").textContent = title;
+  document.getElementById("placement").hidden = false;
+  window.scrollTo(0, 0);
+}
+function hidePlacement() {
+  placement = null;
+  setPlacementBusy(false);
+  document.getElementById("placement").hidden = true;
+  document.getElementById("placement-form").hidden = true;
+}
+function leavePlacement() {
+  restoreGen++; // replies still on their way are dropped
+  hidePlacement();
+  leaveCourse();
+  document.getElementById("nav-replays").hidden = false;
+  document.querySelectorAll(".course-door").forEach(b => { b.disabled = false; });
+  window.scrollTo(0, 0);
+}
+function setPlacementBusy(on) {
+  placementBusy = on;
+  const btn = document.getElementById("placement-send");
+  btn.disabled = on; btn.textContent = on ? "Checking\u2026" : "Submit";
+  document.getElementById("placement-skip").disabled = on;
+}
+function askPlacement(courseId, at, questions) {
+  const fields = document.getElementById("placement-fields");
+  fields.replaceChildren();
+  questions.forEach(q => {
+    const label = document.createElement("label"), box = document.createElement("textarea");
+    box.id = `placement-${q.id}`; box.name = q.id;
+    box.setAttribute("rows", "3"); box.setAttribute("maxlength", "2000"); box.setAttribute("autocomplete", "off");
+    label.setAttribute("for", box.id); label.textContent = q.text;
+    fields.append(label, box);
+  });
+  placement = { courseId, at };
+  const n = questions.length;
+  showPlacement(`${n} quick question${n === 1 ? "" : "s"} before you start`);
+  document.getElementById("placement-form").hidden = false;
+  document.getElementById("placement-title").focus();
+}
+function startCourse(at, line) {
+  hidePlacement();
+  enterCourseScreen(at);
+  const el = document.getElementById("placement-line");
+  el.textContent = line;
+  el.hidden = !line;
+}
+async function sendPlacement(skip) {
+  if (placementBusy || !placement) return;
+  const { courseId, at } = placement, gen = restoreGen;
+  const answers = {};
+  document.getElementById("placement-fields").querySelectorAll("textarea").forEach(b => { answers[b.name] = b.value; });
+  setPlacementBusy(true);
+  const reply = await placementReply(courseId, "answers", skip ? { skip: true } : { answers });
+  if (gen !== restoreGen) return; // the learner went elsewhere
+  startCourse(at, reply ? "" : PLACEMENT_DOWN_LINE);
+  document.getElementById("work-title").focus();
+}
+document.getElementById("placement-form").addEventListener("submit", e => { e.preventDefault(); sendPlacement(false); });
+document.getElementById("placement-skip").addEventListener("click", () => sendPlacement(true));
+document.getElementById("placement-home").addEventListener("click", leavePlacement);
+
+async function openCourse(courseId, at = 0) {
   // A saved lesson still loading must not reappear over the course, and a lesson started while
   // the course loads wins over it (Codex, PR 181): both sides check this one generation.
   const gen = ++restoreGen;
@@ -3023,7 +3130,12 @@ async function openCourse(courseId) {
     if (hint) hint.textContent = "Couldn't open that course. Try again in a moment.";
     return;
   }
+  // Writing new questions takes a while; a learner already placed never sees this screen.
+  const slow = setTimeout(() => { if (gen === restoreGen) showPlacement("Writing your questions\u2026"); }, 400);
+  const asked = await placementReply(courseId, "questions", {});
+  clearTimeout(slow);
   doors.forEach(b => { b.disabled = false; });
+  if (gen !== restoreGen) return;
   ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
   tutorTurns = {};
   helpState = {};
@@ -3032,7 +3144,8 @@ async function openCourse(courseId) {
   passing = {}; offered = {};
   readRebuild({});
   runCharts = {};
-  enterCourseScreen(0);
+  if (asked && !asked.done && asked.questions && asked.questions.length) askPlacement(courseId, at, asked.questions);
+  else startCourse(at, asked ? "" : PLACEMENT_DOWN_LINE);
 }
 function leaveCourse() {
   document.getElementById("work").hidden = true;
@@ -3296,8 +3409,7 @@ async function backToPiece() {
     await restoring;
     if (gen !== restoreGen || !byId("work").hidden) return;
   }
-  await openCourse(piece.courseId);
-  if (courseView && courseView.id === piece.courseId && !byId("work").hidden) showMilestone(piece.index);
+  await openCourse(piece.courseId, piece.index);
 }
 byId("checkin-form").addEventListener("submit", e => { e.preventDefault(); sendCheckin(); });
 byId("checkin-retry").addEventListener("click", askCheckin);
