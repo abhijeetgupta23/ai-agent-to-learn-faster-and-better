@@ -350,7 +350,7 @@
     if (part.state === "failing") return ["failing now"];
     if (part.state === "working") return ["working"];
     if (part.failed) return ["failed " + times(part.failed) + ",", "working again"];
-    if (part.fallback) return ["used a backup", times(part.fallback)];
+    if (part.fallback) return [part.id === "teacher" ? "used a backup" : "had trouble", times(part.fallback)];
     return ["working again"];
   }
 
