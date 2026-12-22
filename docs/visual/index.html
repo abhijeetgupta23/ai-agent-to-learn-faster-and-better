@@ -437,6 +437,36 @@
     font: 600 18px "Source Sans 3", system-ui, sans-serif; transition: background-color .12s; }
   .course-door:hover { background: var(--board-2); }
   .course-door:focus-visible { outline-color: var(--chalk); }
+  /* check-in (#135): the card on home, then one question on the board */
+  .checkins { display: grid; gap: 8px; margin: 0 0 28px; }
+  .checkin-card { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: var(--board-2);
+    box-shadow: inset 4px 0 0 var(--chalk); color: var(--chalk-ink); padding: 12px 16px; min-height: 64px; cursor: pointer;
+    font: 600 20px/1.3 "Source Sans 3", system-ui, sans-serif; transition: background-color .12s; }
+  .checkin-card:hover { background: var(--board-d); }
+  .checkin-due { display: block; color: var(--chalk); font-size: 15px; font-weight: 700; }
+  .checkin { background: var(--board); color: var(--chalk-ink); min-height: 70vh; padding: 40px var(--gutter) 72px; }
+  .checkin-in { max-width: 720px; margin: 0 auto; }
+  .checkin :focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
+  .checkin-tag { margin: 0 0 4px; color: var(--chalk); font-weight: 700; font-size: 16px; }
+  #checkin-question { font-size: 22px; line-height: 1.45; margin: 0 0 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #checkin-form label { display: block; font-weight: 700; margin: 0 0 6px; }
+  #checkin-answer { display: block; width: 100%; min-height: 168px; resize: vertical; margin: 0 0 16px; padding: 12px;
+    border: 2px solid var(--on-board-muted); border-radius: 0; background: #fff; color: var(--ink);
+    font: 18px/1.45 "Source Sans 3", system-ui, sans-serif; }
+  /* light, not chalk: #start stays the one chalk-filled button on the page */
+  #checkin-send, #checkin-back { background: var(--chalk-ink); color: var(--board-d); border: 0; border-radius: 0;
+    min-height: 52px; padding: 0 28px; font-size: 18px; font-weight: 700; cursor: pointer; }
+  #checkin-send:disabled { background: var(--board-2); color: var(--on-board-muted); cursor: not-allowed; }
+  #checkin-note { margin: 16px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+  #checkin-note:empty { margin: 0; }
+  #checkin-verdict { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; color: var(--chalk); margin: 8px 0 12px; }
+  #checkin-reason, #checkin-next { margin: 0 0 16px; font-size: 20px; overflow-wrap: anywhere; }
+  #checkin-next:empty { display: none; }
+  #checkin-back { margin: 0 24px 0 0; }
+  #checkin-retry, #checkin-home { background: transparent; color: var(--chalk-ink); border: 0; border-radius: 0; padding: 0;
+    min-height: 48px; font-size: 18px; font-weight: 600; cursor: pointer; text-decoration: underline;
+    text-decoration-color: var(--chalk); text-decoration-thickness: 3px; text-underline-offset: 5px; }
+  #checkin-home { display: block; margin-top: 24px; }
   .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 492px); min-height: 70vh; }
   .work[hidden] { display: none; }
   .work-main { padding: 24px var(--gutter) 56px; min-width: 0; }
@@ -603,6 +633,7 @@
   <div class="hero-in">
     <div>
       <h1 class="hero-h1" id="hero-h">Learn the missing piece first.</h1>
+      <div class="checkins" id="checkins" hidden=""></div>
       <p class="lede">Pick a subject and the tutor finds the one idea holding the rest up, then teaches that.</p>
       <p class="field-q" id="pick-q">What do you want to learn?</p>
       <div class="chips" id="domain-chips" role="group" aria-labelledby="pick-q"></div>
@@ -746,6 +777,29 @@
     </div>
   </aside>
 </div>
+
+<!-- Check-in (#135): the grader's one question and one answer box. No help on this screen. -->
+<section class="checkin" id="checkin" aria-labelledby="checkin-title" hidden="">
+  <div class="checkin-in">
+    <p class="checkin-tag">Check-in</p>
+    <h2 class="work-h" id="checkin-title" tabindex="-1"></h2>
+    <p id="checkin-question" role="status"></p>
+    <button type="button" id="checkin-retry" hidden="">Try again</button>
+    <form id="checkin-form" hidden="">
+      <label for="checkin-answer">Your answer</label>
+      <textarea id="checkin-answer" name="answer" rows="6" maxlength="2000" autocomplete="off"></textarea>
+      <button type="submit" id="checkin-send">Submit</button>
+    </form>
+    <p id="checkin-note" role="status"></p>
+    <div id="checkin-result" role="status" hidden="">
+      <h3 id="checkin-verdict"></h3>
+      <p id="checkin-reason"></p>
+      <p id="checkin-next"></p>
+      <button type="button" id="checkin-back" hidden="">Go back to this piece</button>
+    </div>
+    <button type="button" id="checkin-home">Back to home</button>
+  </div>
+</section>
 
 <!-- Code course work screen: brief, editor, Run, tests; tutor panel beside it. Hidden until a course starts. -->
 <div class="work" id="work" hidden="">
@@ -1180,6 +1234,7 @@ function setStatus(s) { document.getElementById("status").textContent = s; }
 let streamCtl = null; // lets "change topic" stop a stream that is still running
 function resetToSetup() {
   restoreGen++;
+  hideCheckin();
   leaveCourse();
   forgetCourse();
   forgetSession();
@@ -2397,6 +2452,8 @@ function rememberCourse() {
   try {
     localStorage.setItem(COURSE_KEY, JSON.stringify({ course_id: courseView.id, session_id: courseSession,
       milestone_id: courseView.milestones[msIndex].id }));
+    // Kept past "change topic", so a missed check-in can reopen the piece with its passes (#135).
+    localStorage.setItem(COURSE_SESSIONS_KEY, JSON.stringify({ ...courseSessions(), [courseView.id]: courseSession }));
   } catch (e) { /* storage off: the course won't reopen */ }
 }
 function forgetCourse() { try { localStorage.removeItem(COURSE_KEY); } catch (e) {} }
@@ -2980,6 +3037,159 @@ document.getElementById("tutor-form").addEventListener("submit", e => {
 // After a reload: the open course if there is one, else the last lesson.
 const openedCourse = savedCourse();
 if (openedCourse) restoreCourse(openedCourse); else restoreSession();
+
+// ---- check-in (#135): the server says what is due, the grader asks and decides ----
+const COURSE_SESSIONS_KEY = "lf_course_sessions";
+function courseSessions() { try { return JSON.parse(localStorage.getItem(COURSE_SESSIONS_KEY) || "{}") || {}; } catch (e) { return {}; } }
+const CHECKIN_RETRY = "The grader couldn't be reached. Try again in a minute.";
+let checkin = null, checkinGen = 0, checkinBusy = false; // checkin: the card that is open
+const byId = id => document.getElementById(id);
+
+// Titles come from the courses' public view; a map lesson's piece is named by its concepts.
+async function pieceTitles() {
+  const found = {};
+  const get = async url => { const r = await fetch(url, { headers: authHeaders({}) }); if (!r.ok) throw new Error("status " + r.status); return r.json(); };
+  try {
+    for (const c of (await get("/courses")).courses || []) {
+      const view = await get(`/courses/${encodeURIComponent(c.id)}`);
+      view.milestones.forEach((m, index) => { found[m.id] = { title: m.title, courseId: view.id, index }; });
+    }
+  } catch (e) { /* no titles: the concept names stand in */ }
+  return found;
+}
+async function loadCheckins() {
+  try {
+    const r = await fetch(`/agent/checkins?user_id=${encodeURIComponent(visitorId())}`, { headers: authHeaders({}) });
+    if (!r.ok) return;
+    const due = (await r.json()).checkins || [];
+    if (!due.length) return;
+    const titles = await pieceTitles();
+    due.forEach(d => {
+      const piece = { id: d.piece_id, title: d.concept_ids.map(humanize).join(", "), ...titles[d.piece_id] };
+      const card = document.createElement("button");
+      card.type = "button"; card.className = "checkin-card";
+      const tag = document.createElement("span"), name = document.createElement("span");
+      tag.className = "checkin-due"; tag.textContent = "Check-in due";
+      name.textContent = piece.title;
+      card.append(tag, name);
+      piece.card = card;
+      card.onclick = () => openCheckin(piece);
+      byId("checkins").appendChild(card);
+    });
+    byId("checkins").hidden = false;
+  } catch (e) { /* no cards: the home page works as before */ }
+}
+function dropCard(piece) {
+  piece.card.remove();
+  byId("checkins").hidden = !byId("checkins").children.length;
+}
+function hideCheckin() {
+  checkinGen++;
+  checkinBusy = false;
+  byId("checkin").hidden = true;
+}
+function leaveCheckin() {
+  hideCheckin();
+  byId("home").style.display = "";
+  byId("nav-replays").hidden = false;
+  window.scrollTo(0, 0);
+}
+function openCheckin(piece) {
+  restoreGen++; // a lesson still reopening must not cover the check-in
+  if (checkin !== piece) byId("checkin-answer").value = ""; // the same card keeps the typed answer
+  checkin = piece;
+  byId("home").style.display = "none";
+  byId("nav-replays").hidden = true;
+  byId("checkin").hidden = false;
+  byId("checkin-title").textContent = piece.title;
+  byId("checkin-result").hidden = true;
+  byId("checkin-note").textContent = "";
+  setCheckinBusy(false);
+  window.scrollTo(0, 0);
+  byId("checkin-title").focus();
+  askCheckin();
+}
+function setCheckinBusy(on) {
+  checkinBusy = on;
+  const btn = byId("checkin-send");
+  btn.disabled = on; btn.textContent = on ? "Checking\u2026" : "Submit";
+}
+function checkinCall(piece, what, body) {
+  return fetch(`/agent/checkins/${encodeURIComponent(piece.id)}/${what}`, {
+    method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ user_id: visitorId(), ...body }) });
+}
+// A plain line for a refused call; a check-in that is no longer due loses its card.
+async function checkinTrouble(piece, resp) {
+  if (resp && resp.status === 409) { dropCard(piece); return "This check-in is no longer due."; }
+  const said = resp && resp.status === 503 ? (await resp.json().catch(() => ({}))).detail : "";
+  return typeof said === "string" && said ? said : CHECKIN_RETRY;
+}
+async function askCheckin() {
+  const gen = ++checkinGen, piece = checkin, q = byId("checkin-question");
+  q.textContent = "Writing your question\u2026";
+  byId("checkin-form").hidden = true;
+  byId("checkin-retry").hidden = true;
+  let resp = null;
+  try {
+    resp = await checkinCall(piece, "question", {});
+    if (resp.ok) {
+      const question = (await resp.json()).question;
+      if (gen !== checkinGen) return;
+      if (!question) throw new Error("no question");
+      q.textContent = question;
+      byId("checkin-form").hidden = false;
+      return;
+    }
+  } catch (e) { resp = null; }
+  const why = await checkinTrouble(piece, resp);
+  if (gen !== checkinGen) return;
+  q.textContent = why;
+  byId("checkin-retry").hidden = !!resp && resp.status === 409;
+}
+async function sendCheckin() {
+  if (checkinBusy) return;
+  const box = byId("checkin-answer"), note = byId("checkin-note"), piece = checkin;
+  if (!box.value.trim()) { note.textContent = "Write an answer first."; box.focus(); return; }
+  const gen = checkinGen;
+  setCheckinBusy(true);
+  note.textContent = "";
+  let resp = null, verdict = null;
+  try {
+    resp = await checkinCall(piece, "answer", { answer: box.value });
+    if (resp.ok) verdict = await resp.json();
+  } catch (e) { resp = null; }
+  if (verdict && typeof verdict.passed === "boolean") dropCard(piece); // saved, even if she has left
+  const why = verdict ? "" : await checkinTrouble(piece, resp);
+  if (gen !== checkinGen) return;
+  setCheckinBusy(false);
+  if (!verdict || typeof verdict.passed !== "boolean") { note.textContent = why || CHECKIN_RETRY; return; }
+  box.value = "";
+  byId("checkin-form").hidden = true;
+  byId("checkin-verdict").textContent = verdict.passed ? "Learned" : "Not yet";
+  byId("checkin-reason").textContent = verdict.reason;
+  byId("checkin-next").textContent = verdict.passed ? "" : "The tutor will go over it with you.";
+  byId("checkin-back").hidden = verdict.passed || !piece.courseId; // a map lesson's piece can't be reopened
+  byId("checkin-result").hidden = false;
+}
+// Reopen the course on the missed piece: the kept session holds its passes, else a new one.
+async function backToPiece() {
+  const piece = checkin, kept = courseSessions()[piece.courseId];
+  leaveCheckin();
+  if (kept) {
+    const restoring = restoreCourse({ course_id: piece.courseId, session_id: kept, milestone_id: piece.id });
+    const gen = restoreGen;
+    await restoring;
+    if (gen !== restoreGen || !byId("work").hidden) return;
+  }
+  await openCourse(piece.courseId);
+  if (courseView && courseView.id === piece.courseId && !byId("work").hidden) showMilestone(piece.index);
+}
+byId("checkin-form").addEventListener("submit", e => { e.preventDefault(); sendCheckin(); });
+byId("checkin-retry").addEventListener("click", askCheckin);
+byId("checkin-home").addEventListener("click", leaveCheckin);
+byId("checkin-back").addEventListener("click", backToPiece);
+loadCheckins();
 
 // The home shows the same results the eval view does.
 getEvals().then(renderHomeResults).catch(showResultsFailure);
