@@ -288,7 +288,7 @@ def test_trace_id_is_readable_in_the_stream_and_its_teacher_thread(events, monke
         seen["stream"] = events.trace_id()
         return learner
 
-    def teacher(ts, message, context=""):
+    def teacher(ts, message, context="", **kw):
         seen["worker"] = events.trace_id()
         return TeacherTurn(feedback="", action=TeacherAction.ask, rung=1, text="Why?")
 
