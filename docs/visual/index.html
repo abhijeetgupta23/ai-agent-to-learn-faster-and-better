@@ -753,7 +753,7 @@
     </div>
     <ul id="tests" aria-label="Tests"></ul>
     <p id="built-alone" role="status" hidden=""></p>
-    <p id="rebuild-copy" role="status" hidden="">Parts match the tutor&#39;s hints word for word. Write it your own way and run again.</p>
+    <p id="rebuild-copy" role="status" hidden="">Parts match the tutor’s hints word for word. Write it your own way and run again.</p>
     <form id="submit-box" hidden="">
       <label for="submit-why">Why did you build it this way?</label>
       <p id="submit-help"></p>
@@ -2518,7 +2518,7 @@ async function setRebuild(action) {
   const note = document.getElementById("rebuild-note");
   setRunBusy(true);
   note.textContent = "";
-  let why = `Couldn't ${action === "start" ? "start" : "leave"} the rebuild. Try again.`;
+  let why = `Couldn’t ${action === "start" ? "start" : "leave"} the rebuild. Try again.`;
   try {
     const resp = await fetch(`/agent/sessions/${encodeURIComponent(courseSession)}/rebuild`, {
       method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
