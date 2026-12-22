@@ -52,7 +52,7 @@ from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost, events, tracing
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import configure_logging, log_turn, timed_turn
-from src.agent import judge
+from src.agent import giveaway, judge
 from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
 from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn, teach_with_leak_check
@@ -129,6 +129,7 @@ async def _lifespan(app: FastAPI):
     try:
         yield
     finally:
+        giveaway.drain(timeout=3)
         tracing.shutdown()
 
 
@@ -1301,6 +1302,7 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
                         tstate, message, entry["last_code"] if entry else "",
                         context=_tutor_context(course, milestone.id, entry),
                     )
+                    giveaway.later_reply(tstate)
                 except ConfigError as e:  # missing model key: same 502 as a failed call
                     raise ExternalCallError("teacher", 1, False, e) from e
     except Exception as e:
@@ -1406,6 +1408,7 @@ def _fail_turn(sess: dict, course: LoadedCourse, milestone, tstate: TeacherState
         if not isinstance(e, BudgetExceeded):
             events.failure("teacher_model", "fallback", e)  # the verdict still reaches the learner
         return None
+    giveaway.later_reply(tstate)
     shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
     _keep_tutor_turns(sess, milestone.id, [{"role": "tutor", **shown}])
     _keep_hints(sess, milestone.id, tstate)

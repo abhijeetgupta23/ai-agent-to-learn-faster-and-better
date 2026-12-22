@@ -105,10 +105,11 @@ class EventStore:
         return [dict(zip(_COLUMNS, r)) for r in found]
 
     def trace_outcomes(self) -> list[tuple[str, str]]:
-        """Each (trace id, outcome) once. A browser's report is not the request's own fallback."""
+        """Each (trace id, outcome) once. A browser's report and the after-reply giveaway
+        scorer are not the request's own fallback."""
         return self._run(lambda c: c.execute(
             "SELECT DISTINCT trace_id, outcome FROM events "
-            "WHERE NOT (step = 'browser' AND outcome = 'fallback')").fetchall(), [])
+            "WHERE NOT (step IN ('browser', 'giveaway_score') AND outcome = 'fallback')").fetchall(), [])
 
     def last_failed_at(self) -> str | None:
         return self._run(lambda c: c.execute(

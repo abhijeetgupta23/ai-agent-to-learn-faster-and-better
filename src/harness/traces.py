@@ -1,5 +1,6 @@
 """
 Saved steps for the private panel (#198): the same spans tracing sends away, kept on our disk.
+Also the "gave away the answer" score of a reply (#199).
 
 One SQLite file, `<store>/traces.sqlite`, 30 days. Only a span's ids, name, times and the
 attributes on tracing's allow list are saved; the text LangSmith gets is never saved here.
@@ -53,7 +54,20 @@ _SCHEMA = (
     "CREATE INDEX IF NOT EXISTS spans_trace ON spans (trace_id)",
     "CREATE INDEX IF NOT EXISTS spans_start ON spans (start)",
     "CREATE INDEX IF NOT EXISTS spans_actions ON spans (start, trace_id) WHERE action != ''",
+    # "gave away the answer" per trace (#199); no text. `source`: "live" or "later".
+    """CREATE TABLE IF NOT EXISTS scores (
+        trace_id TEXT PRIMARY KEY,
+        at       INTEGER NOT NULL,  -- nanoseconds since 1970
+        score    REAL NOT NULL,
+        source   TEXT NOT NULL
+    )""",
 )
+
+
+def _prune(c) -> None:
+    oldest = time.time_ns() - KEEP_DAYS * DAY_NS
+    c.execute("DELETE FROM spans WHERE start < ?", (oldest,))
+    c.execute("DELETE FROM scores WHERE at < ?", (oldest,))
 
 
 class TraceStore:
@@ -77,11 +91,20 @@ class TraceStore:
         except (sqlite3.Error, OSError):
             return default
 
+    def add_score(self, trace_id: str, score: float, source: str) -> None:
+        """Keep one score a trace (a later one replaces it) and drop what is too old."""
+        def write(c):
+            c.execute("INSERT OR REPLACE INTO scores VALUES (?, ?, ?, ?)",
+                      (trace_id, time.time_ns(), score, source))
+            _prune(c)
+
+        self._run(write)
+
     def add(self, rows: list[tuple]) -> bool:
         """Save one batch and drop what is too old. False when the database would not take it."""
         def write(c):
             c.executemany(f"INSERT INTO spans VALUES ({', '.join('?' * 11)})", rows)
-            c.execute("DELETE FROM spans WHERE start < ?", (time.time_ns() - KEEP_DAYS * DAY_NS,))
+            _prune(c)
             return True
 
         return self._run(write, False)
