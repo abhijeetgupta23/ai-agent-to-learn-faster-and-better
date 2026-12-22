@@ -473,6 +473,28 @@
   #tests .msg { display: block; grid-column: 2; font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--ink-2);
     white-space: pre-wrap; overflow-wrap: anywhere; }
   #tests li.note { color: var(--ink-2); }
+  /* run chart and guess (#131): the learner's own Runs as chalk bars on the board */
+  .guess { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; }
+  .guess[hidden] { display: none; }
+  .guess p { margin: 0; font-size: 16px; flex: 0 1 auto; }
+  .guess-btns { display: flex; gap: 8px; }
+  @media (max-width: 600px) { .guess p { flex: 1 1 0; min-width: 100px; } } /* phone: question beside the buttons */
+  .guess button { min-height: 44px; min-width: 56px; padding: 0 16px; background: #fff; color: var(--ink); border: 2px solid var(--board); border-radius: 0; font-size: 15px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+  .guess button:hover:not(:disabled) { background: var(--tint); }
+  .guess button:disabled { cursor: default; }
+  .guess button[aria-pressed="true"] { background: var(--board); color: var(--on-board); }
+  .run-chart { background: var(--board); color: var(--on-board); padding: 16px; margin: 0 0 12px; }
+  .run-chart p { margin: 0; overflow-wrap: anywhere; }
+  .run-chart.empty { background: var(--paper-2); color: var(--ink-2); }
+  .run-guess-line { font-size: 17px; }
+  .run-chart .run-guess-line + * { margin-top: 16px; }
+  .run-cols { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; list-style: none; margin: 0; padding: 0; }
+  .run-col { display: flex; flex-direction: column; align-items: center; width: 56px; font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+  .run-bar { display: block; width: 100%; min-height: 4px; background: var(--chalk); }
+  .run-label { display: flex; align-items: center; gap: 4px; margin-top: 4px; white-space: nowrap; }
+  .run-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .run-chart p.run-caption { margin-top: 12px; font-size: 15px; }
+  .run-caption .run-dot { margin: 0 4px 0 8px; }
   .work-side { background: var(--board); color: var(--chalk-ink); padding: 24px var(--gutter); min-width: 0; }
   .work-side h2 { font-size: 24px; margin: 0 0 12px; }
   #tutor-turns { list-style: none; margin: 0; padding: 0; }
@@ -770,6 +792,15 @@
       <button type="button" id="run">Run</button>
       <span id="tests-count" aria-live="polite"></span>
     </div>
+    <div class="guess" id="guess" role="group" aria-labelledby="guess-ask" hidden="">
+      <p id="guess-ask">Before you look: will more tests pass than last time?</p>
+      <div class="guess-btns">
+        <button type="button" data-guess="up" aria-pressed="false">Up</button>
+        <button type="button" data-guess="same" aria-pressed="false">Same</button>
+        <button type="button" data-guess="down" aria-pressed="false">Down</button>
+      </div>
+    </div>
+    <div class="run-chart empty" id="run-chart" aria-live="polite"></div>
     <ul id="tests" aria-label="Tests"></ul>
     <p id="built-alone" role="status" hidden=""></p>
     <p id="rebuild-copy" role="status" hidden="">Parts match the tutor’s hints word for word. Write it your own way and run again.</p>
@@ -2640,6 +2671,7 @@ async function askTutor(kind, label, text) {
     });
     const d = await resp.json().catch(() => ({}));
     if (resp.ok && d.help && session === courseSession) helpState = d.help; // counted even if the learner moved on
+    if (resp.ok && d.chart && session === courseSession) { runCharts[milestoneId] = d.chart; drawRunChart(); }
     if (gen !== tutorGen) return; // the learner left this course or milestone
     if (d.status === "session_budget_reached") why = "This session reached its budget cap. Choose \u201cchange topic\u201d to start a new one.";
     else if (resp.status === 404) why = "This session has ended. Choose \u201cchange topic\u201d to start again.";
@@ -2669,6 +2701,74 @@ function updateGutter() {
   const n = document.getElementById("code").value.split("\n").length;
   document.getElementById("gutter").textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n");
 }
+// Run chart and guess (#131). Bars come only from a chart the server checked against the saved Runs.
+const EMPTY_CHART = "Run your code to see your progress";
+const GUESS_WAIT_MS = 4000; // from the second Run, the longest the Run is held for a guess
+const CHART_BAR_PX = 80; // height of a bar with every test passing
+let runCharts = {}, guessLine = "", sendGuess = null;
+function drawRunChart() {
+  const box = document.getElementById("run-chart");
+  const chart = courseView && runCharts[courseView.milestones[msIndex].id];
+  box.textContent = "";
+  box.classList.toggle("empty", !chart && !guessLine);
+  const add = (parent, tag, cls, text) => {
+    const el = document.createElement(tag); el.className = cls;
+    if (text) el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  };
+  const dot = parent => {
+    const el = add(parent, "span", "run-dot");
+    el.setAttribute("role", "img"); el.setAttribute("aria-label", "help used");
+  };
+  if (guessLine) add(box, "p", "run-guess-line", guessLine);
+  if (!chart) { add(box, "p", "run-empty", EMPTY_CHART); return; }
+  const cols = add(box, "ol", "run-cols");
+  chart.bars.forEach(b => {
+    const col = add(cols, "li", "run-col");
+    add(col, "span", "run-val", b.timeout ? "timeout" : `${b.passed}/${b.total}`);
+    add(col, "span", "run-bar").style.height = `${b.total ? b.passed / b.total * CHART_BAR_PX : 0}px`;
+    const label = add(col, "span", "run-label");
+    add(label, "span", "", `Run ${b.run}`);
+    if (b.help_used > 0) dot(label);
+  });
+  const caption = add(box, "p", "run-caption");
+  // The caption is tutor text: locked like the rest of the tutor while rebuilding alone (Codex, PR 220).
+  if (!rebuilding.has(courseView.milestones[msIndex].id)) add(caption, "span", "", chart.caption);
+  if (chart.bars.some(b => b.help_used > 0)) { dot(caption); add(caption, "span", "", "= help used before that run."); }
+}
+function showGuess(on) {
+  const row = document.getElementById("guess");
+  row.hidden = !on;
+  row.querySelectorAll("button").forEach(b => { b.disabled = false; b.setAttribute("aria-pressed", "false"); });
+}
+// The guess travels in the Run request, so the request waits for it, but never longer than GUESS_WAIT_MS.
+function waitForGuess() {
+  showGuess(true);
+  document.getElementById("guess").scrollIntoView?.({ block: "nearest" }); // Run can sit at the screen's bottom edge
+  return new Promise(resolve => {
+    const done = guess => {
+      clearTimeout(timer);
+      sendGuess = null;
+      document.getElementById("guess").hidden = !guess;
+      document.getElementById("guess").querySelectorAll("button").forEach(b => {
+        b.disabled = true; b.setAttribute("aria-pressed", String(b.getAttribute("data-guess") === guess));
+      });
+      resolve(guess);
+    };
+    const timer = setTimeout(() => done(null), GUESS_WAIT_MS);
+    sendGuess = done;
+  });
+}
+function markGuess(guess, d) {
+  if (!guess || typeof d.guess_right !== "boolean") { showGuess(false); guessLine = ""; }
+  else guessLine = `You guessed ${guess}: ${d.guess_right ? "right" : "not this time"}.`
+    + (d.tests_total == null ? " The run timed out." : ` ${d.tests_passed} of ${d.tests_total} pass.`);
+  drawRunChart();
+}
+document.getElementById("guess").querySelectorAll("button").forEach(b => {
+  b.addEventListener("click", () => { if (sendGuess) sendGuess(b.getAttribute("data-guess")); });
+});
 function setTests(rows, note) {
   const ul = document.getElementById("tests");
   ul.textContent = "";
@@ -2718,6 +2818,7 @@ function showRebuild() {
   document.getElementById("rebuild-bar").hidden = !on;
   document.getElementById("rebuild-start").hidden = on || !passed.has(id);
   ["tutor-turns", "tutor-stuck", "tutor-form"].forEach(x => { document.getElementById(x).hidden = on; });
+  drawRunChart(); // shows or hides the tutor's caption
   if (!on) return;
   document.getElementById("prev-code").hidden = true;
   document.getElementById("next-milestone").hidden = true;
@@ -2763,6 +2864,7 @@ function readRebuild(d) {
 function resetRun() {
   runGen++;
   tutorGen++;
+  if (sendGuess) sendGuess(null); // a held Run goes now, without a guess
   setTutorBusy(0);
   setSubmitBusy(false);
   setRunBusy(false);
@@ -2796,6 +2898,9 @@ function showMilestone(i) {
   document.getElementById("rebuild-note").textContent = "";
   showRebuild();
   showHelp();
+  showGuess(false);
+  guessLine = "";
+  drawRunChart();
   rememberCourse();
 }
 // Everything but hiding the lesson panes, shared by a new course and a reopened one.
@@ -2825,6 +2930,7 @@ async function restoreCourse(saved) {
     (sess.passing_milestones || []).forEach(id => { passing[id] = true; });
     Object.entries(sess.tutor_offers || {}).forEach(([id, effects]) => applyOffers(id, effects));
     readRebuild(sess);
+    runCharts = sess.charts || {};
     const want = saved.milestone_id || sess.milestone_id;
     ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
     enterCourseScreen(Math.max(0, view.milestones.findIndex(m => m.id === want)));
@@ -2867,6 +2973,7 @@ async function openCourse(courseId) {
   passed = new Set();
   passing = {}; offered = {};
   readRebuild({});
+  runCharts = {};
   enterCourseScreen(0);
 }
 function leaveCourse() {
@@ -2889,13 +2996,17 @@ async function runCode() {
   tutorDown = false; // this Run's own tutor turn decides
   document.getElementById("rebuild-copy").hidden = true;
   saveCode();
+  showGuess(false);
+  guessLine = "";
+  drawRunChart();
   const gen = runGen;
-  const session = courseSession;
+  const session = courseSession, courseId = courseView.id, code = document.getElementById("code").value;
   try {
-    const resp = await fetch(`/agent/sessions/${encodeURIComponent(courseSession)}/action`, {
+    const guess = (helpState[m.id] || {}).runs ? await waitForGuess() : null; // from the second Run on
+    const resp = await fetch(`/agent/sessions/${encodeURIComponent(session)}/action`, {
       method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ action: "run", course_id: courseView.id, milestone_id: m.id,
-        code: document.getElementById("code").value, action_id: randomId("run") }),
+      body: JSON.stringify({ action: "run", course_id: courseId, milestone_id: m.id,
+        code, action_id: randomId("run"), ...(guess && { guess }) }),
     });
     if (resp.ok && session === courseSession) { // the server has this Run: help unlocks
       helpState[m.id] = { ...helpState[m.id], runs: ((helpState[m.id] || {}).runs || 0) + 1 };
@@ -2905,6 +3016,7 @@ async function runCode() {
     if (!resp.ok) throw new Error("status " + resp.status);
     const d = await resp.json();
     if (gen !== runGen) return;
+    markGuess(guess, d);
     const failed = new Map();
     ((d.result && d.result.failures) || []).forEach(f => { const n = testName(f.test); if (!failed.has(n)) failed.set(n, String(f.message || "").split("\n")[0]); });
     if (d.tests_total == null) {
@@ -2934,6 +3046,7 @@ async function runCode() {
   } catch (e) {
     if (gen !== runGen) return;
     countEl.textContent = "";
+    showGuess(false);
     const why = /status 429/.test(e.message) ? "Too many runs right now. Wait a moment and press Run again."
       : /status 503/.test(e.message) ? "The test runner is busy. Press Run again in a moment."
       : "Couldn't reach the test runner. Your code is kept; press Run again.";

@@ -37,7 +37,7 @@ from test_lesson_check_192 import (  # noqa: F401  (`lessons` is a fixture)
 )
 
 COURSE_TOOLS = {"latest_run", "latest_code", "learner_history", "offer_review",
-                "open_next_milestone"}
+                "open_next_milestone", "draw_run_chart"}  # the last one is #131
 LESSON_TOOLS = {"ask_check_question", "teach_next_step"}
 TIMING = "learnfaster.timing"
 FAIL_TEST = "test_unknown_order_gives_a_clear_error"

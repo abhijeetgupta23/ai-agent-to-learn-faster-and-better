@@ -126,7 +126,11 @@ async function fetch(url, opts = {}) {
   calls.push({ url, method, body });
   if (server.routes) return routed(url, method);
   let status = 200, data = null;
-  if (/\/action$/.test(url)) { data = server.run; status = server.runStatus || 200; }  // #132
+  if (/\/action$/.test(url)) {  // #132
+    if (server.run_hold) await new Promise(r => { sandbox.releaseRun = r; });  // #131: a Run in progress
+    data = Array.isArray(server.run) ? (server.run.length > 1 ? server.run.shift() : server.run[0]) : server.run;
+    status = server.runStatus || 200;
+  }
   else if (/\/tutor$/.test(url)) {
     const set = server.tutor || { feedback: "", action: "ask", rung: 1, text: "ok", cost: {} };
     data = Array.isArray(set) ? (set.length > 1 ? set.shift() : set[0]) : set;  // one reply per call
@@ -184,6 +188,7 @@ const seen = n => n.hidden || n.style.display === "none" || /^(SCRIPT|STYLE)$/.t
 const page = {
   calls, tick, document, event,
   release: async () => { sandbox.releaseDispute(); await tick(); },  // #134: let a held reply through
+  releaseRun: async () => { if (sandbox.releaseRun) { sandbox.releaseRun(); sandbox.releaseRun = null; } await tick(); },  // #131
   storage: () => Object.fromEntries(storage),
   // the text a learner can see under #id: hidden branches left out (#133)
   visible: id => {

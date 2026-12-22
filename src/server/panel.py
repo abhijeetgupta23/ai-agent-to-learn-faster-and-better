@@ -55,6 +55,7 @@ _LABELS = {
     "tool:latest_code": "Tutor looked at the latest code",
     "tool:learner_history": "Tutor looked at past work",
     "tool:offer_review": "Tutor offered review",
+    "tool:draw_run_chart": "Tutor drew the Run chart",
     "tool:open_next_milestone": "Tutor opened the next milestone",
     "tool:ask_check_question": "Tutor asked a check question",
     "tool:teach_next_step": "Tutor moved to the next lesson",

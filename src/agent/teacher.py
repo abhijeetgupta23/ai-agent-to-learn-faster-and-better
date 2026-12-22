@@ -60,7 +60,8 @@ You may call your tools before replying; a tool result starting "refused:" tells
 another move. Your last message must still be the JSON object."""
 _KIND_PROMPTS = {
     "course": "Look the Run and the code up with your tools instead of guessing. The learner can "
-    "submit for review only after you call offer_review, so call it once every test passes.",
+    "submit for review only after you call offer_review, so call it once every test passes. "
+    "After a Run, show their progress with draw_run_chart.",
     "lesson": "Use your tools to check understanding and to move on.",
 }
 
@@ -222,6 +223,14 @@ def _shown_text(turn: TeacherTurn) -> str:
     return " ".join(p for p in parts if p)
 
 
+def _read_text(turn: TeacherTurn, tools: TurnTools | None) -> str:
+    """What the learner reads with this turn: its words plus a drawn chart's caption (#131)."""
+    shown = _shown_text(turn)
+    if tools is not None and tools.chart:
+        shown = f"{shown} {tools.chart['caption']}".strip()
+    return shown
+
+
 @tracing.agent_loop("tutor_turn")  # both tries under one parent
 def teach_with_leak_check(
     state: TeacherState, message: str, code: str, context: str | None = None, model=None, jev=None,
@@ -244,7 +253,8 @@ def teach_with_leak_check(
             break
         passed = False
         try:
-            verdict = leak_check(_shown_text(turn), code, turn.rung, jev=jev)
+            shown = _read_text(turn, tools)
+            verdict = leak_check(shown, code, turn.rung, jev=jev)
             passed = not verdict.blocked
         finally:
             if not passed:  # also on an error, so an unchecked hint is never saved
@@ -266,5 +276,5 @@ def teach_with_leak_check(
         asked = f"{message}\n\n{_LEAK_RETRY}"
     if rung is not None:
         state.history[-2] = ("learner", redact(message).text)  # the retry note is not the learner's
-    state.unscored = (_shown_text(turn), code, turn.rung, turn.action.value, live)  # for #199
+    state.unscored = (_read_text(turn, tools), code, turn.rung, turn.action.value, live)  # for #199
     return turn

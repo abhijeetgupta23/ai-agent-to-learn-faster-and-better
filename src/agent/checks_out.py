@@ -1,8 +1,11 @@
-"""Checks on what goes out to the learner: hint leak check (and, later, chart check)."""
+"""Checks on what goes out to the learner: hint leak check and chart checks."""
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
+
+from pydantic import BaseModel, ConfigDict
 
 from src import llm
 from src.harness.timing import timed
@@ -107,3 +110,59 @@ def check_chart(chart: ChartSpec, measured: dict[str, float], *, stronger=None,
     if not ok:
         return blocked(reason)
     return ChartVerdict(True, "", [])
+
+
+# ---- the chart of the learner's own Runs (#131) -------------------------------------------
+# Every number on it has a ground truth (the saved Runs), so code is the whole check.
+
+CAPTION_MAX_WORDS = 20
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_NUMBER_WORDS = {word: n for n, word in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+    "fifteen sixteen seventeen eighteen nineteen twenty".split())}
+
+
+# Amounts the caption check cannot match against a bar, so a caption may not use them (Codex, PR 220).
+_UNCHECKED_AMOUNTS = set(
+    "thirty forty fifty sixty seventy eighty ninety hundred hundreds thousand thousands million "
+    "billion percent percentage half halves quarter quarters third thirds twice thrice double "
+    "doubled triple tripled dozen dozens".split())
+
+
+class RunBar(BaseModel):
+    """One bar as the model proposes it."""
+
+    model_config = ConfigDict(extra="forbid")
+    run: int
+    passed: int
+    total: int
+
+
+def check_run_chart(bars: list[RunBar], caption: str, history: list[dict]) -> str:
+    """Why the chart is wrong, or "" when it equals the saved Runs exactly."""
+    if not history:
+        return "there is no saved Run on this milestone to chart"
+    saved = {e["n"]: (e["passed"], e["total"]) for e in history}
+    drawn = [b.run for b in bars]
+    if len(set(drawn)) != len(drawn):
+        return "a Run has more than one bar"
+    if unknown := sorted(set(drawn) - set(saved)):
+        return f"there is no saved Run {unknown[0]}"
+    if missing := sorted(set(saved) - set(drawn)):
+        return f"Run {missing[0]} has no bar: draw every saved Run"
+    for bar in bars:
+        if (bar.passed, bar.total) != saved[bar.run]:
+            passed, total = saved[bar.run]
+            return f"the bar for Run {bar.run} is wrong: it passed {passed} of {total}"
+    if len(caption.split()) > CAPTION_MAX_WORDS:
+        return f"the caption is over {CAPTION_MAX_WORDS} words"
+    words = re.findall(r"[a-z]+", caption.lower())
+    if "%" in caption or (unchecked := [w for w in words if w in _UNCHECKED_AMOUNTS]):
+        what = "%" if "%" in caption else unchecked[0]
+        return f"the caption says {what!r}: give counts as plain numbers the bars show"
+    shown = {str(v) for b in bars for v in (b.run, b.passed, b.total)}
+    written = _NUMBER.findall(caption) + [
+        str(_NUMBER_WORDS[w]) for w in words if w in _NUMBER_WORDS]
+    if stray := [n for n in written if n not in shown]:
+        return f"the caption says {stray[0]}, which no bar shows"
+    return ""
