@@ -9,6 +9,7 @@ import tokenize
 from src import llm
 from src.agent.checks_out import valid_probability
 from src.harness import tracing
+from src.harness.retry import call_with_retries
 from src.harness.timing import timed
 from src.schemas import JudgeRubric, JudgeVerdict, MethodQuestion, RubricScore, StrongerDecision
 
@@ -67,10 +68,17 @@ def _reply_json(model, system: str, user: str, schema):
     cost.check_daily_cap(guards.DAILY_USD_CAP)
     name = getattr(model, "model_name", None) or getattr(model, "model", None) or "unknown"
     label = "judge_stronger" if schema is StrongerDecision else "judge_scorer"
-    with timed(label, name):
-        reply = model.invoke([SystemMessage(content=system), HumanMessage(content=user)])
-        if getattr(reply, "usage_metadata", None):
-            tracing.current().usage(name, _usage_dict(reply))
+    msgs = [SystemMessage(content=system), HumanMessage(content=user)]
+
+    def call():
+        with timed(label, name):
+            reply = model.invoke(msgs)
+            if getattr(reply, "usage_metadata", None):
+                tracing.current().usage(name, _usage_dict(reply))
+            return reply
+
+    # The SDK no longer retries (#195): the harness does, except timeouts (Codex on PR 200).
+    reply = call_with_retries(call, label=f"llm:{label}")
     cost.record(name, _usage_dict(reply))
     text = _text_of(reply)
     return schema.model_validate_json(text[text.index("{"):text.rindex("}") + 1])

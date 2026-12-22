@@ -207,6 +207,8 @@ def external_call_error_handler(request, exc: ExternalCallError):
 CLIENT_ERROR_MAX_BYTES = 4096
 CLIENT_ERROR_FIELD = 300
 client_error_limiter = RateLimiter(max_per_hour=20, window_s=60)  # 20 a minute from one client
+# All clients together: a made-up X-Forwarded-For gets past the one above, and each report is a row.
+client_errors_total = RateLimiter(max_per_hour=200)
 
 
 class ClientError(BaseModel):
@@ -243,7 +245,7 @@ def _record_client_error(report: ClientError) -> None:
 @app.post("/client-errors", status_code=204)
 async def client_errors(request: Request):
     """An uncaught error or failed request on the page. Gated by DEMO_TOKEN like other routes."""
-    if not client_error_limiter.check(client_ip(request)):
+    if not (client_error_limiter.check(client_ip(request)) and client_errors_total.check("all")):
         return Response(status_code=429)
     body = b""
     async for chunk in request.stream():  # stop reading once it is too big
