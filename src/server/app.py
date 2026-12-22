@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextvars
 import functools
 import json
+import logging
 import os
 import queue
 import threading
@@ -32,13 +33,14 @@ from typing import Any, Callable, Literal
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.checks import RunUnavailable
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
 from src.harness.cost import BudgetExceeded
+from src.agent import judge
 from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
 from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn, teach_with_leak_check
@@ -65,6 +67,7 @@ from src.server.guards import (
 )
 from src.schemas import (
     FormatChoice,
+    JudgeVerdict,
     LearnerModel,
     LearnerProfile,
     LearningGraph,
@@ -73,6 +76,8 @@ from src.schemas import (
     TeacherAction,
     TeacherTurn,
 )
+
+log = logging.getLogger(__name__)
 
 COURSES_DIR = Path(__file__).resolve().parents[2] / "courses"
 
@@ -815,6 +820,10 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
     milestone = next((m for m in course.milestones if m.id == req.milestone_id), None)
     if milestone is None:
         raise HTTPException(status_code=404, detail=f"unknown milestone: {req.milestone_id}")
+    if sess.get("kind") == "course":
+        if req.course_id != sess.get("course_id"):  # runs are saved by task id, per course
+            raise HTTPException(status_code=409, detail="this session is for another course")
+        _require_previous_passed(sess, course, milestone)
     if not _run_slots.acquire(blocking=False):
         raise HTTPException(status_code=429, detail="busy, try again")
     try:
@@ -856,7 +865,7 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
     entry["last_result"] = result
     entry["last_code"] = req.code
     sess["last_run_task"] = submission.task_id
-    if sess.get("kind") == "course" and req.course_id == sess.get("course_id"):
+    if sess.get("kind") == "course":
         _course_piece(sess, milestone)  # first, so the run lands on this milestone's piece
     if sess.get("teacher_state") is not None:
         sess["teacher_state"].record_run(tests_passed if tests_total is not None else None, tests_total)
@@ -895,7 +904,8 @@ def get_session(session_id: str):
         milestone_id = ts.piece_id if ts is not None else _first_milestone(_course(sess["course_id"])).id
         return {"kind": "course", "course_id": sess.get("course_id"),
                 "last_result": _last_result(sess), "milestone_id": milestone_id,
-                "tutor_turns": sess.get("tutor_turns") or {}}
+                "tutor_turns": sess.get("tutor_turns") or {},
+                "passed_milestones": sess.get("passed_milestones") or []}
     return {
         "piece": ts.piece_id if ts is not None else "",
         "rung": ts.rung_allowed if ts is not None else 0,
@@ -959,6 +969,24 @@ def _keep_tutor_turns(sess: dict, milestone_id: str, turns: list[dict]) -> None:
     saved[milestone_id] = (saved.get(milestone_id, []) + turns)[-MAX_TUTOR_TURNS:]
 
 
+def _keep_hints(sess: dict, milestone_id: str, tstate: TeacherState) -> list[str]:
+    """Every tutor hint of this milestone, kept apart from the piece: switching pieces clears its own."""
+    saved = sess.setdefault("milestone_hints", {})
+    kept = saved.get(milestone_id, [])
+    saved[milestone_id] = kept + [h for h in tstate.hints if h not in kept]
+    return saved[milestone_id]
+
+
+def _require_previous_passed(sess: dict, course: LoadedCourse, milestone) -> None:
+    """The gate (#189): a milestone opens only once the one before it has passed the judge."""
+    earlier = [m for m in course.milestones if m.order < milestone.order]
+    if not earlier:
+        return
+    previous = max(earlier, key=lambda m: m.order)
+    if previous.id not in (sess.get("passed_milestones") or []):
+        raise HTTPException(status_code=409, detail="finish the previous milestone first")
+
+
 @app.post("/agent/sessions/{session_id}/tutor")
 def agent_tutor(session_id: str, req: TutorRequest):
     """One tutor turn in a course: after a Run, on "I'm stuck", or for a typed question."""
@@ -980,6 +1008,7 @@ def _tutor_locked(session_id: str, req: TutorRequest):
     milestone = next((m for m in course.milestones if m.id == req.milestone_id), None)
     if milestone is None:
         raise HTTPException(status_code=404, detail=f"unknown milestone: {req.milestone_id}")
+    _require_previous_passed(sess, course, milestone)
     if req.kind == "message" and not req.text.strip():
         raise HTTPException(status_code=422, detail="type a question first")
     if daily_budget_exhausted():
@@ -1037,12 +1066,151 @@ def _tutor_locked(session_id: str, req: TutorRequest):
     # note and pattern are the teacher's private hunches: never sent to the page
     shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
     _keep_tutor_turns(sess, milestone.id, asked + [{"role": "tutor", **shown}])
+    _keep_hints(sess, milestone.id, tstate)
     answer = {**shown, "cost": _cost_summary(sess["cost_usd"])}
     _remember_action(sess, action_key, answer)
     try:
         _save_session(session_id, sess)
     except StoreUnavailable:
         raise HTTPException(status_code=503, detail=SAVING_DOWN)
+    return answer
+
+
+MAX_EXPLANATION_CHARS = 1500
+REVIEWER_BUSY = "The reviewer is busy. Try again in a minute."
+TESTS_FAILING_REASON = "Some tests still fail."
+COPIED_HINT_REASON = ("Parts match the tutor's hints word for word. "
+                      "Put it in your own words and code.")
+NOT_YET_REASON = "It doesn't meet the bar yet."
+
+
+class SubmitRequest(BaseModel):
+    action_id: str = Field(min_length=1, max_length=MAX_ACTION_ID)
+    milestone_id: str
+    explanation: str = Field(min_length=1, max_length=MAX_EXPLANATION_CHARS)
+
+    @field_validator("explanation")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("say why you built it this way")
+        return value
+
+
+@app.post("/agent/sessions/{session_id}/submit")
+def agent_submit(session_id: str, req: SubmitRequest):
+    """The judge decides whether the latest Run and the learner's reason pass the milestone."""
+    with session_lock(session_id):
+        return _submit_locked(session_id, req)
+
+
+def _submit_reason(verdict: JudgeVerdict) -> str:
+    """The plain sentence the learner reads; code picks it, never the model."""
+    if verdict.decided_by == "tests":
+        return TESTS_FAILING_REASON
+    if "copied_hint" in verdict.flags:
+        return COPIED_HINT_REASON
+    return NOT_YET_REASON
+
+
+def _judge_latest_run(course: LoadedCourse, entry: dict, hints: list[str], explanation: str) -> JudgeVerdict:
+    """Judge the saved Run; nothing runs again."""
+    result = entry["last_result"]
+    passed, total = _test_counts(result)
+    counts = (0, 1) if total is None else (passed, total)  # a timeout is a failing run
+    return judge.judge_submission(
+        redact(entry["last_code"]).text,
+        rubric=course.judge_rubric,
+        hints=hints,
+        run=lambda: (*counts, result.failures),
+        explanation=redact(explanation).text,
+    )
+
+
+def _fail_turn(sess: dict, course: LoadedCourse, milestone, tstate: TeacherState,
+               entry: dict, reason: str) -> dict | None:
+    """One tutor turn on what is missing, told only the reason and the criteria.
+
+    None when the tutor cannot answer: the verdict stands and the learner still gets the reason.
+    """
+    message = (
+        f"I submitted this milestone for review and it did not pass. {reason} "
+        f"The review criteria are: {' '.join(course.judge_rubric.criteria)} "
+        "Explain what is still missing."
+    )
+    try:
+        turn = teach_with_leak_check(
+            tstate, message, entry["last_code"], context=_tutor_context(course, milestone.id, entry)
+        )
+    except Exception as e:
+        ERRORS.record("/agent/sessions/submit", 502, type(e).__name__)
+        return None
+    shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
+    _keep_tutor_turns(sess, milestone.id, [{"role": "tutor", **shown}])
+    _keep_hints(sess, milestone.id, tstate)
+    return shown
+
+
+def _submit_locked(session_id: str, req: SubmitRequest):
+    sess = _load_session(session_id)
+    if sess is None or sess.get("mode") != "agent":
+        raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+    if sess.get("kind") != "course":
+        raise HTTPException(status_code=409, detail="only a course session can submit")
+    action_key = f"submit:{req.action_id}"  # apart from Run's and the tutor's ids
+    seen = _saved_answer(sess, action_key)
+    if seen is not None:
+        return seen
+    course = _course(sess["course_id"])
+    milestone = next((m for m in course.milestones if m.id == req.milestone_id), None)
+    if milestone is None:
+        raise HTTPException(status_code=404, detail=f"unknown milestone: {req.milestone_id}")
+    _require_previous_passed(sess, course, milestone)
+    if milestone.id in (sess.get("passed_milestones") or []):
+        return {"passed": True}  # already passed: no judging, no second pass row
+    entry = (sess.get("runs") or {}).get(milestone.task.id)
+    if entry is None:
+        raise HTTPException(status_code=409, detail="run your code first")
+    if daily_budget_exhausted():
+        return budget_exhausted_response()
+    if sess.get("cost_usd", 0.0) >= PER_SESSION_USD_CAP:
+        return {"status": "session_budget_reached", "cost": _cost_summary(sess["cost_usd"])}
+    tstate = _course_piece(sess, milestone)
+    hints = _keep_hints(sess, milestone.id, tstate)
+
+    meter = cost.CostMeter()
+    turn = None
+    try:
+        with cost.use_meter(meter):  # the judge and the tutor both count toward the session cap
+            verdict = _judge_latest_run(course, entry, hints, req.explanation)
+            if not verdict.passed:
+                turn = _fail_turn(sess, course, milestone, tstate, entry, _submit_reason(verdict))
+    except judge.JudgeUnavailable as e:
+        # Nothing was judged: keep only the spend. The action id is not claimed.
+        log.warning("submit not judged: %s", e.verdict.steps[-1] if e.verdict.steps else "")
+        sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+        try:
+            _save_session(session_id, sess)
+        except StoreUnavailable:
+            raise HTTPException(status_code=503, detail=SAVING_DOWN)
+        raise HTTPException(status_code=503, detail=REVIEWER_BUSY)
+
+    log.info("submit judged: decided_by=%s passed=%s", verdict.decided_by, verdict.passed)
+    sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+    if verdict.passed:
+        sess.setdefault("passed_milestones", []).append(milestone.id)
+        answer: dict[str, Any] = {"passed": True}
+    else:
+        answer = {"passed": False, "reason": _submit_reason(verdict)}
+        if turn is not None:
+            answer["turn"] = turn
+    _remember_action(sess, action_key, answer)
+    try:
+        _save_session(session_id, sess)  # first, so a store problem records no pass
+    except StoreUnavailable:
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
+    if verdict.passed:
+        tstate.record_pass()
     return answer
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import tokenize
 
 from src import llm
@@ -74,11 +75,19 @@ def _rubric_text(rubric: JudgeRubric) -> str:
             f"{rubric.max_score}; {rubric.pass_score} or more passes.")
 
 
+_CLOSING_MARKER = re.compile(r"(SUBMISSION|EXPLANATION)\s*>>>", re.IGNORECASE)
+
+
+def _defang(text: str) -> str:
+    """Break closing markers typed into learner text, so it cannot end its own section."""
+    return _CLOSING_MARKER.sub(r"\1> > >", text)
+
+
 def _work_text(content: str, explanation: str) -> str:
     """The untrusted work as the models see it: code, then the explanation in its own section."""
-    text = f"<<<SUBMISSION\n{content}\nSUBMISSION>>>"
+    text = f"<<<SUBMISSION\n{_defang(content)}\nSUBMISSION>>>"
     if explanation:
-        text += f"\n\nThe learner's explanation:\n<<<EXPLANATION\n{explanation}\nEXPLANATION>>>"
+        text += f"\n\nThe learner's explanation:\n<<<EXPLANATION\n{_defang(explanation)}\nEXPLANATION>>>"
     return text
 
 
