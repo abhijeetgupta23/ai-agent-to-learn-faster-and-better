@@ -23,7 +23,7 @@ from typing import Callable, TypeVar
 import anthropic
 from pydantic import BaseModel, ValidationError
 
-from src.harness import cost
+from src.harness import cost, tracing
 from src.harness.retry import call_with_retries
 from src.trace import LLMCall, get_active_tracer
 
@@ -123,31 +123,8 @@ def teacher_chat_model(provider: str | None = None, model: str | None = None):
 def get_client() -> anthropic.Anthropic:
     global _client
     if _client is None:
-        _client = _maybe_wrap_langsmith(anthropic.Anthropic())
+        _client = anthropic.Anthropic()
     return _client
-
-
-def _maybe_wrap_langsmith(client: anthropic.Anthropic) -> anthropic.Anthropic:
-    """
-    Opt-in LangSmith tracing — purely config-driven, so enabling it on a host
-    is setting env vars, not editing code. When LANGSMITH_TRACING (or the
-    legacy LANGCHAIN_TRACING_V2) is truthy AND the langsmith package is present,
-    wrap the Anthropic client so every call is traced; otherwise return it
-    untouched. A missing package never breaks the app — tracing just stays off.
-    """
-    enabled = (
-        os.environ.get("LANGSMITH_TRACING", "").lower() in ("1", "true", "yes")
-        or os.environ.get("LANGCHAIN_TRACING_V2", "").lower() in ("1", "true", "yes")
-    )
-    if not enabled:
-        return client
-    try:
-        from langsmith.wrappers import wrap_anthropic
-
-        return wrap_anthropic(client)
-    except Exception:
-        # langsmith not installed or wrap failed — degrade silently to no tracing.
-        return client
 
 
 def _generate(*, model: str, max_tokens: int, system: str, user: str) -> tuple[str, str, dict]:
@@ -294,6 +271,20 @@ def _usage_dict(response) -> dict:
     }
 
 
+def _traced(label: str, system: str, user: str, *, model: str, max_tokens: int) -> tuple[str, str, dict]:
+    """`_generate` with retries, inside a span; inside an agent loop LangSmith gets the text too."""
+    with tracing.span(label, agent=tracing.in_agent(), model=model) as span:
+        span.content(prompt=tracing.transcript([("system", system), ("user", user)]))
+        text, thinking, usage = call_with_retries(
+            lambda: _generate(model=model, max_tokens=max_tokens, system=system, user=user),
+            label=f"llm:{label}",
+        )
+        span.content(reply=text)
+        span.usage(model, usage)
+        span.set(outcome="ok")
+        return text, thinking, usage
+
+
 def complete_json(
     system: str,
     user: str,
@@ -327,12 +318,8 @@ def complete_json(
         t0 = time.perf_counter()
         # Retries transient API failures (timeout/429/5xx) twice with linear
         # backoff; wraps permanent ones in ExternalCallError. See src/harness/retry.py.
-        text, thinking, usage = call_with_retries(
-            lambda: _generate(
-                model=model, max_tokens=max_tokens, system=system_full, user=attempt_user
-            ),
-            label=f"llm:{label}{attempt}",
-        )
+        text, thinking, usage = _traced(
+            f"{label}{attempt}", system_full, attempt_user, model=model, max_tokens=max_tokens)
         elapsed_ms = (time.perf_counter() - t0) * 1000
         cost.record(model, usage)  # feeds per-session + daily budget caps
 
@@ -472,10 +459,7 @@ def complete_text(
     max_tokens: int = 4000,
 ) -> str:
     t0 = time.perf_counter()
-    text, thinking, usage = call_with_retries(
-        lambda: _generate(model=model, max_tokens=max_tokens, system=system, user=user),
-        label=f"llm:{label}",
-    )
+    text, thinking, usage = _traced(label, system, user, model=model, max_tokens=max_tokens)
     elapsed_ms = (time.perf_counter() - t0) * 1000
     cost.record(model, usage)  # feeds per-session + daily budget caps
 
@@ -594,14 +578,18 @@ def generate_chart_png(instruction: str, *, max_tokens: int = 4096) -> bytes | N
     )
     for attempt in range(3):
         try:
-            response = client.messages.create(
-                model=CHART_MODEL,
-                max_tokens=max_tokens,
-                tools=[_CODE_EXEC_TOOL],
-                tool_choice={"type": "any"},  # force code execution, don't let it narrate
-                messages=[{"role": "user", "content": instruction + nudge}],
-                extra_headers={"anthropic-beta": "files-api-2025-04-14"},
-            )
+            with tracing.span("chart", agent=tracing.in_agent(), model=CHART_MODEL) as span:
+                span.content(prompt=instruction + nudge)
+                response = client.messages.create(
+                    model=CHART_MODEL,
+                    max_tokens=max_tokens,
+                    tools=[_CODE_EXEC_TOOL],
+                    tool_choice={"type": "any"},  # force code execution, don't let it narrate
+                    messages=[{"role": "user", "content": instruction + nudge}],
+                    extra_headers={"anthropic-beta": "files-api-2025-04-14"},
+                )
+                span.set(outcome="ok")
+                span.usage(CHART_MODEL, _usage_dict(response))
         except Exception:
             continue
         cost.record(CHART_MODEL, _usage_dict(response))

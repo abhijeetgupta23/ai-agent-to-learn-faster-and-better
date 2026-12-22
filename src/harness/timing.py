@@ -46,11 +46,11 @@ def _failure(exc: BaseException) -> str:
 
 
 @contextmanager
-def timed(label: str, model_id: str):
-    """Time one model call, inside a span. The caller may set `outcome` on the yielded dict."""
+def timed(label: str, model_id: str, *, agent: bool = False):
+    """Time one model call, inside a span (`agent`: part of an agent loop). The caller may set `outcome` on the yielded dict."""
     note = {"outcome": "ok"}
     start = time.perf_counter()
-    with tracing.span(label, model=model_id) as span:
+    with tracing.span(label, agent=agent, model=model_id) as span:
         try:
             yield note
         except BaseException as e:

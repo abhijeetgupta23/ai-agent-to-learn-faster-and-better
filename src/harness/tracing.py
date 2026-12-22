@@ -14,6 +14,7 @@ in the background, so telemetry never breaks or delays a reply.
 from __future__ import annotations
 
 import contextvars
+import functools
 import logging
 import os
 import threading
@@ -28,6 +29,7 @@ from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
+from src.harness import cost
 from src.redact import redact
 
 log = logging.getLogger(__name__)
@@ -52,6 +54,7 @@ _SECRET_NAMES = ("_KEY", "_TOKEN", "_SECRET")
 _AGENT: contextvars.ContextVar = contextvars.ContextVar("agent_span", default=None)
 # Set only while an agent span ends: (parent to show LangSmith, content).
 _ENDING: contextvars.ContextVar = contextvars.ContextVar("ending_span", default=None)
+_CURRENT: contextvars.ContextVar = contextvars.ContextVar("current_span", default=None)
 
 _lock = threading.RLock()
 _tracer = None
@@ -189,6 +192,7 @@ class _Span:
         self._content: dict[str, str] = {}
         self._outcome = None
         self._tokens = []
+        self._outer = _CURRENT.set(self)
         try:
             parent = otel_context.Context() if new_trace else otel_context.get_current()
             self._span = _get_tracer().start_span(name, context=parent)
@@ -235,6 +239,22 @@ class _Span:
         except Exception as e:
             log.warning("tracing could not keep content: %s", type(e).__name__)
 
+    def usage(self, model: str, usage: dict) -> None:
+        """Token counts of one model call, and the dollars when the model's price is known."""
+        try:
+            read = usage.get("cache_read_input_tokens", 0)
+            if model.startswith("deepseek"):
+                read = 0  # its input count already includes the cached part
+            self.set(**{
+                "gen_ai.usage.input_tokens": (usage.get("input_tokens", 0) + read
+                                              + usage.get("cache_creation_input_tokens", 0)),
+                "gen_ai.usage.output_tokens": usage.get("output_tokens", 0),
+            })
+            if model.endswith(":free") or model in cost.PRICING:
+                self.set(cost_usd=cost.usd_for(usage, model))
+        except Exception as e:
+            log.warning("tracing could not note usage: %s", type(e).__name__)
+
     def rename(self, name: str) -> None:
         try:
             self._span.update_name(name)
@@ -266,6 +286,67 @@ class _Span:
                     pass  # never set, or ended in a copy of the context it started in
             for token in self._tokens:
                 otel_context.detach(token)  # logs, and does not raise, on a mismatch
+            try:
+                _CURRENT.reset(self._outer)
+            except (ValueError, RuntimeError):
+                pass  # ended in a copy of the context it started in
+
+
+class _NoSpan:
+    """Stands in where there is no span to write to."""
+
+    def set(self, **attributes) -> None: ...
+
+    def content(self, prompt=None, reply=None) -> None: ...
+
+    def usage(self, model: str, usage: dict) -> None: ...
+
+
+def current():
+    """The innermost span opened here, for code that did not open it."""
+    return _CURRENT.get() or _NoSpan()
+
+
+def in_agent() -> bool:
+    """True inside an agent loop."""
+    return _AGENT.get() is not None
+
+
+def transcript(turns: list[tuple[str, str]]) -> str:
+    """(role, text) pairs, oldest first, as one prompt. The oldest are left out when it is too
+    long, so the newest message survives the cut."""
+    lines = [f"[{role}]\n{text}" for role, text in turns]
+    size = sum(len(line) + 2 for line in lines)
+    while len(lines) > 1 and size > MAX_CONTENT:
+        size -= len(lines.pop(0)) + 2
+    return "\n\n".join(lines)
+
+
+@contextmanager
+def agent_parent(name: str):
+    """The one parent span of an agent loop. Inside another it adds nothing."""
+    if in_agent():
+        yield _NoSpan()
+        return
+    with span(name, agent=True) as parent:
+        yield parent
+        parent.set(outcome="ok")
+
+
+def agent_loop(name: str):
+    """Decorate a loop `fn(state, message, ...)`: it runs under `agent_parent(name)`, which keeps
+    the message and what came back."""
+    def decorate(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            with agent_parent(name) as parent:
+                parent.content(prompt=args[1] if len(args) > 1 else None)
+                reply = fn(*args, **kwargs)
+                as_json = getattr(reply, "model_dump_json", None)
+                parent.content(reply=as_json() if as_json else reply)
+                return reply
+        return inner
+    return decorate
 
 
 @contextmanager

@@ -15,6 +15,7 @@ from pathlib import Path
 from pydantic import PrivateAttr, ValidationError
 
 import src.llm as llm
+from src.harness import tracing
 from src.checks import run_tests
 from src.redact import redact
 from src.schemas import Course, JudgeIssue, JudgeReview, Submission, TestResult
@@ -62,10 +63,12 @@ class LoadedCourse(Course):
 
     def _run(self, m, content: str, sid: str, runs: int, timeout: int, *,
              calls_model: bool = False) -> TestResult:
-        passed, total, failures = run_tests([self._root / t for t in m.tests],
-                                            m.submission_file, content,
-                                            runs=runs, timeout=timeout,
-                                            **({"calls_model": True} if calls_model else {}))
+        with tracing.span("sandbox") as span:
+            passed, total, failures = run_tests([self._root / t for t in m.tests],
+                                                m.submission_file, content,
+                                                runs=runs, timeout=timeout,
+                                                **({"calls_model": True} if calls_model else {}))
+            span.set(outcome="ok")
         return TestResult(submission_id=sid, passed=passed, total=total, failures=failures)
 
     def _run_reference(self, m) -> TestResult:

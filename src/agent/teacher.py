@@ -13,7 +13,7 @@ from src.agent.middleware import (
 )
 from src.agent.skills import compose_prompt, load_skills
 from src.agent.teacher_state import TeacherState
-from src.harness import ExternalCallError, call_with_retries, events
+from src.harness import ExternalCallError, call_with_retries, events, tracing
 from src.harness.cost import BudgetExceeded
 from src.llm import TEACHER_DEFAULT_MODELS, teacher_chat_model
 from src.memory.patterns import count_patterns, usable_patterns
@@ -109,6 +109,7 @@ def _messages(state: TeacherState, message: str) -> list:
     return msgs
 
 
+@tracing.agent_loop("tutor_turn")
 def run_teacher_turn(
     state: TeacherState, message: str, model=None, context: str | None = None
 ) -> TeacherTurn:
@@ -176,6 +177,7 @@ def _shown_text(turn: TeacherTurn) -> str:
     return " ".join(p for p in parts if p)
 
 
+@tracing.agent_loop("tutor_turn")  # both tries under one parent
 def teach_with_leak_check(
     state: TeacherState, message: str, code: str, context: str | None = None, model=None, jev=None
 ) -> TeacherTurn:

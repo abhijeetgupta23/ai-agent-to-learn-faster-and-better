@@ -8,6 +8,7 @@ import tokenize
 
 from src import llm
 from src.agent.checks_out import valid_probability
+from src.harness import tracing
 from src.harness.timing import timed
 from src.schemas import JudgeRubric, JudgeVerdict, MethodQuestion, RubricScore, StrongerDecision
 
@@ -68,6 +69,8 @@ def _reply_json(model, system: str, user: str, schema):
     label = "judge_stronger" if schema is StrongerDecision else "judge_scorer"
     with timed(label, name):
         reply = model.invoke([SystemMessage(content=system), HumanMessage(content=user)])
+        if getattr(reply, "usage_metadata", None):
+            tracing.current().usage(name, _usage_dict(reply))
     cost.record(name, _usage_dict(reply))
     text = _text_of(reply)
     return schema.model_validate_json(text[text.index("{"):text.rindex("}") + 1])

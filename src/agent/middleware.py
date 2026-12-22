@@ -3,6 +3,7 @@
 import contextvars
 import json
 import re
+from contextlib import contextmanager
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelResponse
@@ -12,7 +13,7 @@ from pydantic import ValidationError
 from src.agent.gate import check_turn
 from src.agent.skills import STAGE_SKILL, SkillRefused, compose_prompt, load_skills, request_skill
 from src.agent.teacher_state import TeacherState
-from src.harness import cost, events
+from src.harness import cost, events, tracing
 from src.harness.timing import timed
 from src.schemas import TEXT_MAX_WORDS, GateLog, TeacherAction, TeacherTurn
 
@@ -80,6 +81,8 @@ class CostMeterMiddleware(AgentMiddleware):
         for msg in msgs:
             if isinstance(msg, AIMessage):
                 cost.record(self._name(request), _usage_dict(msg))
+                if msg.usage_metadata:  # the teacher attempt's span; never guessed
+                    tracing.current().usage(self._name(request), _usage_dict(msg))
                 return
 
     def wrap_model_call(self, request, handler):
@@ -188,15 +191,27 @@ class GateMiddleware(AgentMiddleware):
         note = f"Your last reply was rejected: {reason}. Reply again with one valid TeacherTurn JSON object."
         return None, self._retry_request(request, msg, note), attempt + 1
 
+    @contextmanager
     def _timed(self, request):
-        return timed(TEACHER_STEP.get(), _model_id(getattr(request, "model", None)))
+        """One attempt: a timing line and an agent span holding what the model was sent."""
+        model = _model_id(getattr(request, "model", None))
+        with timed(TEACHER_STEP.get(), model, agent=True) as note:
+            system = getattr(request, "system_message", None)
+            sent = ([system] if system else []) + list(request.messages)
+            tracing.current().content(
+                prompt=tracing.transcript([(m.type, str(m.content)) for m in sent]))
+            yield note
 
     def _answer(self, note: dict, request, resp, attempt: int, loaded: list[str]):
         """_step on a handler's response; a reply that costs an attempt is logged as rejected."""
         msg = next((m for m in resp.result if isinstance(m, AIMessage)), AIMessage(content=""))
+        span = tracing.current()
+        span.content(reply=_text_of(msg))
+        span.set(attempt=attempt)
         turn, request, after = self._step(request, msg, attempt, loaded)
         if turn is None and after > attempt:
             note["outcome"] = "rejected"
+            span.set(reason=self._state.gate_log[-1].gate)  # the gate's code, never its text
         return turn, request, after
     def _give_up(self, start: int) -> ModelResponse:
         """SAFE_TURN, recorded with the gate that rejected each attempt of this call."""
