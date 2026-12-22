@@ -83,6 +83,12 @@ class EvidenceStore:
         self._append(EvidenceRow(user_id=user, kind="built_alone", piece_id=piece,
                                  concept_ids=list(concepts), at=at or _now()))
 
+    def add_dispute(self, user, piece, concepts, turn_id, upheld, at=None) -> None:
+        """A decided dispute (#134): `upheld` means the tutor's claim was wrong. No skill changes."""
+        self._append(EvidenceRow(user_id=user, kind="dispute", piece_id=piece,
+                                 concept_ids=list(concepts), at=at or _now(),
+                                 turn_id=turn_id, milestone_id=piece, upheld=upheld))
+
     def rows(self, user: str) -> list[EvidenceRow]:
         path = self._path("evidence", user, "jsonl")
         if not path.exists():

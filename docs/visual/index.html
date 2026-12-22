@@ -481,6 +481,21 @@
   #tutor-turns p { margin: 0; white-space: pre-wrap; }
   #tutor-turns .turn-label { font-size: 15px; color: var(--chalk-ink-2); margin: 0 0 2px; white-space: normal; }
   #tutor-turns pre { margin: 6px 0; overflow-x: auto; background: var(--board-d); padding: 8px 10px; font-size: 15px; }
+  /* dispute the tutor (#134): a quiet link under each tutor turn; the verdict replaces it */
+  .turn-dispute { display: flex; flex-direction: column; align-items: flex-start; }
+  .dispute-open { background: transparent; color: var(--chalk-ink-2); border: 0; border-radius: 0; padding: 0; min-width: 44px; min-height: 44px; font-size: 15px; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; touch-action: manipulation; }
+  .dispute-open:hover { color: var(--chalk-ink); text-decoration-thickness: 2px; }
+  .dispute-form { align-self: stretch; }
+  .dispute-form label { display: block; font-size: 15px; margin: 0 0 4px; }
+  .dispute-row { display: flex; gap: 8px; }
+  .dispute-note, .dispute-send { min-height: 48px; border-radius: 0; font-size: 17px; }
+  .work-side .dispute-note { flex: 1; margin: 0; min-width: 0; padding: 0 12px; background: transparent; color: var(--chalk-ink); border: 2px solid var(--on-board-muted); }
+  .dispute-send { flex: none; padding: 0 16px; border: 2px solid var(--chalk-ink); background: var(--chalk-ink); color: var(--board-d); font-weight: 700; cursor: pointer; }
+  #tutor-turns .dispute-line { margin-top: 8px; font-size: 16px; }
+  #tutor-turns .dispute-verdict { margin-top: 8px; font-weight: 700; }
+  #tutor-turns .dispute-verdict.upheld { color: var(--chalk); }
+  #tutor-turns li.corrected { border-left-color: var(--chalk); }
+  #tutor-turns li.corrected .turn-body { text-decoration: line-through; }
   .turn-level { display: inline-block; margin-top: 6px; background: var(--chalk); color: var(--ink); padding: 0 8px; font-size: 13px; font-weight: 700; }
   #tutor-text { margin: 0 0 14px; color: var(--chalk-ink-2); font-size: 17px; white-space: pre-wrap; }
   #tutor-text:empty { display: none; }
@@ -2361,6 +2376,9 @@ function renderTutorText(t) { document.getElementById("tutor-text").textContent 
 const COURSE_KEY = "lf_course_session";
 const TUTOR_EMPTY = "Press Run, and the tutor will read your results.";
 let tutorTurns = {}, tutorPending = 0;
+// Dispute (#134): the server's outcome per turn id, the turns being checked, and unsent notes.
+let disputes = {}, disputing = new Set(), disputeNotes = {};
+const DISPUTE_HEADLINE = { upheld: "You\u2019re right: the tutor was wrong", stands: "The tutor\u2019s point stands" };
 // The server decides what has passed (the judge); the page only shows it.
 let passed = new Set(), submitBusy = false;
 // Per milestone: whether the latest Run passed every test, and whether the tutor offered review (#201).
@@ -2402,13 +2420,97 @@ function turnItem(turn, label) {
   if (turn.role === "learner") li.className = "me";
   if (label) { const h = document.createElement("p"); h.className = "turn-label"; h.textContent = label; li.appendChild(h); }
   const body = document.createElement("p");
+  body.className = "turn-body";
   appendRich(body, [turn.feedback, turn.text].filter(Boolean).join(" "));
   li.appendChild(body);
   if (turn.action === "help") {
     const level = document.createElement("span"); level.className = "turn-level"; level.textContent = `Help: ${HELP_RUNGS[turn.rung - 1] || "tell"}`;
     li.appendChild(level);
   }
+  if (turn.role !== "learner" && turn.id) {
+    li.turnId = turn.id;
+    const box = document.createElement("div"); box.className = "turn-dispute";
+    li.appendChild(box);
+    drawDispute(li, box);
+  }
   return li;
+}
+function drawDispute(li, box, why) {
+  const id = li.turnId, result = disputes[id];
+  const make = (tag, className, text) => {
+    const el = document.createElement(tag); el.className = className; if (text) el.textContent = text;
+    return el;
+  };
+  box.textContent = "";
+  li.classList.toggle("corrected", !!result && result.status === "upheld");
+  if (disputing.has(id)) { box.appendChild(make("p", "dispute-line", "Checking\u2026")); return; }
+  const headline = result && DISPUTE_HEADLINE[result.status];
+  if (headline) {
+    box.appendChild(make("p", `dispute-verdict ${result.status}`, headline));
+    // The server's stock reason can repeat the headline; say it once.
+    if (result.reason && result.reason.replace(/['\u2019.]/g, "") !== headline.replace(/['\u2019.]/g, "")) {
+      const reason = make("p", "dispute-line"); appendRich(reason, result.reason); box.appendChild(reason);
+    }
+    return;
+  }
+  const message = why || (result && result.reason); // "open": not checked yet, so it can be pressed again
+  if (message) box.appendChild(make("p", "dispute-line", message));
+  const open = make("button", "dispute-open", "Dispute");
+  open.type = "button";
+  open.setAttribute("aria-expanded", "false");
+  box.appendChild(open);
+  let form = null;
+  const toggle = () => {
+    if (form) { form.remove(); form = null; open.setAttribute("aria-expanded", "false"); return; }
+    form = make("form", "dispute-form");
+    const label = make("label", "", "Why is it wrong? (optional)");
+    const row = make("div", "dispute-row");
+    const note = make("input", "dispute-note");
+    note.type = "text"; note.name = "note"; note.maxLength = 300; note.autocomplete = "off";
+    note.id = `dispute-note-${id}`; label.htmlFor = note.id;
+    note.value = disputeNotes[id] || "";
+    note.addEventListener("input", () => { disputeNotes[id] = note.value; });
+    const send = make("button", "dispute-send", "Send");
+    send.type = "submit";
+    row.append(note, send);
+    form.append(label, row);
+    form.addEventListener("submit", e => { e.preventDefault(); sendDispute(id, note.value); });
+    box.appendChild(form);
+    open.setAttribute("aria-expanded", "true");
+    note.focus();
+  };
+  open.addEventListener("click", toggle);
+  if (why) toggle(); // a refused send keeps the note on screen
+}
+// The turn may have been redrawn (or left) while the server was thinking: find it again.
+function redrawDispute(turnId, why) {
+  const li = [...document.getElementById("tutor-turns").children].find(x => x.turnId === turnId);
+  if (li) drawDispute(li, li.lastElementChild, why);
+}
+async function sendDispute(turnId, note) {
+  if (disputing.has(turnId) || !courseView) return;
+  const session = courseSession, milestoneId = courseView.milestones[msIndex].id;
+  disputeNotes[turnId] = note;
+  disputing.add(turnId);
+  redrawDispute(turnId);
+  let why = "Couldn\u2019t send the dispute. Try again.";
+  try {
+    const resp = await fetch(`/agent/sessions/${encodeURIComponent(session)}/dispute`, {
+      method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ milestone_id: milestoneId, turn_id: turnId, note }),
+    });
+    const d = await resp.json().catch(() => ({}));
+    if (session !== courseSession) return; // another course by now
+    if (resp.ok && d.dispute) { why = ""; disputes[turnId] = d.dispute; }
+    else if (d.status === "session_budget_reached") why = "This session reached its budget cap. Choose \u201cchange topic\u201d to start a new one.";
+    else if (resp.status === 404) why = "This session has ended. Choose \u201cchange topic\u201d to start again.";
+    else if (d.message) why = d.message;
+    else if (typeof d.detail === "string") why = d.detail.charAt(0).toUpperCase() + d.detail.slice(1) + ".";
+  } catch (e) {
+    if (session !== courseSession) return;
+  }
+  disputing.delete(turnId);
+  redrawDispute(turnId, why);
 }
 function drawTurns(milestoneId) {
   const list = document.getElementById("tutor-turns");
@@ -2717,6 +2819,7 @@ async function restoreCourse(saved) {
     courseSession = saved.session_id;
     tutorTurns = sess.tutor_turns || {};
     helpState = sess.help || {};
+    disputes = sess.disputes || {}; disputing = new Set(); disputeNotes = {};
     passed = new Set(sess.passed_milestones || []);
     passing = {}; offered = {};
     (sess.passing_milestones || []).forEach(id => { passing[id] = true; });
@@ -2760,6 +2863,7 @@ async function openCourse(courseId) {
   ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
   tutorTurns = {};
   helpState = {};
+  disputes = {}; disputing = new Set(); disputeNotes = {};
   passed = new Set();
   passing = {}; offered = {};
   readRebuild({});

@@ -53,6 +53,7 @@ from src.harness import ExternalCallError, cost, events, tracing
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import configure_logging, log_turn, timed_turn
 from src.agent import giveaway, judge
+from src.agent.checks_out import leak_check
 from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
 from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn, teach_with_leak_check
@@ -1066,50 +1067,24 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
         if req.course_id != sess.get("course_id"):  # runs are saved by task id, per course
             raise HTTPException(status_code=409, detail="this session is for another course")
         _require_previous_passed(sess, course, milestone)
-    if not _run_slots.acquire(blocking=False):
-        raise HTTPException(status_code=429, detail="busy, try again")
     try:
-        submission = Submission(
-            id=str(uuid.uuid4()),
-            task_id=milestone.task.id,
-            learner_id=sess.get("user_id") or "anonymous",
-            content=req.code,
-            ts=datetime.now(timezone.utc),
-        )
-        # Model spend from this Run's box (via the gateway) belongs to this session and
-        # stops at what the session has left under its cap.
-        usd_left = PER_SESSION_USD_CAP - sess.get("cost_usd", 0.0)
-        with run_tokens.owned_by(session_id, usd_left) as owner:
-            try:
-                result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
-            except BaseException as e:
-                # The Run failed (no result to save below), but its box may already have
-                # spent through the gateway: charge the session and save it before raising.
-                spent = owner.settle()
-                if spent:
-                    sess["cost_usd"] = sess.get("cost_usd", 0.0) + spent
-                    _save_session(session_id, sess)
-                if isinstance(e, CourseError):
-                    raise HTTPException(status_code=404, detail=str(e))
-                if isinstance(e, RunUnavailable):  # sandbox down: say so; never run the code here
-                    events.failure("sandbox", "failed", e)
-                    raise HTTPException(status_code=503, detail=str(e))
-                raise
-            # settle(): a gateway call can outlive the box; wait for it to record its cost.
-            sess["cost_usd"] = sess.get("cost_usd", 0.0) + owner.settle()
-    finally:
-        _run_slots.release()
+        result = _sandbox_run(session_id, sess, course, milestone, req.code)
+    except CourseError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except RunUnavailable as e:  # sandbox down: say so; never run the code here
+        events.failure("sandbox", "failed", e)
+        raise HTTPException(status_code=503, detail=str(e))
 
     tests_passed, tests_total = _test_counts(result)
 
     if sess.get("kind") == "course":
         _course_piece(sess, milestone)  # before the count below: record_run adds this Run
     runs = sess.setdefault("runs", {})
-    entry = runs.setdefault(submission.task_id, {"count": 0})
+    entry = runs.setdefault(milestone.task.id, {"count": 0})
     entry["count"] += 1
     entry["last_result"] = result
     entry["last_code"] = req.code
-    sess["last_run_task"] = submission.task_id
+    sess["last_run_task"] = milestone.task.id
     if tests_total and tests_passed == tests_total:
         entry["passed_once"] = True  # the next milestone's help starts one rung lower (#132)
     if sess.get("teacher_state") is not None:
@@ -1136,6 +1111,40 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
     if first_time:
         sess["teacher_state"].record_built_alone()
     return answer
+
+
+def _sandbox_run(session_id: str, sess: dict, course: LoadedCourse, milestone, code: str):
+    """Run `code` against the milestone's tests in the sandbox, charging the session for any model
+    spend. Records nothing about the Run itself: that is the caller's choice (#134)."""
+    if not _run_slots.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="busy, try again")
+    try:
+        submission = Submission(
+            id=str(uuid.uuid4()),
+            task_id=milestone.task.id,
+            learner_id=sess.get("user_id") or "anonymous",
+            content=code,
+            ts=datetime.now(timezone.utc),
+        )
+        # Model spend from this Run's box (via the gateway) belongs to this session and
+        # stops at what the session has left under its cap.
+        usd_left = PER_SESSION_USD_CAP - sess.get("cost_usd", 0.0)
+        with run_tokens.owned_by(session_id, usd_left) as owner:
+            try:
+                result = course.check_submission(submission, milestone.id, runs=RUN_COUNT)
+            except BaseException:
+                # The Run failed (no result to save), but its box may already have spent
+                # through the gateway: charge the session and save it before raising.
+                spent = owner.settle()
+                if spent:
+                    sess["cost_usd"] = sess.get("cost_usd", 0.0) + spent
+                    _save_session(session_id, sess)
+                raise
+            # settle(): a gateway call can outlive the box; wait for it to record its cost.
+            sess["cost_usd"] = sess.get("cost_usd", 0.0) + owner.settle()
+    finally:
+        _run_slots.release()
+    return result
 
 
 def _rebuilding(sess: dict, milestone_id: str) -> bool:
@@ -1213,6 +1222,8 @@ def get_session(session_id: str):
                 "passing_milestones": _passing_milestones(sess, course),
                 "help": _help_view(sess, course),
                 "rebuild": sess.get("rebuild") or {},
+                "disputes": {tid: _dispute_view(d)["dispute"]
+                             for tid, d in (sess.get("disputes") or {}).items()},
                 "built_alone": sess.get("built_alone") or []}
     return {
         "piece": ts.piece_id if ts is not None else "",
@@ -1289,6 +1300,14 @@ def _tutor_context(course: LoadedCourse, milestone_id: str, entry: dict | None) 
     lines += [f"Failing: {name}: {error}" for name, error in list(errors.items())[:TUTOR_FAILURES]]
     lines.append("Latest code:\n" + redact(entry["last_code"]).text[:TUTOR_CODE_CHARS])
     return "\n".join(lines)
+
+
+def _shown_turn(turn: TeacherTurn) -> dict:
+    """What the page gets of a course tutor turn, with the id a Dispute points at (#134).
+
+    note and pattern are the teacher's private hunches: never sent to the page.
+    """
+    return {**turn.model_dump(mode="json", exclude={"note", "pattern"}), "id": uuid.uuid4().hex}
 
 
 def _keep_tutor_turns(sess: dict, milestone_id: str, turns: list[dict]) -> None:
@@ -1426,8 +1445,7 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
         turn = turn.model_copy(update={"rung": press})  # code sets the rung, not the model
         used = _help_entry(sess, milestone.id)["used"] + 1
         sess.setdefault("help", {})[milestone.id] = {"used": used, "rung": press}
-    # note and pattern are the teacher's private hunches: never sent to the page
-    shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
+    shown = _shown_turn(turn)
     _keep_tutor_turns(sess, milestone.id, asked + [{"role": "tutor", **shown}])
     _keep_hints(sess, milestone.id, tstate)
     # A fallback turn could not use tools, so review stays open across reloads (Codex on PR 205).
@@ -1516,7 +1534,7 @@ def _fail_turn(sess: dict, course: LoadedCourse, milestone, tstate: TeacherState
             events.failure("teacher_model", "fallback", e)  # the verdict still reaches the learner
         return None
     giveaway.later_reply(tstate)
-    shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
+    shown = _shown_turn(turn)
     _keep_tutor_turns(sess, milestone.id, [{"role": "tutor", **shown}])
     _keep_hints(sess, milestone.id, tstate)
     return shown
@@ -1590,6 +1608,120 @@ def _submit_locked(session_id: str, req: SubmitRequest, timing: dict):
     if verdict.passed:
         tstate.record_pass()
     return answer
+
+
+MAX_DISPUTE_NOTE = 300
+DISPUTE_UNCHECKED = "Couldn't check yet. Try again."
+# Shown instead of a ruling's reason that would give the fix away, or could not be checked.
+DISPUTE_SAFE_REASON = {"upheld": "The tutor was wrong here.", "stands": "The tutor's point stands."}
+
+
+class DisputeRequest(BaseModel):
+    milestone_id: str
+    turn_id: str = Field(min_length=1, max_length=MAX_ACTION_ID)
+    note: str | None = Field(default=None, max_length=MAX_DISPUTE_NOTE)
+
+
+@app.post("/agent/sessions/{session_id}/dispute")
+def agent_dispute(session_id: str, req: DisputeRequest, request: Request):
+    """The learner says a tutor claim is wrong: rerun their code, then the stronger model rules."""
+    with timed_turn("dispute") as timing, session_lock(session_id):
+        return _dispute_locked(session_id, req, request, timing)
+
+
+def _dispute_view(record: dict) -> dict:
+    return {"dispute": {k: record[k] for k in ("turn_id", "status", "reason")}}
+
+
+def _dispute_locked(session_id: str, req: DisputeRequest, request: Request, timing: dict):
+    sess = _load_session(session_id)
+    if sess is None:
+        raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+    if sess.get("kind") != "course":
+        raise HTTPException(status_code=409, detail="only a course session can dispute")
+    if _rebuilding(sess, req.milestone_id):
+        raise HTTPException(status_code=409, detail="hints locked")
+    decided = (sess.get("disputes") or {}).get(req.turn_id)
+    if decided is not None and decided["milestone_id"] == req.milestone_id:
+        timing["outcome"] = "replay"
+        return _dispute_view(decided)
+    turn = next((t for t in (sess.get("tutor_turns") or {}).get(req.milestone_id, [])
+                 if t.get("role") == "tutor" and t.get("id") == req.turn_id), None)
+    if turn is None:
+        raise HTTPException(status_code=404, detail="unknown tutor turn")
+    course = _course(sess["course_id"])
+    milestone = next((m for m in course.milestones if m.id == req.milestone_id), None)
+    if milestone is None:
+        raise HTTPException(status_code=404, detail=f"unknown milestone: {req.milestone_id}")
+    entry = (sess.get("runs") or {}).get(milestone.task.id)
+    if entry is None:
+        raise HTTPException(status_code=409, detail="run your code first")
+    if daily_budget_exhausted():
+        timing["outcome"] = "budget"
+        return budget_exhausted_response()
+    if sess.get("cost_usd", 0.0) >= PER_SESSION_USD_CAP:
+        timing["outcome"] = "budget"
+        return {"status": "session_budget_reached", "cost": _cost_summary(sess["cost_usd"])}
+    if not run_limiter.check(client_ip(request)):
+        raise HTTPException(status_code=429, detail="too many runs this hour")
+
+    claim = "\n".join(p for p in (turn.get("feedback"), turn.get("text")) if p)
+    note = redact(req.note or "").text
+    meter = cost.CostMeter()
+    step = "sandbox"
+    try:
+        # Not a Run: run count, last result, help and passing milestones stay as they were.
+        rerun = _sandbox_run(session_id, sess, course, milestone, entry["last_code"])
+        step = "judge"
+        code = redact(entry["last_code"]).text
+        with cost.use_meter(meter):
+            ruling = judge.rule_dispute(claim, note, code, rerun)
+            status = "upheld" if ruling.upheld else "stands"
+            reason = redact(ruling.reason).text
+            rung = max(1, _help_entry(sess, milestone.id)["rung"])
+            if leak_check(reason, code, rung).blocked:  # also blocked when Jev is down
+                reason = DISPUTE_SAFE_REASON[status]
+    except HTTPException:
+        raise
+    except Exception as e:
+        # Nothing was decided: keep only the spend, so a later press tries again.
+        sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+        try:
+            _save_session(session_id, sess)
+        except StoreUnavailable:
+            raise HTTPException(status_code=503, detail=SAVING_DOWN)
+        if isinstance(getattr(e, "cause", e), BudgetExceeded):
+            timing["outcome"] = "budget"
+            return budget_exhausted_response()
+        events.failure(step, "failed", e)
+        return _dispute_view({"turn_id": req.turn_id, "status": "open", "reason": DISPUTE_UNCHECKED})
+
+    sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+    record = {
+        "turn_id": req.turn_id,
+        "milestone_id": milestone.id,
+        "status": status,
+        "reason": reason,
+        "claim": claim,
+        "note": note,
+        "code": code,
+        "last_result": entry["last_result"].model_dump(),
+        "rerun": rerun.model_dump(),
+    }
+    sess.setdefault("disputes", {})[req.turn_id] = record
+    # The reason is tutor text the learner reads, so the rebuild copy check covers it (#133).
+    sess.setdefault("tutor_shown", {}).setdefault(milestone.id, []).append(record["reason"])
+    try:
+        _save_session(session_id, sess)  # first, so a store problem logs no tutor error
+    except StoreUnavailable:
+        raise HTTPException(status_code=503, detail=SAVING_DOWN)
+    if sess.get("user_id"):
+        try:
+            EvidenceStore().add_dispute(sess["user_id"], milestone.id, milestone.task.skill_ids,
+                                        req.turn_id, ruling.upheld)
+        except OSError as e:
+            events.failure("evidence", "failed", e)  # the ruling is saved; the learner still sees it
+    return _dispute_view(record)
 
 
 def _no_chat_for_course(session_id: str) -> None:

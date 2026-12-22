@@ -306,3 +306,9 @@ How to use it:
 - replaces: none
 - affects: `src/agent/giveaway.py`, `src/agent/` (`teacher`, `checks_out`), `src/harness/traces.py`, `src/server/` (`app`, `panel`, `admin.html`), `evals/giveaway_agreement.py`
 - why: In plain words: a tutor that hands over the fix raises no error, so nobody knew how often it happened. Our own scorer asks Jev the live check's question in the background and reuses the live result when there is one. It works without LangSmith; a hosted evaluator may cost money. The background call is left out of the request's trace, so it adds no time or steps to the request. The panel says the rate is not checked against people until it has been compared with 30 or more hand-labelled replies. A reply that gave it away is marked in words.
+
+## D-050 · Dispute a tutor turn: a quiet link, and the verdict sits on that turn
+- date: 2026-12-22 · status: active · source: owner (story #134, no mockup)
+- replaces: none
+- affects: `docs/visual/index.html`
+- why: In plain words: when the tutor is wrong you can say so right there. Each tutor turn has an underlined "Dispute" link, not a button block, so it stays quiet. It opens a one-line note and Send inside the turn, then reads "Checking…". An upheld turn is struck through, its bar turns chalk and "You're right: the tutor was wrong" shows in chalk. Otherwise "The tutor's point stands" shows in white with the reason. Decided turns keep the verdict after a reload. It is hidden with the rest of the tutor while rebuilding alone.

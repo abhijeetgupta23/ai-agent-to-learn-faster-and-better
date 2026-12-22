@@ -31,7 +31,7 @@ PARTS = {
 _EVENT_PART = {
     "browser": "page", "request": "page", "input_check": "safety", "teacher_model": "teacher",
     "teacher_gate": "teacher", "leak_check": "giveaway", "sandbox": "run", "judge": "reviewer",
-    "pressure_check": "reviewer", "session_store": "storage", "learner_history": "storage",
+    "pressure_check": "reviewer", "session_store": "storage", "learner_history": "storage", "evidence": "storage",
     "teacher_tools": "teacher", "giveaway_score": "giveaway",
 }
 _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
@@ -48,7 +48,8 @@ _LABELS = {
     "pressure_check": "Pressure check", "judge_scorer": "Reviewer",
     "judge_stronger": "Stronger reviewer", "judge": "Reviewer", "session_store": "Saved work",
     "browser": "Learner's page", "request": "Request", "gateway": "Project code's model call",
-    "giveaway_score": "Scoring the reply", "learner_history": "Saved work, past pieces", "teacher_tools": "Tutor's tools",
+    "giveaway_score": "Scoring the reply", "learner_history": "Saved work, past pieces",
+    "evidence": "Learning record", "teacher_tools": "Tutor's tools",
     "teacher_tool": "Tutor's tools", "tool": "Tutor asked for an unknown tool",
     "tool:latest_run": "Tutor looked at the latest Run",
     "tool:latest_code": "Tutor looked at the latest code",
