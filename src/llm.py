@@ -399,12 +399,52 @@ def ping(model: str) -> str:
     return text.strip()
 
 
+TEACHER_PING_MAX_TOKENS = 256  # not PING_MAX_TOKENS: a reasoning model spends a few tokens before any text
+
+
+def ping_jev() -> None:
+    """Ask Jev one tiny question; raises JevError on failure."""
+    from src.schemas import MethodQuestion
+
+    ask_jev("print('hi')", [MethodQuestion(
+        id="ping", question="Does this code print something?", wrong_answer="no",
+        yes_means="it prints", no_means="it prints nothing")])
+
+
+def teacher_model_id() -> str:
+    """The model id the teacher uses first."""
+    provider = (os.environ.get("ADAPTIVE_LEARNING_TEACHER_PROVIDER") or TEACHER_DEFAULT_PROVIDER).lower()
+    return (os.environ.get("ADAPTIVE_LEARNING_TEACHER_MODEL")
+            or TEACHER_DEFAULT_MODELS.get(provider, TEACHER_DEFAULT_MODEL))
+
+
+def ping_teacher() -> str:
+    """Say "hi" to the teacher's main model (never the backup), built as the teacher builds it.
+    Recorded in the daily spend. Returns the reply text; raises on failure."""
+    model = teacher_chat_model().bind(max_tokens=TEACHER_PING_MAX_TOKENS)
+    reply = call_with_retries(lambda: model.invoke("Reply with one word: hi"), label="llm:ping_teacher")
+    meta = getattr(reply, "usage_metadata", None) or {}
+    cost.record(teacher_model_id(), {"input_tokens": meta.get("input_tokens", 0),
+                                     "output_tokens": meta.get("output_tokens", 0)})
+    content = reply.content
+    if isinstance(content, list):
+        content = "".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in content)
+    return content.strip()
+
+
 def ping_error_class(exc: Exception) -> str:
     """
     A safe label for why a ping failed. Never the provider's text, which can echo
     request details: only the exception type and HTTP status are read.
     """
     cause = getattr(exc, "cause", exc)
+    if isinstance(cause, JevError):
+        # With no key at all, whatever Jev raised is that. Otherwise label the SDK error underneath.
+        if not any(os.environ.get(k, "").strip() for k in ("TYPESAFE_API_KEY", "OPENROUTER_API_KEY")):
+            return "missing_key"
+        cause = cause.__cause__ or cause
+    if isinstance(cause, ConfigError):
+        return "missing_key"
     status = getattr(cause, "status_code", None)
     if isinstance(cause, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)) or status in (401, 403):
         return "auth"

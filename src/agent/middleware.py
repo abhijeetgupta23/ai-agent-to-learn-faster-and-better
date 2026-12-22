@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from src.agent.gate import check_turn
 from src.agent.skills import STAGE_SKILL, SkillRefused, compose_prompt, load_skills, request_skill
 from src.agent.teacher_state import TeacherState
-from src.harness import cost
+from src.harness import cost, events
 from src.harness.timing import timed
 from src.schemas import TEXT_MAX_WORDS, GateLog, TeacherAction, TeacherTurn
 
@@ -199,21 +199,27 @@ class GateMiddleware(AgentMiddleware):
             note["outcome"] = "rejected"
         return turn, request, after
 
+    def _give_up(self, start: int) -> ModelResponse:
+        """SAFE_TURN, recorded with the gate that rejected each attempt of this call."""
+        gates = ", ".join(g.gate for g in self._state.gate_log[start:])
+        events.record("teacher_gate", "fallback", "AttemptsExhausted", gates)
+        return self._final(SAFE_TURN)
+
     def wrap_model_call(self, request, handler):
-        attempt, loaded = 1, []
+        attempt, loaded, start = 1, [], len(self._state.gate_log)
         while attempt <= MAX_ATTEMPTS:
             with self._timed(request) as note:
                 turn, request, attempt = self._answer(note, request, handler(request), attempt, loaded)
             if turn:
                 return self._final(turn)
-        return self._final(SAFE_TURN)
+        return self._give_up(start)
 
     async def awrap_model_call(self, request, handler):
-        attempt, loaded = 1, []
+        attempt, loaded, start = 1, [], len(self._state.gate_log)
         while attempt <= MAX_ATTEMPTS:
             with self._timed(request) as note:
                 resp = await handler(request)
                 turn, request, attempt = self._answer(note, request, resp, attempt, loaded)
             if turn:
                 return self._final(turn)
-        return self._final(SAFE_TURN)
+        return self._give_up(start)

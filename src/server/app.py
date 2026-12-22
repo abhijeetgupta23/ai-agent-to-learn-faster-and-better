@@ -32,14 +32,16 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.checks import RunUnavailable
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
-from src.harness import ExternalCallError, cost
+from src.harness import ExternalCallError, cost, events
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import configure_logging, log_turn, timed_turn
 from src.agent import judge
@@ -119,17 +121,53 @@ app.include_router(make_ops_router())  # GET /ops/llm-check, the uptime job's mo
 
 @app.middleware("http")
 async def log_server_errors(request: Request, call_next):
-    """Record every 5xx and unhandled exception for the uptime check (src/server/errors.py)."""
-    try:
-        response = await call_next(request)
-    except Exception as e:
-        ERRORS.record(request.url.path, 500, type(e).__name__)
-        raise
-    # The model check reports its own failures to the uptime job; logging them too would
-    # turn one blip that passed on retry into a failed errors_6h check for six hours.
-    if response.status_code >= 500 and request.url.path != OPS_CHECK_PATH:
-        ERRORS.record(request.url.path, response.status_code, "http")
-    return response
+    """Give the request its trace id (src/harness/events.py), and record every 5xx and unhandled
+    exception for the uptime check (src/server/errors.py).
+
+    Added last, so it is the outermost middleware: a 401 gets a trace id too. The scope is set
+    before call_next, so the route, its threads and its streamed reply all see it."""
+    with events.scope(path=request.url.path):
+        request.state.trace_id = events.trace_id()  # a client's X-Trace-Id is never read
+        try:
+            response = await call_next(request)
+        except Exception as e:
+            ERRORS.record(request.url.path, 500, type(e).__name__)
+            if request.url.path != OPS_CHECK_PATH:
+                _record_failure(e)
+            raise
+        # The model check reports its own failures to the uptime job; logging them too would
+        # turn one blip that passed on retry into a failed errors_6h check for six hours.
+        if response.status_code >= 500 and request.url.path != OPS_CHECK_PATH:
+            ERRORS.record(request.url.path, response.status_code, "http")
+            if not events.failed_recorded():  # a 5xx nobody explained
+                events.record("request", "failed", f"HTTP{response.status_code}")
+        response.headers["X-Trace-Id"] = events.trace_id()
+        return response
+
+
+@app.exception_handler(Exception)
+def unhandled_error_handler(request: Request, exc: Exception):
+    """The plain 500 the server would send anyway, built here so it carries the trace id."""
+    return PlainTextResponse(
+        "Internal Server Error", status_code=500, headers={"X-Trace-Id": request.state.trace_id})
+
+
+def _record_failure(exc: BaseException) -> None:
+    """A `failed` row for an error the learner is sent (#196), unless this request has one already.
+    A spend cap is not a failure."""
+    if events.failed_recorded() or isinstance(getattr(exc, "cause", exc), BudgetExceeded):
+        return
+    events.failure("session_store" if isinstance(exc, StoreUnavailable) else "request", "failed", exc)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error_handler(request: Request, exc: StarletteHTTPException):
+    """A 5xx raised by a route: record the error it was raised from. A 4xx is not a failure."""
+    if exc.status_code >= 500:
+        _record_failure(exc.__context__ or exc)
+    return await http_exception_handler(request, exc)
+
+
 TUTOR_BUSY = "The tutor is busy right now. Try again in a minute."
 store = MemoryStore()
 rate_limiter = RateLimiter()
@@ -142,6 +180,7 @@ def external_call_error_handler(request, exc: ExternalCallError):
     502 instead of an opaque 500. The SSE path handles this inline instead
     (an error event mid-stream), since headers are already sent by then.
     """
+    _record_failure(exc)
     return JSONResponse(status_code=502, content=exc.to_payload())
 
 # Visual demo — see docs/visual/index.html. Mount at /visual.
@@ -319,7 +358,8 @@ class RespondRequest(BaseModel):
 @app.get("/health")
 def health():
     # errors_6h: server errors in the last 6 hours; the 6-hourly uptime check alerts on > 0.
-    return {"status": "ok", "errors_6h": ERRORS.count_since(6)}
+    # Failures that looked like normal replies are only in the event store (#196).
+    return {"status": "ok", "errors_6h": ERRORS.count_since(6) + events.EVENTS.count_failed_since(6)}
 
 
 @app.get("/graphs")
@@ -768,13 +808,16 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                     "cost": _cost_summary(session_meter.total_usd),
                 },
             )
-        except StoreUnavailable:
+        except StoreUnavailable as e:
+            _record_failure(e)
             ERRORS.record(stream_path, 503, "StoreUnavailable")
             yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
         except ExternalCallError as e:
+            _record_failure(e)
             ERRORS.record(stream_path, 502, type(e).__name__)
             yield _sse_event("error", {**e.to_payload(), "message": TUTOR_BUSY})
         except Exception as e:
+            _record_failure(e)
             ERRORS.record(stream_path, 500, type(e).__name__)
             yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
 
@@ -908,6 +951,7 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
                 if isinstance(e, CourseError):
                     raise HTTPException(status_code=404, detail=str(e))
                 if isinstance(e, RunUnavailable):  # sandbox down: say so; never run the code here
+                    events.failure("sandbox", "failed", e)
                     raise HTTPException(status_code=503, detail=str(e))
                 raise
             # settle(): a gateway call can outlive the box; wait for it to record its cost.
@@ -1120,6 +1164,7 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
             timing["outcome"] = "budget"
             return budget_exhausted_response()
         if isinstance(e, ExternalCallError):
+            _record_failure(e)
             return JSONResponse(status_code=502, content={**e.to_payload(), "message": TUTOR_BUSY})
         raise
 
@@ -1206,6 +1251,8 @@ def _fail_turn(sess: dict, course: LoadedCourse, milestone, tstate: TeacherState
         )
     except Exception as e:
         ERRORS.record("/agent/sessions/submit", 502, type(e).__name__)
+        if not isinstance(e, BudgetExceeded):
+            events.failure("teacher_model", "fallback", e)  # the verdict still reaches the learner
         return None
     shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
     _keep_tutor_turns(sess, milestone.id, [{"role": "tutor", **shown}])
@@ -1254,6 +1301,7 @@ def _submit_locked(session_id: str, req: SubmitRequest, timing: dict):
     except judge.JudgeUnavailable as e:
         # Nothing was judged: keep only the spend. The action id is not claimed.
         log.warning("submit not judged: %s", e.verdict.steps[-1] if e.verdict.steps else "")
+        events.failure("judge", "failed", e)
         sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
         try:
             _save_session(session_id, sess)
@@ -1350,7 +1398,8 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                             _save_session(session_id, sess)
                         except StoreUnavailable:
                             pass  # the turn reports its own error when it can
-            except StoreUnavailable:
+            except StoreUnavailable as e:
+                _record_failure(e)
                 ERRORS.record("/agent/sessions/respond_stream", 503, "StoreUnavailable")
                 yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
 
@@ -1517,13 +1566,16 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 "turn_done",
                 {"status": "awaiting_learner", "cost": _cost_summary(sess["cost_usd"])},
             )
-        except StoreUnavailable:
+        except StoreUnavailable as e:
+            _record_failure(e)
             ERRORS.record(stream_path, 503, "StoreUnavailable")
             yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
         except ExternalCallError as e:
+            _record_failure(e)
             ERRORS.record(stream_path, 502, type(e).__name__)
             yield _sse_event("error", {**e.to_payload(), "message": TUTOR_BUSY})
         except Exception as e:
+            _record_failure(e)
             ERRORS.record(stream_path, 500, type(e).__name__)
             yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
 

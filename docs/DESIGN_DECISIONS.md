@@ -264,3 +264,9 @@ How to use it:
 - replaces: the one-tap "I've got it" self-report on reading and dialogue lessons (#161)
 - affects: `src/server/app.py`, `src/agent/judge.py`, `src/agent/guard_in.py`
 - why: In plain words: saying "I've got it" no longer proves anything. The tutor asks one question, and a hidden judge reads the typed answer; a pass marks the concept mastered and moves on, a fail says what is missing. A typed "I've got it" before any question is asked goes to the tutor and records nothing. Quizzes and lessons without check criteria move on as before.
+
+## D-043 · Every hidden failure is written down with its real reason
+- date: 2026-12-22 · status: active · source: owner (story #196)
+- replaces: "class name only" for failure reasons (`errors.jsonl` itself is unchanged)
+- affects: `src/harness/events.py`, `src/server/app.py`, `src/server/gateway.py`, `src/agent/` (`guard_in`, `middleware`, `teacher`, `checks_out`), `src/llm.py`, `src/server/ops_check.py`
+- why: In plain words: a friendly line used to hide why something broke, so the error count stayed at zero. Now each failure saves its step, real reason and a trace id, and the 6-hourly check sees it. Each row is recorded where the error is swallowed; the learner sees the same text as before. The message is kept (keys blanked, redacted, 300 characters) because the reason is the point; `/health` still shows only a number. A spend cap and a 4xx are not failures. The Jev and teacher checks run with the other model checks; the teacher ping allows 256 output tokens, so a reasoning model is not reported as empty.

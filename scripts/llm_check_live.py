@@ -3,7 +3,7 @@
     OPS_CHECK_TOKEN=... python scripts/llm_check_live.py https://adaptive-learning-2.fly.dev
 
 Calls GET /ops/llm-check (src/server/ops_check.py), which says "hi" to every model ID
-production uses, with the server's own keys. On a failure it waits a minute and tries
+production uses, plus Jev and the teacher's model, with the server's own keys. On a failure it waits a minute and tries
 once more, so one provider blip doesn't email the owner; a second failure exits 1.
 Prints one line per failing model with an error class. Never prints the token.
 Standard library only.

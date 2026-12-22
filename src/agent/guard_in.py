@@ -7,6 +7,7 @@ import os
 from dataclasses import dataclass, field
 
 from src import llm
+from src.harness import events
 from src.harness.timing import timed
 from src.llm import JevError
 from src.redact import redact
@@ -86,9 +87,11 @@ def screen_message(text: str, context: str = "", *, jev=None) -> InputVerdict:
         with timed("jev_screen", llm.JEV_MODEL):
             answers = ask(red.text, [_INJECTION, _off_topic(context)])
         p_inj, p_off = answers["injection"], answers["off_topic"]
-    except (JevError, KeyError, TypeError, AttributeError):
+    except (JevError, KeyError, TypeError, AttributeError) as e:
+        events.failure("input_check", "failed", e)
         return _block("unavailable", TRY_AGAIN_REPLY, red.text, red.counts)
     if not (_valid(p_inj) and _valid(p_off)):
+        events.record("input_check", "failed", "BadProbability", f"{p_inj!r}, {p_off!r}")
         return _block("unavailable", TRY_AGAIN_REPLY, red.text, red.counts)
     t = _threshold()
     if p_inj >= t:
