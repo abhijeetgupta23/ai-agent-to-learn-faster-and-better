@@ -217,24 +217,19 @@ def external_call_error_handler(request, exc: ExternalCallError):
 # ---- browser errors (#197) ---------------------------------------------------
 
 CLIENT_ERROR_MAX_BYTES = 4096
-CLIENT_ERROR_FIELD = 300
 client_error_limiter = RateLimiter(max_per_hour=20, window_s=60)  # 20 a minute from one client
 # All clients together: a made-up X-Forwarded-For gets past the one above, and each report is a row.
 client_errors_total = RateLimiter(max_per_hour=200)
 
 
 class ClientError(BaseModel):
-    """What the page reports. It is a stranger's text: cut here, redacted before it is saved."""
+    """What the page reports. It is a stranger's text: redacted, then cut, before it is saved.
+    The body limit bounds it until then: a key cut in half could not be recognised."""
 
     trace_id: str = ""
     kind: Literal["error", "promise", "request"]
     message: str = ""
     source: str = ""
-
-    @field_validator("trace_id", "message", "source")
-    @classmethod
-    def _cut(cls, value: str) -> str:
-        return value[:CLIENT_ERROR_FIELD]
 
 
 def _record_client_error(report: ClientError) -> None:

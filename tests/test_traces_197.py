@@ -814,3 +814,12 @@ def test_every_tutor_tool_call_is_a_step_of_the_loop_with_its_answer(traces):
     assert MARK in got[0][1]["gen_ai.prompt"] and "has not passed" in got[1][1]["gen_ai.completion"]
     assert "gen_ai.request.model" not in got[0][1]
     assert MARK not in dump(traces.spans())
+
+
+def test_a_key_that_crosses_the_300_character_cut_of_a_browser_message_is_blanked(traces, log, monkeypatch):
+    """Cut first, half the key would no longer be recognised (Codex on PR 206)."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "zq" * 30)
+    for before in (240, 270, 295):
+        assert report(message="m " * (before // 2) + "zq" * 30, source="").status_code == 204
+    details = [r["detail"] for r in rows(log)]
+    assert len(details) == 3 and not any("zq" in d or len(d) > 300 for d in details)
