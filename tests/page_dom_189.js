@@ -126,7 +126,10 @@ async function fetch(url, opts = {}) {
   calls.push({ url, method, body });
   if (server.routes) return routed(url, method);
   let status = 200, data = null;
-  if (/\/action$/.test(url)) { data = server.run; status = server.runStatus || 200; }  // #132
+  if (/\/agent\/checkins(\?|$)/.test(url)) data = server.checkins || { checkins: [] };  // #135
+  else if (/\/agent\/checkins\/[^/]+\/question$/.test(url)) { data = server.checkin_question; status = server.checkin_question_status || 200; }
+  else if (/\/agent\/checkins\/[^/]+\/answer$/.test(url)) { data = server.checkin_answer; status = server.checkin_answer_status || 200; }
+  else if (/\/action$/.test(url)) { data = server.run; status = server.runStatus || 200; }  // #132
   else if (/\/tutor$/.test(url)) {
     const set = server.tutor || { feedback: "", action: "ask", rung: 1, text: "ok", cost: {} };
     data = Array.isArray(set) ? (set.length > 1 ? set.shift() : set[0]) : set;  // one reply per call
@@ -141,7 +144,7 @@ async function fetch(url, opts = {}) {
   else if (/\/rebuild$/.test(url)) data = { rebuild: { [body.milestone_id]: { active: body.action === "start" } }, built_alone: (server.session || {}).built_alone || [] };  // #133
   else if (method === "POST" && /\/courses\/[^/]+\/sessions$/.test(url)) data = { session_id: "sid1" };
   else if (/\/courses\/[^/]+$/.test(url)) data = server.view;
-  else if (/\/courses$/.test(url)) data = { courses: [] };
+  else if (/\/courses$/.test(url)) data = { courses: server.courses || [] };
   else if (/\/agent\/sessions\/[^/]+$/.test(url)) data = server.session;
   else status = 404;
   return { ok: status < 300, status, headers: { get: () => null }, json: async () => data || {}, text: async () => JSON.stringify(data || {}) };
