@@ -13,15 +13,19 @@ from src.redact import redact
 from src.schemas import CheckinQuestion, CheckinVerdict, MasteryLog
 
 
-def write_question(concept_ids: list[str]) -> str:
-    """One fresh question; any failure, including a reply that is not the JSON, raises."""
+def write_question(concept_ids: list[str], title: str = "", done_looks_like: str = "") -> str:
+    """One fresh question; any failure, including a reply that is not the JSON, raises.
+
+    `title` and `done_looks_like` are the piece's public text (never its tests or solution)."""
     system = (
         "You write one short question that checks, days after a lesson, whether a learner who "
         "codes still understands some concepts. Ask them to explain or apply the ideas in a few "
-        "sentences. Do not include hints or the answer. Reply with one JSON object: "
+        "sentences. When the piece they built is given, ask about that work. Do not include hints or the answer. Reply with one JSON object: "
         '{"question": "<the question>"}.'
     )
     user = f"Concepts: {', '.join(concept_ids)}"
+    if title:
+        user += f"\nPiece they built: {title}\nDone looks like: {done_looks_like}"
     return judge._reply_json(judge._stronger_model(), system, user, CheckinQuestion).question
 
 

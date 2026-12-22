@@ -1755,6 +1755,22 @@ def _due_checkin(store: EvidenceStore, user: str, piece_id: str, at: datetime) -
     return found
 
 
+def _public_piece(piece_id: str) -> dict:
+    """The piece's title and "done looks like" from a course's public view; empty for a map lesson."""
+    for folder in sorted(COURSES_DIR.iterdir()) if COURSES_DIR.is_dir() else []:
+        if not (folder / "course.json").is_file():
+            continue
+        try:
+            view = _course(folder.name).public_view()
+        except Exception as e:  # one broken course folder must not stop a check-in
+            events.failure("grader", "course_unreadable", e)
+            continue
+        for m in view["milestones"]:
+            if m["id"] == piece_id:
+                return {"title": m["title"], "done_looks_like": m["brief"]["done_looks_like"]}
+    return {}
+
+
 def _grader_failed(e: Exception):
     """Nothing was decided and nothing is written: the check-in stays due."""
     if isinstance(getattr(e, "cause", e), BudgetExceeded):
@@ -1780,7 +1796,7 @@ def checkin_question(piece_id: str, req: CheckinRequest):
             if daily_budget_exhausted():
                 return budget_exhausted_response()
             try:
-                question = grader.write_question(due.concept_ids)
+                question = grader.write_question(due.concept_ids, **_public_piece(piece_id))
                 store.save_question(req.user_id, SavedQuestion(
                     piece_id=piece_id, due_at=due.due_at, question=question))
             except Exception as e:
