@@ -3020,14 +3020,12 @@ async function restoreCourse(saved) {
     const want = saved.milestone_id || sess.milestone_id;
     ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
     const at = Math.max(0, view.milestones.findIndex(m => m.id === want));
-    enterCourseScreen(at);
-    // Questions the grader couldn't write last time come back on a reload too (Codex, PR 223).
+    // Questions the grader couldn't write last time come back on a reload too, before the
+    // editor opens, so no typing is lost under them (Codex, PR 223).
     const asked = await placementReply(saved.course_id, "questions", {});
     if (gen !== restoreGen) return;
-    if (asked && !asked.done && asked.questions && asked.questions.length) {
-      document.getElementById("work").hidden = true;
-      askPlacement(saved.course_id, at, asked.questions);
-    }
+    if (asked && !asked.done && asked.questions && asked.questions.length) askPlacement(saved.course_id, at, asked.questions);
+    else enterCourseScreen(at);
   } catch (e) {
     if (gen !== restoreGen) return;
     const hint = document.querySelector("#learn-view .hint");
@@ -3420,7 +3418,7 @@ async function backToPiece() {
     const restoring = restoreCourse({ course_id: piece.courseId, session_id: kept, milestone_id: piece.id });
     const gen = restoreGen;
     await restoring;
-    if (gen !== restoreGen || !byId("work").hidden) return;
+    if (gen !== restoreGen || !byId("work").hidden || !byId("placement").hidden) return; // restored (#209: maybe asking first)
   }
   await openCourse(piece.courseId, piece.index);
 }

@@ -130,6 +130,7 @@ async function fetch(url, opts = {}) {
   else if (/\/agent\/checkins\/[^/]+\/question$/.test(url)) { data = server.checkin_question; status = server.checkin_question_status || 200; }
   else if (/\/agent\/checkins\/[^/]+\/answer$/.test(url)) { data = server.checkin_answer; status = server.checkin_answer_status || 200; }
   else if (/\/courses\/[^/]+\/placement\/questions$/.test(url)) {  // #209; default: already placed
+    if (server.placement_hold) await new Promise(r => { sandbox.releasePlacement = r; });  // a slow grader
     data = server.placement_questions || { done: true, questions: [] };
     status = server.placement_questions_status || 200;
   }
@@ -197,6 +198,7 @@ const page = {
   calls, tick, document, event,
   release: async () => { sandbox.releaseDispute(); await tick(); },  // #134: let a held reply through
   releaseRun: async () => { if (sandbox.releaseRun) { sandbox.releaseRun(); sandbox.releaseRun = null; } await tick(); },  // #131
+  releasePlacement: async () => { if (sandbox.releasePlacement) { sandbox.releasePlacement(); sandbox.releasePlacement = null; } await tick(); },  // #209
   storage: () => Object.fromEntries(storage),
   // the text a learner can see under #id: hidden branches left out (#133)
   visible: id => {

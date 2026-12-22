@@ -51,3 +51,44 @@ def test_the_help_line_shows_the_servers_next_rung():
              "help": {"order_status_tool": {"used": 0, "rung": 0, "rung_name": "", "runs": 1,
                                             "next": "point"}}})
     assert "Next press: point" in got["line"]
+
+
+@node
+def test_a_reload_keeps_the_editor_closed_until_the_questions_are_settled():
+    got = play("""
+    for (let i = 0; i < 6; i++) await page.tick();
+    const during = page.shown("work");
+    await page.releasePlacement();
+    for (let i = 0; i < 4; i++) await page.tick();
+    return { during, text: page.visible() };
+    """, storage={"lf_learner_id": "learner-209",
+                  "lf_course_session": '{"course_id": "support_bot", "session_id": "sid1"}'},
+        session=SESSION, placement_hold=True,
+        placement_questions={"done": False, "questions": QUESTIONS})
+    assert got["during"] is False
+    assert "QUESTION_209_1" in got["text"]
+
+
+@node
+def test_back_from_a_missed_checkin_keeps_the_restored_session_while_asking():
+    import json
+
+    from test_checkin_135_page import HELPERS as CHECKIN_HELPERS
+    from test_checkin_135_page import PIECE, TITLE
+    got = play(f"const TITLE = {json.dumps(TITLE)};" + CHECKIN_HELPERS + """
+    await openCard();
+    await send("no idea");
+    const back = clickable().find(b => /go back/i.test(b.textContent));
+    back.click();
+    for (let i = 0; i < 8; i++) await page.tick();
+    return { made: posted("/sessions").length, text: page.visible() };
+    """, storage={"lf_learner_id": "learner-135", "lf_course_sessions": '{"support_bot": "sid1"}'},
+        checkins={"checkins": [{"piece_id": PIECE, "concept_ids": ["tool_routing"],
+                                "due_at": "2026-01-01T00:00:00+00:00"}]},
+        checkin_question={"question": "Q"},
+        courses=[{"id": "support_bot", "title": "Build a support bot's tools"}],
+        session={**SESSION, "milestone_id": PIECE},
+        checkin_answer={"passed": False, "reason": "R", "back_to": PIECE},
+        placement_questions={"done": False, "questions": QUESTIONS})
+    assert got["made"] == 0
+    assert "QUESTION_209_1" in got["text"]
