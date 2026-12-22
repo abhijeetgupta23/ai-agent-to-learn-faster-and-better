@@ -1046,7 +1046,9 @@ def _help_view(sess: dict, course: LoadedCourse) -> dict:
         entry = _help_entry(sess, m.id)
         name = HELP_RUNGS[entry["rung"] - 1] if entry["rung"] else ""
         view[m.id] = {"used": entry["used"], "rung": entry["rung"], "rung_name": name,
-                      "runs": _run_count(sess, m)}
+                      "runs": _run_count(sess, m),
+                      # The next press's rung, placement included, so the page never guesses (Codex, PR 223).
+                      "next": HELP_RUNGS[_next_rung(sess, course, m) - 1]}
     return view
 
 
@@ -1121,6 +1123,7 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
     }
     if sess.get("kind") == "course":
         answer["guess_right"] = _keep_run(sess, course, milestone, result, req.guess)
+        answer["help"] = _help_view(sess, course)  # help unlocks with this Run, at the right rung
     first_time = False
     if _rebuilding(sess, milestone.id):
         copied = _copies_tutor(sess, milestone, req.code)

@@ -2702,6 +2702,8 @@ async function submitWork() {
 }
 // What the next press opens, by the server's rule: one up, else one below the previous milestone's reach.
 function nextRungName() {
+  const told = (helpState[(courseView.milestones[msIndex] || {}).id] || {}).next;
+  if (told) return told; // the server's answer counts placement (#209)
   const reached = (i) => (helpState[(courseView.milestones[i] || {}).id] || {}).rung || 0;
   const here = reached(msIndex);
   const next = here ? Math.min(HELP_RUNGS.length, here + 1) : Math.max(1, reached(msIndex - 1) - 1);
@@ -3017,7 +3019,15 @@ async function restoreCourse(saved) {
     runCharts = sess.charts || {};
     const want = saved.milestone_id || sess.milestone_id;
     ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
-    enterCourseScreen(Math.max(0, view.milestones.findIndex(m => m.id === want)));
+    const at = Math.max(0, view.milestones.findIndex(m => m.id === want));
+    enterCourseScreen(at);
+    // Questions the grader couldn't write last time come back on a reload too (Codex, PR 223).
+    const asked = await placementReply(saved.course_id, "questions", {});
+    if (gen !== restoreGen) return;
+    if (asked && !asked.done && asked.questions && asked.questions.length) {
+      document.getElementById("work").hidden = true;
+      askPlacement(saved.course_id, at, asked.questions);
+    }
   } catch (e) {
     if (gen !== restoreGen) return;
     const hint = document.querySelector("#learn-view .hint");
@@ -3188,6 +3198,7 @@ async function runCode() {
     if (gen !== runGen) return; // the learner left this course or milestone while it ran
     if (!resp.ok) throw new Error("status " + resp.status);
     const d = await resp.json();
+    if (d.help && session === courseSession) { helpState = d.help; showHelp(); } // its next rung
     if (gen !== runGen) return;
     markGuess(guess, d);
     const failed = new Map();
