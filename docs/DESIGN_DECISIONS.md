@@ -276,3 +276,9 @@ How to use it:
 - replaces: the opt-in `LANGSMITH_TRACING` wrap in `src/llm.py`
 - affects: `src/harness/tracing.py`, `src/harness/timing.py`, `src/harness/events.py`, `src/server/app.py`, `src/agent/`, `docs/visual/index.html`, `DEPLOY.md`
 - why: In plain words: each part knew a piece of what happened; now one tracking number joins them. OpenTelemetry with no vendor SDK. Logfire gets every step without text (attributes are an allow-list); LangSmith gets only the two agent loops, with redacted text, while the owner is the only tester (P-19). LangChain's own tracing is forced off so nothing goes out unredacted. The page reports its errors to `POST /client-errors`, recorded as `fallback` so strangers can't set off the uptime email. A missing key sends nothing; export runs in the background. LangSmith Engine stays off (billed per run). No switch.
+
+## D-046 · The private panel is a drawn map, a list of requests and one request's steps
+- date: 2026-12-22 · status: active · source: owner (story #198)
+- replaces: none (the plain sign-in page from step 2 is replaced by this page)
+- affects: `src/server/admin.html`
+- why: In plain words: "is it working, and if not why?" should be answered without matching four websites by hand. A sentence says it, a map of the real parts shows where (a word under each part as well as colour), and picking a request lights its path and lists its steps with the raw reason beside a plain sentence. The mockup's "Reply shown" box is left out: nothing measures it. On a phone the map is redrawn in three columns without the words on the lines, so nothing scrolls sideways. Unlit parts dim their icons and lines only, so every word stays readable. No trace link means the trace number and a copy button.
