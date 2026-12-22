@@ -49,6 +49,8 @@ from src.agent.autonomous import _execute_tool, kickoff_message, observation_mes
 from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn, teach_with_leak_check
 from src.agent.teacher_state import TeacherState
+from src.agent.tools import RUN_COUNT
+from src.agent.tools import test_counts as _test_counts
 from src.llm import ConfigError, thinking_sink
 from src.redact import redact
 from src.memory.evidence import EvidenceStore
@@ -824,7 +826,6 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
-RUN_COUNT = 3
 run_limiter = RateLimiter(max_per_hour=60)  # own instance: separate from the session-start limit
 _run_slots = threading.Semaphore(2)  # at most 2 runs at once, so hung code can't stall other routes
 
@@ -891,14 +892,6 @@ def _course_piece(sess: dict, milestone) -> TeacherState:
     if ts.piece_id != milestone.id:
         ts.new_piece(milestone.id, milestone.task.skill_ids)
     return ts
-
-
-def _test_counts(result) -> tuple[int, int | None]:
-    """(tests passed, tests total) for one Run; total is None when nothing was measured."""
-    if result.total == 0 or any(f.test == "(timeout)" for f in result.failures):
-        return 0, None
-    total = result.total // RUN_COUNT
-    return max(0, total - len({f.test for f in result.failures})), total
 
 
 @app.post("/agent/sessions/{session_id}/action")
