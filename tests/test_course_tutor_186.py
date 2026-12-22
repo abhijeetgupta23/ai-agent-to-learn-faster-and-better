@@ -461,7 +461,17 @@ def test_tell_rung_help_is_not_leak_checked(model, jev):
     model.replies = [turn("help", 5, LEAKY)]
     body = ok(tutor(sid, "stuck"))
     assert body["rung"] == 5 and body["text"] == LEAKY
-    assert jev.leak_states == []
+    _finish_scoring()
+    # The earlier questions may be scored after the reply (#199); the tell itself never is.
+    assert not [s for s in jev.leak_states if LEAKY in s]
+
+
+def _finish_scoring():
+    try:
+        from src.agent import giveaway
+    except ImportError:  # before #199 is built
+        return
+    giveaway.drain()
 
 
 def _unit_state():

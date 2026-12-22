@@ -63,7 +63,7 @@ OK_SPANS = [("jev_screen", "safety"), ("teacher", "teacher"), ("teacher_backup",
 NOBODY = "Nobody has used the tutor in the last 24 hours"
 WORKING = "The tutor is working"
 STEP_KEYS = {"name", "label", "start_ms", "ms", "outcome", "reason", "detail", "model", "cost_usd"}
-ROW_KEYS = {"trace_id", "at", "action", "result", "ms", "cost_usd"}
+ROW_KEYS = {"trace_id", "at", "action", "result", "ms", "cost_usd", "gave_away"}  # gave_away: #199
 DATA_ROUTES = ["/admin/api/overview", "/admin/api/requests", "/admin/api/requests/" + "0" * 32]
 ALL_ROUTES = [("GET", "/admin"), ("POST", "/admin/login"), ("POST", "/admin/logout")] + [
     ("GET", p) for p in DATA_ROUTES]
