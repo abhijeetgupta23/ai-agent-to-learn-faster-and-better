@@ -258,3 +258,9 @@ How to use it:
 - replaces: the "Next milestone" button of D-038 that appeared once all tests passed
 - affects: `docs/visual/index.html`
 - why: In plain words: when every test passes, the learner says why they built it that way and presses "Submit for review"; "Next milestone" shows only after the reviewer passes the work. The button is board green, not chalk (board-page rule). A fail shows the reason under the button and the tutor's turn in the Tutor panel. After the last milestone the panel says "Course complete. Nice work." After a reload, passed milestones are restored; an unpassed one needs a new Run before the box shows.
+
+## D-043 · Every hidden failure is written down with its real reason
+- date: 2026-12-22 · status: active · source: owner (story #196)
+- replaces: "class name only" for failure reasons (`errors.jsonl` itself is unchanged)
+- affects: `src/harness/events.py`, `src/server/app.py`, `src/server/gateway.py`, `src/agent/` (`guard_in`, `middleware`, `teacher`, `checks_out`), `src/llm.py`, `src/server/ops_check.py`
+- why: In plain words: a friendly line used to hide why something broke, so the error count stayed at zero. Now each failure saves its step, real reason and a trace id, and the 6-hourly check sees it. Each row is recorded where the error is swallowed; the learner sees the same text as before. The message is kept (keys blanked, redacted, 300 characters) because the reason is the point; `/health` still shows only a number. A spend cap and a 4xx are not failures. The Jev and teacher checks run with the other model checks; the teacher ping allows 256 output tokens, so a reasoning model is not reported as empty.
