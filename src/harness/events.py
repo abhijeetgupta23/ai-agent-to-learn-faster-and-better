@@ -26,13 +26,13 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from src.harness import tracing
 from src.harness.retry import ExternalCallError
 from src.redact import redact
 
 OUTCOMES = ("failed", "fallback")  # did not get what they asked for / got a weaker substitute
 KEEP_DAYS = 30
 MAX_DETAIL = 300
-_SECRET_NAMES = ("_KEY", "_TOKEN", "_SECRET")
 _COLUMNS = ("at", "trace_id", "session", "path", "step", "outcome", "reason", "detail", "ms")
 _SESSION_PATH = re.compile(r"^/agent/sessions/(?!start_stream(?:/|$))([^/]+)")
 
@@ -171,14 +171,11 @@ def counted_by_error_log() -> None:
 
 
 def _clean(detail: str) -> str:
-    secrets = [v for k, v in os.environ.items() if v and k.endswith(_SECRET_NAMES)]
-    for value in sorted(secrets, key=len, reverse=True):
-        detail = detail.replace(value, "[key]")
-    return redact(detail).text[:MAX_DETAIL]  # cut last, so a half-cut secret can't slip through
+    return redact(tracing.blank_secrets(detail)).text[:MAX_DETAIL]  # cut last, so a half-cut secret can't slip through
 
 
 def record(step: str, outcome: str, reason: str, detail: str = "", ms: int | None = None) -> None:
-    """Write one JSON line to stdout and save one row."""
+    """Write one JSON line to stdout, save one row and mark the current span."""
     if outcome not in OUTCOMES:
         raise ValueError(f"outcome must be one of {OUTCOMES}, not {outcome!r}")
     current = _SCOPE.get() or _Scope("")
@@ -188,6 +185,8 @@ def record(step: str, outcome: str, reason: str, detail: str = "", ms: int | Non
     }
     if outcome == "failed":
         current.failed = True
+    # No detail: it can hold a provider's text.
+    tracing.add_event("failure", {"step": step, "outcome": outcome, "reason": reason})
     print(json.dumps(row), flush=True)
     EVENTS.add({**row, "counted": current.logged})
 

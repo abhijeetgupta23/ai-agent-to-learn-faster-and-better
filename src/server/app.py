@@ -25,7 +25,7 @@ import os
 import queue
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,7 +41,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from src.checks import RunUnavailable
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
-from src.harness import ExternalCallError, cost, events
+from src.harness import ExternalCallError, cost, events, tracing
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import configure_logging, log_turn, timed_turn
 from src.agent import judge
@@ -112,7 +112,16 @@ def _course(course_id: str) -> LoadedCourse:
         raise HTTPException(status_code=404, detail=f"unknown course: {course_id} ({e})")
 
 
-app = FastAPI(title="Adaptive Learning Agent", version="0.1.0")
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    tracing.setup()  # reads the keys; without them nothing is sent (#197)
+    try:
+        yield
+    finally:
+        tracing.shutdown()
+
+
+app = FastAPI(title="Adaptive Learning Agent", version="0.1.0", lifespan=_lifespan)
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
 app.include_router(make_gateway_router())  # POST /gateway/v1/chat/completions, for Run boxes
 app.include_router(make_ops_router())  # GET /ops/llm-check, the uptime job's model check
@@ -123,9 +132,9 @@ async def log_server_errors(request: Request, call_next):
     """Give the request its trace id (src/harness/events.py), and record every 5xx and unhandled
     exception for the uptime check (src/server/errors.py).
 
-    Added last, so it is the outermost middleware: a 401 gets a trace id too. The scope is set
-    before call_next, so the route, its threads and its streamed reply all see it."""
-    with events.scope(path=request.url.path):
+    Outside DemoTokenMiddleware, so a 401 gets a trace id too. The id is the request span's. The
+    scope is set before call_next, so the route, its threads and its streamed reply all see it."""
+    with events.scope(request.scope.get(tracing.TRACE_ID_KEY), path=request.url.path):
         request.state.trace_id = events.trace_id()  # a client's X-Trace-Id is never read
         try:
             response = await call_next(request)
@@ -142,6 +151,9 @@ async def log_server_errors(request: Request, call_next):
                 events.record("request", "failed", f"HTTP{response.status_code}")
         response.headers["X-Trace-Id"] = events.trace_id()
         return response
+
+
+app.add_middleware(tracing.RequestSpanMiddleware)  # added last: the outermost of ours
 
 
 @app.exception_handler(Exception)
