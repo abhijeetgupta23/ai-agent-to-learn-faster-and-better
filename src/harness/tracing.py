@@ -460,7 +460,8 @@ class RequestSpanMiddleware:
             root.set(outcome="failed" if status >= 500 else "ok")
         finally:
             # The router leaves the matched route in the scope; none means it never matched.
-            path = getattr(scope.get("route"), "path", None)
+            # A converter ("{piece_id:path}") is not part of the template.
+            path = (getattr(scope.get("route"), "path", None) or "").replace(":path}", "}")
             if path:
                 root.rename(f"{method} {path}")
                 root.set(**{"http.route": path})

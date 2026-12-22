@@ -361,12 +361,11 @@ KEEP_TURNS = 8  # turns of the current piece a reopened page replays (placeholde
 
 
 def _piece_key(sess: dict) -> str:
-    ts = sess.get("teacher_state")
-    if ts is not None:
-        return str(getattr(ts, "piece_id", "") or "")
     st = sess.get("state")
     step = st.get("current_step") if isinstance(st, dict) else None
-    return str(step or "")
+    if step:  # a map lesson: each planned step, even of the same concept, starts its turns afresh
+        return str(step)
+    return str(getattr(sess.get("teacher_state"), "piece_id", "") or "")
 
 
 def _keep_turn(sess: dict, events: list[str]) -> None:
@@ -970,6 +969,9 @@ def start_course_session(course_id: str, req: CourseSessionRequest, request: Req
         "course_id": course_id,
         "cost_usd": 0.0,
     }
+    # Milestones this learner already passed stay passed, so a lost session is no dead end (#135).
+    passed = {r.piece_id for r in EvidenceStore().rows(req.user_id) if r.kind == "pass"}
+    sess["passed_milestones"] = [m.id for m in course.milestones if m.id in passed]
     _course_piece(sess, _first_milestone(course))
     try:
         _save_session(session_id, sess)
@@ -1786,7 +1788,7 @@ def list_checkins(user_id: str = Query(min_length=1, max_length=200)):
     return {"checkins": [c.model_dump(mode="json") for c in due]}
 
 
-@app.post("/agent/checkins/{piece_id}/question")
+@app.post("/agent/checkins/{piece_id:path}/question")  # a concept id may hold "/"
 def checkin_question(piece_id: str, req: CheckinRequest):
     with timed_turn("checkin_question"), session_lock(f"checkin:{req.user_id}"):
         store = EvidenceStore()
@@ -1804,7 +1806,7 @@ def checkin_question(piece_id: str, req: CheckinRequest):
         return {"question": question}
 
 
-@app.post("/agent/checkins/{piece_id}/answer")
+@app.post("/agent/checkins/{piece_id:path}/answer")  # a concept id may hold "/"
 def checkin_answer(piece_id: str, req: CheckinAnswerRequest):
     with timed_turn("checkin_answer"), session_lock(f"checkin:{req.user_id}"):
         store = EvidenceStore()
@@ -2059,10 +2061,13 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 notes = verdict.text
             message = observation_message(req.correct, notes)
             tstate = sess.get("teacher_state")
+            step = sess["state"].get("current_step")
+            # A lesson opened before #221 saved the printed step as its piece id.
+            if tstate is not None and step is not None and tstate.piece_id == str(step):
+                tstate.piece_id = step.concept_id
             if tstate is None:
                 st = sess["state"]
-                piece = str(st.get("current_step") or st.get("current_concept") or "default")
-                step = st.get("current_step")
+                piece = step.concept_id if step is not None else str(st.get("current_concept") or "default")
                 tstate = sess["teacher_state"] = TeacherState(
                     piece_id=piece,
                     user_id=sess.get("user_id", ""),

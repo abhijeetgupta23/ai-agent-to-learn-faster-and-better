@@ -27,6 +27,13 @@ def due_days() -> int:
     return int(os.environ.get("EVIDENCE_DUE_DAYS", "14"))
 
 
+def _piece_id(row: EvidenceRow) -> str:
+    """Map lessons once saved the printed step object as the piece id (#221): use its concept."""
+    if row.piece_id.startswith("step_number=") and row.concept_ids:
+        return row.concept_ids[0]
+    return row.piece_id
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -133,12 +140,14 @@ class EvidenceStore:
         closed: dict[str, datetime] = {}
         for r in rows:
             if r.kind in ("checkin_pass", "checkin_missed"):
-                closed[r.piece_id] = max(r.at, closed.get(r.piece_id, r.at))
+                piece = _piece_id(r)
+                closed[piece] = max(r.at, closed.get(piece, r.at))
         due: dict[str, list[EvidenceRow]] = {}
         for r in rows:
+            piece = _piece_id(r)
             if (r.kind == "due" and r.due_at and r.due_at <= now
-                    and (r.piece_id not in closed or r.at > closed[r.piece_id])):
-                due.setdefault(r.piece_id, []).append(r)
+                    and (piece not in closed or r.at > closed[piece])):
+                due.setdefault(piece, []).append(r)
         return [DueCheckin(piece_id=piece,
                            concept_ids=sorted({c for r in found for c in r.concept_ids}),
                            due_at=min(r.due_at for r in found))
