@@ -2733,7 +2733,8 @@ function drawRunChart() {
     if (b.help_used > 0) dot(label);
   });
   const caption = add(box, "p", "run-caption");
-  add(caption, "span", "", chart.caption);
+  // The caption is tutor text: locked like the rest of the tutor while rebuilding alone (Codex, PR 220).
+  if (!rebuilding.has(courseView.milestones[msIndex].id)) add(caption, "span", "", chart.caption);
   if (chart.bars.some(b => b.help_used > 0)) { dot(caption); add(caption, "span", "", "= help used before that run."); }
 }
 function showGuess(on) {
@@ -2817,6 +2818,7 @@ function showRebuild() {
   document.getElementById("rebuild-bar").hidden = !on;
   document.getElementById("rebuild-start").hidden = on || !passed.has(id);
   ["tutor-turns", "tutor-stuck", "tutor-form"].forEach(x => { document.getElementById(x).hidden = on; });
+  drawRunChart(); // shows or hides the tutor's caption
   if (!on) return;
   document.getElementById("prev-code").hidden = true;
   document.getElementById("next-milestone").hidden = true;

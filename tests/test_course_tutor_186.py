@@ -424,6 +424,8 @@ def test_help_at_the_top_rung_of_the_ladder_is_still_leak_checked(model, jev):
     run(sid)
     for _ in range(3):
         ok(tutor(sid, "stuck"))
+    from src.agent import giveaway
+    giveaway.drain()  # #219: background scoring of the earlier replies must not use up jev.leak
     jev.leak = [0.9, 0.9]
     model.replies = [turn("help", 4, LEAKY), turn("help", 4, LEAKY)]
     body = ok(tutor(sid, "stuck"))
