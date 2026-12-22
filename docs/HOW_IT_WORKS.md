@@ -257,6 +257,27 @@ Code: `src/agent/skills.py`. The `load_skill` action that calls it is wired in #
 
 ---
 
+## Disputing the tutor (#134)
+
+**In plain words:** If the tutor says something wrong about your code, press Dispute under that message. Your last Run's code is rerun and the stronger model, which never sees the chat, decides who is right.
+
+```
+Dispute ──▶ rerun last Run's code ──▶ pressure? (Jev) ──▶ stronger model ──▶ leak check ──▶ upheld / stands
+                                        │ flag / Jev down: no comments,        │ leaks / down: fixed line
+                                        │ no note, test names only
+```
+
+| Rule | What code does |
+|---|---|
+| No Run yet, or rebuilding alone | refused |
+| Model or sandbox down | "open": nothing logged, press again |
+| Decided | saved; a second press returns it with no new call |
+| Upheld | one `dispute` evidence row (a tutor error); no pass, no help press |
+
+Code: `src/server/app.py` (`/dispute`), `judge.rule_dispute`.
+
+---
+
 ## Checks on the way in
 
 **In plain words:** Before a learner's note reaches the teacher or their profile, code blanks out keys, emails, phones, cards and IPs, and Jev checks it for tricks and off-topic chat. A blocked note gets a fixed reply and the model is never called.

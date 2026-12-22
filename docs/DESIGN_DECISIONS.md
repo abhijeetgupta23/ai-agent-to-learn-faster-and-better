@@ -288,3 +288,9 @@ How to use it:
 - replaces: "I'm stuck" always pressable in the course Tutor panel (#186)
 - affects: `docs/visual/index.html`, `src/server/app.py`
 - why: In plain words: help should follow a real attempt and grow slowly. Before the first Run on a milestone the button is disabled and reads "Run once to unlock help". After it, a line under the button shows "Help used: N · Next press:" and the step it opens (ask, point, hint, principle), with the count and step in chalk. The line is hidden while locked and during a rebuild.
+
+## D-047 · Dispute a tutor turn: a quiet link, and the verdict sits on that turn
+- date: 2026-12-22 · status: active · source: owner (story #134, no mockup)
+- replaces: none
+- affects: `docs/visual/index.html`
+- why: In plain words: when the tutor is wrong you can say so right there. Each tutor turn has an underlined "Dispute" link, not a button block, so it stays quiet. It opens a one-line note and Send inside the turn, then reads "Checking…". An upheld turn is struck through, its bar turns chalk and "You're right: the tutor was wrong" shows in chalk. Otherwise "The tutor's point stands" shows in white with the reason. Decided turns keep the verdict after a reload. It is hidden with the rest of the tutor while rebuilding alone.
