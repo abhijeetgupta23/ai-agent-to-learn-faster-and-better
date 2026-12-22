@@ -38,7 +38,17 @@ full annotated list.
 | `GATEWAY_RUN_MAX_CALLS` | no (default 20) | Most model calls a single Run may make; placeholder, unmeasured. |
 | `GATEWAY_MODELS` | no | Models a Run may ask for through the gateway; others are refused. |
 | `ADAPTIVE_LEARNING_MAX_STEPS` | no (default 10) | Agent-loop iteration cap. |
-| `LANGSMITH_TRACING` + `LANGSMITH_API_KEY` | no | Set both to enable LangSmith tracing (config-only; no code change). |
+| `LOGFIRE_TOKEN` | no | Sends every step of every request to Logfire: names, ids, timings, tokens, cost, outcome and error class, no text. A token starting `pylf_v1_eu_` goes to the EU region, any other to the US one. Unset or blank: nothing is sent. |
+| `LANGSMITH_API_KEY` | no | Sends the two agent loops (teacher and lesson building) to LangSmith, with redacted prompts and replies. Unset or blank: nothing is sent. |
+| `LANGSMITH_ENDPOINT` | no (default `https://api.smith.langchain.com`) | Only for another LangSmith region. |
+
+### Traces
+
+Set the keys with `fly secrets set LOGFIRE_TOKEN=... LANGSMITH_API_KEY=...`. Do not set
+`LANGSMITH_TRACING`: the server forces LangChain's own tracing off, because that would send
+unredacted text.
+
+Keep LangSmith Engine off: it is billed per run.
 
 ## 3. Persistence
 

@@ -117,15 +117,16 @@ class DemoTokenMiddleware(BaseHTTPMiddleware):
 class RateLimiter:
     """In-memory sliding-window limiter, keyed by client IP."""
 
-    def __init__(self, max_per_hour: int = RATE_LIMIT_PER_HOUR):
-        self.max_per_hour = max_per_hour
+    def __init__(self, max_per_hour: int = RATE_LIMIT_PER_HOUR, window_s: float = 3600):
+        self.max_per_hour = max_per_hour  # hits allowed in one window, an hour unless told otherwise
+        self.window_s = window_s
         self._hits: dict[str, deque[float]] = defaultdict(deque)
 
     def check(self, client_ip: str) -> bool:
         """Record a hit; return True if allowed, False if over the limit."""
         now = time.time()
         window = self._hits[client_ip]
-        while window and now - window[0] > 3600:
+        while window and now - window[0] > self.window_s:
             window.popleft()
         if len(window) >= self.max_per_hour:
             return False

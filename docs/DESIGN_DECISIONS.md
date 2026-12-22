@@ -264,3 +264,9 @@ How to use it:
 - replaces: "class name only" for failure reasons (`errors.jsonl` itself is unchanged)
 - affects: `src/harness/events.py`, `src/server/app.py`, `src/server/gateway.py`, `src/agent/` (`guard_in`, `middleware`, `teacher`, `checks_out`), `src/llm.py`, `src/server/ops_check.py`
 - why: In plain words: a friendly line used to hide why something broke, so the error count stayed at zero. Now each failure saves its step, real reason and a trace id, and the 6-hourly check sees it. Each row is recorded where the error is swallowed; the learner sees the same text as before. The message is kept (keys blanked, redacted, 300 characters) because the reason is the point; `/health` still shows only a number. A spend cap and a 4xx are not failures. The Jev and teacher checks run with the other model checks; the teacher ping allows 256 output tokens, so a reasoning model is not reported as empty.
+
+## D-045 · One trace per learner message, in Logfire and LangSmith
+- date: 2026-12-22 · status: active · source: owner (story #197)
+- replaces: the opt-in `LANGSMITH_TRACING` wrap in `src/llm.py`
+- affects: `src/harness/tracing.py`, `src/harness/timing.py`, `src/harness/events.py`, `src/server/app.py`, `src/agent/`, `docs/visual/index.html`, `DEPLOY.md`
+- why: In plain words: each part knew a piece of what happened; now one tracking number joins them. OpenTelemetry with no vendor SDK. Logfire gets every step without text (attributes are an allow-list); LangSmith gets only the two agent loops, with redacted text, while the owner is the only tester (P-19). LangChain's own tracing is forced off so nothing goes out unredacted. The page reports its errors to `POST /client-errors`, recorded as `fallback` so strangers can't set off the uptime email. A missing key sends nothing; export runs in the background. LangSmith Engine stays off (billed per run). No switch.

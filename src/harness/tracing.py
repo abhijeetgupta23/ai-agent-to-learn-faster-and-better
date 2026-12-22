@@ -6,6 +6,8 @@ Two destinations, each optional and each decided by its own key:
   Logfire    every span and failure event. Names, ids, timings, counts, outcome and error class.
   LangSmith  only spans opened with `agent=True`, plus the prompt and reply set with `.content()`.
 
+LangChain's own LangSmith tracing is forced off: it would send a second, unredacted copy.
+
 The content is never put on the span itself, so Logfire cannot receive it: the LangSmith
 processor adds it to its own copy. Nothing here raises into the caller, and real exporters run
 in the background, so telemetry never breaks or delays a reply.
@@ -125,6 +127,19 @@ def _from_env() -> dict[str, SpanProcessor]:
     return built
 
 
+def _langchain_tracing_off() -> None:
+    """Every variable `langsmith.utils.tracing_is_enabled` reads says "false", whatever the
+    deployment set. Set, not removed, so a later `.env` load cannot turn it back on."""
+    for name in ("LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2",
+                 "LANGSMITH_TRACING", "LANGCHAIN_TRACING"):
+        os.environ[name] = "false"
+    try:
+        from langsmith.utils import get_env_var
+    except ImportError:
+        return  # no LangSmith, nothing to turn off
+    get_env_var.cache_clear()  # it remembers what it read before
+
+
 def setup(exporters: dict | None = None) -> None:
     """Build the provider, replacing any earlier one.
 
@@ -132,6 +147,7 @@ def setup(exporters: dict | None = None) -> None:
     "langsmith" span exporters, which are exported to synchronously (tests).
     """
     global _tracer, _processors
+    _langchain_tracing_off()
     if exporters is None:
         processors = _from_env()
     else:

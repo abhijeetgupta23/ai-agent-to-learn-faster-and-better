@@ -114,3 +114,7 @@ Parked from #162. `GATEWAY_RUN_USD_CAP` (0.05) and `GATEWAY_RUN_MAX_CALLS` (20) 
 ## P-18 · Teacher timeout placeholder
 
 Parked from #195. `TEACHER_TIMEOUT_SECONDS` (20, in `src/llm.py`) is a placeholder, unmeasured. It limits each wait on the network for one request, not the whole call or the whole turn: a reply that trickles in can run longer, and gate re-asks and the leak retry can stack several calls. Done when: the timing lines show real call times, an eval sets the number, and they show whether a whole-turn limit is needed.
+
+## P-19 · Hide the text sent to LangSmith
+
+Parked from #197. LangSmith gets the two agent loops with their prompts and replies. `redact` takes out secrets and contact details, not what a learner wrote. That is allowed while the owner is the only tester. Hide that text before real learners join (or stop sending it). Where: `_Span.content` in `src/harness/tracing.py`. Done when: no learner-written text reaches LangSmith.

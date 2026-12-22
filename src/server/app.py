@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import queue
+import re
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -33,9 +34,16 @@ from typing import Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse, RedirectResponse
+from fastapi.responses import (
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.checks import RunUnavailable
@@ -193,6 +201,62 @@ def external_call_error_handler(request, exc: ExternalCallError):
     """
     _record_failure(exc)
     return JSONResponse(status_code=502, content=exc.to_payload())
+
+# ---- browser errors (#197) ---------------------------------------------------
+
+CLIENT_ERROR_MAX_BYTES = 4096
+CLIENT_ERROR_FIELD = 300
+client_error_limiter = RateLimiter(max_per_hour=20, window_s=60)  # 20 a minute from one client
+
+
+class ClientError(BaseModel):
+    """What the page reports. It is a stranger's text: cut here, redacted before it is saved."""
+
+    trace_id: str = ""
+    kind: Literal["error", "promise", "request"]
+    message: str = ""
+    source: str = ""
+
+    @field_validator("trace_id", "message", "source")
+    @classmethod
+    def _cut(cls, value: str) -> str:
+        return value[:CLIENT_ERROR_FIELD]
+
+
+def _record_client_error(report: ClientError) -> None:
+    # File name and line only: no folders and no query string, which can hold the demo token.
+    source = re.sub(r"[?#][^:]*", "", report.source).rsplit("/", 1)[-1][:80]
+    tail = f" ({source})" if source else ""
+    # Redacted before it is cut to leave room for the source.
+    message = redact(tracing.blank_secrets(report.message)).text[:events.MAX_DETAIL - len(tail)]
+
+    def save():  # `fallback`: a stranger must not be able to set off the uptime email
+        events.record("browser", "fallback", report.kind, message + tail)
+
+    if re.fullmatch(r"[0-9a-fA-F]{32}", report.trace_id):  # file it under the page's request
+        with events.scope(report.trace_id.lower(), path="/client-errors"):
+            save()
+    else:
+        save()
+
+
+@app.post("/client-errors", status_code=204)
+async def client_errors(request: Request):
+    """An uncaught error or failed request on the page. Gated by DEMO_TOKEN like other routes."""
+    if not client_error_limiter.check(client_ip(request)):
+        return Response(status_code=429)
+    body = b""
+    async for chunk in request.stream():  # stop reading once it is too big
+        body += chunk
+        if len(body) > CLIENT_ERROR_MAX_BYTES:
+            return Response(status_code=413)
+    try:
+        report = ClientError.model_validate_json(body)
+    except ValidationError:
+        return Response(status_code=422)
+    await run_in_threadpool(_record_client_error, report)
+    return Response(status_code=204)
+
 
 # Visual demo — see docs/visual/index.html. Mount at /visual.
 _VISUAL_DIR = Path(__file__).resolve().parents[2] / "docs" / "visual"
