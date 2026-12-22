@@ -60,7 +60,7 @@ class TurnTools:
         self.question: str | None = None  # the one asked through ask_check_question
         self.full_context: str | None = None
         self.no_tools = False  # the model cannot call tools; stays set for the whole request
-        self.gave_up = False  # the gate ended the turn with SAFE_TURN
+        self.gave_up = False  # a fixed safe reply was shown instead of the model's
 
     @property
     def fallback(self) -> bool:
@@ -189,9 +189,11 @@ class TurnTools:
         return state, (state.get("lesson_check") or {}).get("criteria") or []
 
     def _ask_check_question(self, question: str) -> str:
-        _, criteria = self._lesson()
+        state, criteria = self._lesson()
         if not criteria:
             raise Refused("this lesson has nothing to check")
+        if state.get("check_pending"):
+            raise Refused("a check question is already waiting for the learner's answer")
         if not question.strip():
             raise Refused("the question is empty")
         self.question = question.strip()

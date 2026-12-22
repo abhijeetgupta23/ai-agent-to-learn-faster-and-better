@@ -250,6 +250,7 @@ def teach_with_leak_check(
             state.hints.append(turn.text)
             if tools is not None:
                 tools.discard()  # the model's reply was not shown
+                tools.gave_up = True
             state.remember("learner", redact(message).text)
             state.remember("teacher", turn.model_dump_json(exclude={"pattern", "note"}))
             return turn

@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import queue
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -49,7 +50,7 @@ from src.agent.autonomous import _execute_tool, kickoff_message, observation_mes
 from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn, teach_with_leak_check
 from src.agent.teacher_state import TeacherState
-from src.agent.tools import RUN_COUNT
+from src.agent.tools import RUN_COUNT, TurnTools
 from src.agent.tools import test_counts as _test_counts
 from src.llm import ConfigError, thinking_sink
 from src.redact import redact
@@ -78,6 +79,7 @@ from src.schemas import (
     LearnerModel,
     LearnerProfile,
     LearningGraph,
+    Modality,
     SessionTurn,
     Submission,
     TeacherAction,
@@ -418,7 +420,7 @@ def _record_v2_answer(state: dict, tstate: TeacherState, correct: bool, notes: s
     """v2 path: keep the learner profile and the gate's facts up to date.
 
     v1 does this through the agent's record_observation tool; the v2 teacher
-    has no tools, so code records the answer before the teacher replies.
+    has no tool for it, so code records the answer before the teacher replies.
     """
     step = state.get("current_step")
     if step is not None:
@@ -485,6 +487,18 @@ def _save_lesson_context(state: dict, event_type: str, payload: dict) -> None:
         state["lesson_context"] = _lesson_context(payload.get("artifact"))
         state["lesson_check"] = _lesson_check(payload.get("artifact"))
         state["check_pending"], state["check_question"] = False, None  # a new lesson starts unasked
+        state["quiz_scored"] = False
+
+
+QUIZ_NOTE = re.compile(r"quiz \d+/\d+")  # the page's score line for a finished quiz
+
+
+def _note_quiz_score(state: dict, notes: str) -> None:
+    """Remember that this quiz's score was recorded: `teach_next_step` needs it (#201)."""
+    step = state.get("current_step")
+    if (state.get("lesson_check") is None and step is not None
+            and step.modality == Modality.INTERACTIVE and QUIZ_NOTE.fullmatch(notes or "")):
+        state["quiz_scored"] = True
 
 
 CHECK_REQUEST = (
@@ -521,9 +535,9 @@ def _ask_turn(tstate: TeacherState, message: str, context: str, fallback: str) -
 def _advance_events(state: dict, step, meter: cost.CostMeter):
     """Code moves the lesson on: teach the next planned step with the same tool v1 used.
 
-    The gated teacher has no tools, so "I've got it" would otherwise leave the learner on
-    the first piece for ever. Code, not the model, decides the move: the next step of the
-    plan the kickoff made.
+    Reached from "I've got it", a passed check, or an allowed `teach_next_step` (#201).
+    Which lesson comes next is never the model's choice: it is the next step of the plan
+    the kickoff made.
     """
     events: list[tuple[str, dict]] = []
     args = {"concept_id": step.concept_id, "modality": step.modality.value,
@@ -1032,8 +1046,8 @@ class TutorRequest(BaseModel):
     text: str = Field(default="", max_length=MAX_TUTOR_TEXT)
 
 
-def _tutor_context(course: LoadedCourse, milestone_id: str, entry: dict | None) -> str:
-    """What the tutor is told: the milestone, its tests, and this milestone's latest Run."""
+def _milestone_brief(course: LoadedCourse, milestone_id: str) -> str:
+    """The milestone and its tests; the tutor looks the Run up with its tools (#201)."""
     view = next(m for m in course.public_view()["milestones"] if m["id"] == milestone_id)
     brief = view["brief"]
     lines = [
@@ -1043,6 +1057,12 @@ def _tutor_context(course: LoadedCourse, milestone_id: str, entry: dict | None) 
         f"You start with: {brief['you_start_with']}",
         "Tests: " + ", ".join(view["test_names"]),
     ]
+    return "\n".join(lines)
+
+
+def _tutor_context(course: LoadedCourse, milestone_id: str, entry: dict | None) -> str:
+    """The brief plus this milestone's latest Run, for a teacher that has no tools."""
+    lines = [_milestone_brief(course, milestone_id)]
     if entry is None:
         return "\n".join(lines + ["The learner has not run their code on this milestone yet."])
     result = entry["last_result"]
@@ -1122,6 +1142,7 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
     asked: list[dict] = []  # the learner's own line, for a typed question
     message = _TUTOR_MESSAGES.get(req.kind, "")
     turn = None
+    tools = TurnTools(sess, kind="course", milestone=milestone, course=course)
     try:
         with cost.use_meter(meter):  # the screen and the teacher both count toward the session cap
             if req.kind == "stuck":
@@ -1137,10 +1158,11 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
                 if not verdict.allowed:  # fixed reply only, no model call
                     turn = _fixed_turn(verdict.reply)
             if turn is None:
+                tools.full_context = _tutor_context(course, milestone.id, entry)
                 try:
                     turn = teach_with_leak_check(
                         tstate, message, entry["last_code"] if entry else "",
-                        context=_tutor_context(course, milestone.id, entry),
+                        context=_milestone_brief(course, milestone.id), tools=tools,
                     )
                 except ConfigError as e:  # missing model key: same 502 as a failed call
                     raise ExternalCallError("teacher", 1, False, e) from e
@@ -1167,7 +1189,8 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
     shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
     _keep_tutor_turns(sess, milestone.id, asked + [{"role": "tutor", **shown}])
     _keep_hints(sess, milestone.id, tstate)
-    answer = {**shown, "cost": _cost_summary(sess["cost_usd"])}
+    answer = {**shown, "effects": list(tools.effects), "fallback": tools.fallback,
+              "cost": _cost_summary(sess["cost_usd"])}
     _remember_action(sess, action_key, answer)
     try:
         _save_session(session_id, sess)
@@ -1467,6 +1490,39 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         sess["teacher_state"] = None
         yield from _closing_events(sess, None, meter)
 
+    def _tool_turn_events(sess: dict, tstate: TeacherState, message: str, meter: cost.CostMeter):
+        """A teacher turn that may pick its next move; what the gate allowed is applied
+        only now, after the reply passed (#201)."""
+        state = sess["state"]
+        context = _teacher_context(state)
+        tools = TurnTools(sess, kind="lesson")
+        tools.full_context = context  # the lesson brief is the same with or without tools
+        try:
+            turn = yield from _thinking_events(
+                "agent",
+                lambda: run_teacher_turn(tstate, message, context=context, tools=tools),
+                meter,
+            )
+        except ConfigError as e:  # missing model key: same 502 error event as a failed call
+            raise ExternalCallError("teacher", 1, False, e) from e
+        done: dict[str, Any] = {"status": "awaiting_learner"}
+        if tools.question:  # the #192 state: the next typed answer is judged against it
+            state["check_pending"], state["check_question"] = True, tools.question
+            done["check"] = True
+        # The demo page renders this event with fresh answer controls.
+        yield _sse_event("teacher_turn", turn.model_dump(mode="json", exclude={"note", "pattern"}))
+        if "teach_next_step" in tools.effects:
+            nxt = _next_planned_step(state)
+            if nxt is None:
+                yield _sse_event("teacher_turn", _fixed_turn(PLAN_DONE).model_dump(
+                    mode="json", exclude={"note", "pattern"}))
+            else:
+                yield from _advance_events(state, nxt, meter)
+                sess["teacher_state"] = None
+        yield _sse_event("effects", {"effects": list(tools.effects)})
+        sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+        yield _sse_event("turn_done", {**done, "cost": _cost_summary(sess["cost_usd"])})
+
     def _closing_events(sess: dict, turn: TeacherTurn | None, meter: cost.CostMeter):
         """The turn's reply (if any), the spend, and the turn end."""
         if turn is not None:
@@ -1535,6 +1591,8 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             # On a checked lesson only a judge pass may record correct=True (#192).
             if not (req.correct and criteria):
                 yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
+            if not req.typed:
+                _note_quiz_score(sess["state"], notes)
             nxt = _next_planned_step(sess["state"]) if req.correct and not answered else None
             if nxt is not None:
                 yield from _advance_events(sess["state"], nxt, meter)
@@ -1545,20 +1603,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     {"status": "awaiting_learner", "cost": _cost_summary(sess["cost_usd"])},
                 )
                 return
-            context = _teacher_context(sess["state"])
-            try:
-                turn = yield from _thinking_events(
-                    "agent", lambda: run_teacher_turn(tstate, message, context=context), meter
-                )
-            except ConfigError as e:  # missing model key: same 502 error event as a failed call
-                raise ExternalCallError("teacher", 1, False, e) from e
-            # The demo page renders this event with fresh answer controls.
-            yield _sse_event("teacher_turn", turn.model_dump(mode="json"))
-            sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
-            yield _sse_event(
-                "turn_done",
-                {"status": "awaiting_learner", "cost": _cost_summary(sess["cost_usd"])},
-            )
+            yield from _tool_turn_events(sess, tstate, message, meter)
         except StoreUnavailable as e:
             _record_failure(e)
             ERRORS.record(stream_path, 503, "StoreUnavailable")
