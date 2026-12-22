@@ -8,18 +8,24 @@ from src.agent.teacher_state import TeacherState
 from src.schemas import TeacherAction, TeacherTurn
 
 
+NO_TOOLS_BOUND = "the teacher binds no tools, reply with a TeacherTurn only"
+
+
+def tool_refusal(name: str, otherwise: str) -> str:
+    """Why a tool that is not in the allow-list is refused."""
+    if "skill" in str(name).lower():
+        return f"tool call '{name}' is refused: skill state is grader-only"
+    if any(w in str(name).lower() for w in ("format", "profile")):
+        return f"tool call '{name}' is refused: only the learner sets their format"
+    return f"tool call '{name}' is not allowed: {otherwise}"
+
+
 def check_turn(turn: TeacherTurn, state: TeacherState, tool_calls: Sequence[dict] = ()) -> list[str]:
     """Return the reasons the turn is rejected; an empty list means it passes."""
     reasons: list[str] = []
     for call in tool_calls:
         name = call.get("name", "?") if isinstance(call, dict) else "?"
-        if "skill" in str(name).lower():
-            reasons.append(f"tool call '{name}' is refused: skill state is grader-only")
-            continue
-        if any(w in str(name).lower() for w in ("format", "profile")):
-            reasons.append(f"tool call '{name}' is refused: only the learner sets their format")
-            continue
-        reasons.append(f"tool call '{name}' is not allowed: the teacher binds no tools, reply with a TeacherTurn only")
+        reasons.append(tool_refusal(name, NO_TOOLS_BOUND))
     if turn.action == TeacherAction.card and turn.diagram is None:
         reasons.append("a card needs a diagram: add a small boxes-and-arrows sketch")
     if turn.action == TeacherAction.help:

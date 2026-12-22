@@ -76,7 +76,7 @@ def blank_secrets(text: str) -> str:
 
 def _langsmith_names(attributes) -> dict:
     """Ours, plus the names LangSmith reads the run type and the model from."""
-    model = attributes.get("model")
+    model = None if attributes.get("tool") else attributes.get("model")  # a tool call is not billed
     kind = "llm" if model else "tool" if attributes.get("tool") else "chain"
     return {**attributes, "langsmith.span.kind": kind,
             **({"gen_ai.request.model": model} if model else {})}

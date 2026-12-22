@@ -1,5 +1,7 @@
 """The teacher: one checked TeacherTurn per learner message (#140)."""
 
+import re
+
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage
 
@@ -8,13 +10,16 @@ from src.agent.middleware import (
     TEACHER_STEP,
     CostMeterMiddleware,
     GateMiddleware,
+    _model_id,
     _text_of,
     parse_turn,
 )
 from src.agent.skills import compose_prompt, load_skills
 from src.agent.teacher_state import TeacherState
+from src.agent.tools import TurnTools
 from src.harness import ExternalCallError, call_with_retries, events, tracing
 from src.harness.cost import BudgetExceeded
+from src.harness.timing import timed
 from src.llm import TEACHER_DEFAULT_MODELS, teacher_chat_model
 from src.memory.patterns import count_patterns, usable_patterns
 from src.redact import redact
@@ -50,6 +55,23 @@ a question. Prefer asking over telling. Use "card" only to show the before/after
 To read another skill listed below before replying, use action "load_skill" with only its name in "text"."""
 
 
+_TOOL_PROMPT = """
+You may call your tools before replying; a tool result starting "refused:" tells you why, so pick
+another move. Your last message must still be the JSON object."""
+_KIND_PROMPTS = {
+    "course": "Look the Run and the code up with your tools instead of guessing. The learner can "
+    "submit for review only after you call offer_review, so call it once every test passes.",
+    "lesson": "Use your tools to check understanding and to move on.",
+}
+
+# A provider's 400/404 for a model that takes no tools.
+_NO_TOOLS = re.compile(r"\btools?\b|function[ _-]?call|tool[ _-](?:use|calling|choice)", re.I)
+
+
+def _tools_unsupported(exc: BaseException) -> bool:
+    return getattr(exc, "status_code", None) in (400, 404) and bool(_NO_TOOLS.search(str(exc)))
+
+
 # The learner picks the format (#154); it only changes how much text, never what is taught.
 _FORMAT_LINES = {
     "picture": "Learner's format: picture first. Keep text to 40 words or fewer; the sketch carries the idea.",
@@ -59,15 +81,18 @@ _FORMAT_LINES = {
 }
 
 
-def build_teacher(state: TeacherState, model=None):
-    """Build the agent: no tools, no response_format; the gate vets the JSON text."""
+def build_teacher(state: TeacherState, model=None, tools: TurnTools | None = None):
+    """Build the agent: no response_format; the gate vets the JSON text and runs any tool calls."""
     if model is None:
         model = teacher_chat_model()
+    core = SYSTEM_PROMPT
+    if tools is not None:
+        core = f"{SYSTEM_PROMPT}{_TOOL_PROMPT}\n{_KIND_PROMPTS[tools.kind]}"
     return create_agent(
         model,
-        tools=[],
-        system_prompt=compose_prompt(SYSTEM_PROMPT, load_skills(), state.stage),
-        middleware=[GateMiddleware(state, core_prompt=SYSTEM_PROMPT), CostMeterMiddleware()],
+        tools=tools.tools() if tools is not None else [],
+        system_prompt=compose_prompt(core, load_skills(), state.stage),
+        middleware=[GateMiddleware(state, core_prompt=core, tools=tools), CostMeterMiddleware()],
     )
 
 
@@ -111,7 +136,8 @@ def _messages(state: TeacherState, message: str) -> list:
 
 @tracing.agent_loop("tutor_turn")
 def run_teacher_turn(
-    state: TeacherState, message: str, model=None, context: str | None = None
+    state: TeacherState, message: str, model=None, context: str | None = None,
+    tools: TurnTools | None = None,
 ) -> TeacherTurn:
     """Run one turn and return a TeacherTurn that passed the shape check and the gate.
 
@@ -120,21 +146,38 @@ def run_teacher_turn(
     message = redact(message).text  # never send or store keys, emails, phones, cards, IPs
     if context is not None:
         state.context = context
-    msgs = _messages(state, message)
 
-    def invoke(m):
-        return build_teacher(state, m).invoke({"messages": msgs})
+    def call(m, label, step, offered, **retry):
+        def invoke():
+            if tools is not None:
+                tools.reset()  # a retry must not add to what the failed try did
+                if tools.no_tools and tools.full_context is not None:
+                    state.context = tools.full_context
+            agent = build_teacher(state, m) if offered is None else build_teacher(state, m, offered)
+            return agent.invoke({"messages": _messages(state, message)})
 
-    def attempt(m, label, step="teacher", **retry):
         token = TEACHER_STEP.set(step)
         try:
-            return call_with_retries(lambda: invoke(m), label=label, **retry)
+            return call_with_retries(invoke, label=label, **retry)
         except ExternalCallError as e:
             if isinstance(e.cause, BudgetExceeded):
                 raise e.cause from e  # a spend cap is not an upstream failure; callers handle it as before
             raise
         finally:
             TEACHER_STEP.reset(token)
+
+    def attempt(m, label, step="teacher", **retry):
+        if tools is not None and not tools.no_tools:
+            try:
+                return call(m, label, step, tools, **retry)
+            except ExternalCallError as e:
+                if not _tools_unsupported(e.cause):
+                    raise
+                events.failure("teacher_tools", "fallback", e)
+                with timed("teacher", _model_id(m)) as note:
+                    note["outcome"] = "no_tools"
+                tools.no_tools = True
+        return call(m, label, step, None, **retry)
 
     if model is not None:
         result = attempt(model, "llm:teacher")
@@ -181,7 +224,8 @@ def _shown_text(turn: TeacherTurn) -> str:
 
 @tracing.agent_loop("tutor_turn")  # both tries under one parent
 def teach_with_leak_check(
-    state: TeacherState, message: str, code: str, context: str | None = None, model=None, jev=None
+    state: TeacherState, message: str, code: str, context: str | None = None, model=None, jev=None,
+    tools: TurnTools | None = None,
 ) -> TeacherTurn:
     """run_teacher_turn, then leak_check on a help turn: one retry, then SAFE_HINT (#186).
 
@@ -193,7 +237,7 @@ def teach_with_leak_check(
     asked = message
     rung: int | None = None  # of the first leaking turn
     for _ in range(2):
-        turn = run_teacher_turn(state, asked, model=model, context=context)
+        turn = run_teacher_turn(state, asked, model=model, context=context, tools=tools)
         if turn.action != TeacherAction.help:
             break
         passed = False
@@ -208,6 +252,9 @@ def teach_with_leak_check(
             events.record("leak_check", "fallback", "SafeHintSent", "two hints in a row were not shown")
             turn = TeacherTurn.model_construct(feedback="", action=TeacherAction.help, rung=rung, text=SAFE_HINT)
             state.hints.append(turn.text)
+            if tools is not None:
+                tools.discard()  # the model's reply was not shown
+                tools.gave_up = True
             state.remember("learner", redact(message).text)
             state.remember("teacher", turn.model_dump_json(exclude={"pattern", "note"}))
             return turn
