@@ -333,7 +333,7 @@ class TutorMoveLog(_Strict):
     cost_usd: float = Field(ge=0)
 
 
-EvidenceKind = Literal["run", "help", "trap", "pass", "due"]
+EvidenceKind = Literal["run", "help", "trap", "pass", "due", "built_alone"]
 NOTE_MAX_WORDS = 30
 
 
@@ -344,7 +344,7 @@ def _cap_words(v: str | None) -> str | None:
 
 
 class EvidenceRow(_Strict):
-    """One dated fact the code saw: a run, a help press, a trap hit, a pass or a due check-in."""
+    """One dated fact the code saw: a run, a help press, a trap hit, a pass, a due check-in or a clean rebuild."""
 
     user_id: str = Id
     kind: EvidenceKind
