@@ -3,6 +3,7 @@
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage
 
+from src.agent.checks_out import leak_check
 from src.agent.middleware import CostMeterMiddleware, GateMiddleware, _text_of, parse_turn
 from src.agent.teacher_state import TeacherState
 from src.harness import ExternalCallError, call_with_retries
@@ -13,6 +14,13 @@ from src.redact import redact
 from src.schemas import FEEDBACK_MAX_WORDS, TEXT_MAX_WORDS, TeacherAction, TeacherTurn
 
 TEACHER_BACKUP_PROVIDER = "anthropic"  # tried once when the default model keeps failing (#169)
+
+# Shown instead of a hint when two in a row gave away the fix (#186).
+SAFE_HINT = "Look at the first failing test and what it expects. Run again after one change."
+_LEAK_RETRY = (
+    "Your last reply was not shown: it gives away the fix for the learner's code. "
+    "Reply again, guiding without giving the fix."
+)
 
 SYSTEM_PROMPT = f"""You are a patient tutor helping a learner build one piece of a real project.
 Reply with exactly one JSON object and nothing else, with these fields:
@@ -143,4 +151,51 @@ def run_teacher_turn(
             pass  # a note is a hunch; losing one must not fail the turn
     state.remember("learner", message)
     state.remember("teacher", turn.model_dump_json(exclude={"pattern", "note"}))  # hunches only come back via the memory block
+    return turn
+
+
+def _shown_text(turn: TeacherTurn) -> str:
+    """Every word of the turn the learner would read, a sketch's labels included."""
+    parts = [turn.feedback, turn.text]
+    if turn.diagram is not None:
+        parts += [n.label for n in turn.diagram.nodes]
+        parts += [e.verb for e in turn.diagram.edges]
+        parts.append(turn.diagram.caption)
+    return " ".join(p for p in parts if p)
+
+
+def teach_with_leak_check(
+    state: TeacherState, message: str, code: str, context: str | None = None, model=None, jev=None
+) -> TeacherTurn:
+    """run_teacher_turn, then leak_check on a help turn: one retry, then SAFE_HINT (#186).
+
+    A hint that fails the check (or that could not be checked) leaves no trace in the
+    saved hints or history.
+    """
+    hints, history = list(state.hints), list(state.history)
+    code = redact(code).text
+    asked = message
+    rung: int | None = None  # of the first leaking turn
+    for _ in range(2):
+        turn = run_teacher_turn(state, asked, model=model, context=context)
+        if turn.action != TeacherAction.help:
+            break
+        passed = False
+        try:
+            passed = not leak_check(_shown_text(turn), code, turn.rung, jev=jev).blocked
+        finally:
+            if not passed:  # also on an error, so an unchecked hint is never saved
+                state.hints[:], state.history[:] = hints, history
+        if passed:
+            break
+        if rung is not None:  # the second leak
+            turn = TeacherTurn.model_construct(feedback="", action=TeacherAction.help, rung=rung, text=SAFE_HINT)
+            state.hints.append(turn.text)
+            state.remember("learner", redact(message).text)
+            state.remember("teacher", turn.model_dump_json(exclude={"pattern", "note"}))
+            return turn
+        rung = turn.rung  # the safe line, if needed, is given at this rung
+        asked = f"{message}\n\n{_LEAK_RETRY}"
+    if rung is not None:
+        state.history[-2] = ("learner", redact(message).text)  # the retry note is not the learner's
     return turn

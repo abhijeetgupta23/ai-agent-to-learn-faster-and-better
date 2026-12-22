@@ -41,7 +41,7 @@ from src.harness import ExternalCallError, cost
 from src.harness.cost import BudgetExceeded
 from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
 from src.agent.guard_in import screen_message
-from src.agent.teacher import run_teacher_turn
+from src.agent.teacher import run_teacher_turn, teach_with_leak_check
 from src.agent.teacher_state import TeacherState
 from src.llm import ConfigError, thinking_sink
 from src.redact import redact
@@ -1011,8 +1011,9 @@ def _tutor_locked(session_id: str, req: TutorRequest):
                     turn = _fixed_turn(verdict.reply)
             if turn is None:
                 try:
-                    turn = run_teacher_turn(
-                        tstate, message, context=_tutor_context(course, milestone.id, entry)
+                    turn = teach_with_leak_check(
+                        tstate, message, entry["last_code"] if entry else "",
+                        context=_tutor_context(course, milestone.id, entry),
                     )
                 except ConfigError as e:  # missing model key: same 502 as a failed call
                     raise ExternalCallError("teacher", 1, False, e) from e
