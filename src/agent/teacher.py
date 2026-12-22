@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from src.agent.checks_out import leak_check
 from src.agent.middleware import CostMeterMiddleware, GateMiddleware, _text_of, parse_turn
+from src.agent.skills import compose_prompt, load_skills
 from src.agent.teacher_state import TeacherState
 from src.harness import ExternalCallError, call_with_retries
 from src.harness.cost import BudgetExceeded
@@ -39,7 +40,8 @@ Reply with exactly one JSON object and nothing else, with these fields:
   a caption at most 15 words. Never write SVG or HTML.
 Rules: never give help before the learner has run their code. A help reply may only use a rung the
 learner has earned; if your reply is rejected, read the reason and reply again with a lower rung or
-a question. Prefer asking over telling. Use "card" only to show the before/after card."""
+a question. Prefer asking over telling. Use "card" only to show the before/after card.
+To read another skill listed below before replying, use action "load_skill" with only its name in "text"."""
 
 
 # The learner picks the format (#154); it only changes how much text, never what is taught.
@@ -58,8 +60,8 @@ def build_teacher(state: TeacherState, model=None):
     return create_agent(
         model,
         tools=[],
-        system_prompt=SYSTEM_PROMPT,
-        middleware=[GateMiddleware(state), CostMeterMiddleware()],
+        system_prompt=compose_prompt(SYSTEM_PROMPT, load_skills(), state.stage),
+        middleware=[GateMiddleware(state, core_prompt=SYSTEM_PROMPT), CostMeterMiddleware()],
     )
 
 
