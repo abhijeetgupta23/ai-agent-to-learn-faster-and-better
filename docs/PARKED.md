@@ -105,7 +105,7 @@ Parked from #139. Sessions are saved in `sessions.sqlite` on the one Fly volume.
 
 ## P-16 · Lesson kickoff still runs the v1 tool loop
 
-Parked from #161. Every learner reply now goes to the gated teacher, but starting a lesson (diagnose and plan) still uses the v1 tool loop (`_agent_events` in `src/server/app.py`). Sessions saved before #161 resume into the gated teacher without their v1 message history. Moving on is code, not the model: when the learner taps "I've got it", code teaches the next step of the kickoff's plan with the same `teach` tool v1 used (`_advance_events`). As in v1, that tap is a self-report, not a passed check; tying the move to a passed Run is for when real learners use Run. Done when: the kickoff moves onto the gated teacher, or real learners show the old path is worth keeping.
+Parked from #161. Every learner reply now goes to the gated teacher, but starting a lesson (diagnose and plan) still uses the v1 tool loop (`_agent_events` in `src/server/app.py`). Sessions saved before #161 resume into the gated teacher without their v1 message history. Moving on is code, not the model: when the learner taps "I've got it", code teaches the next step of the kickoff's plan with the same `teach` tool v1 used (`_advance_events`). On a reading or dialogue lesson with check criteria, that tap is no longer a self-report (#192): the tutor asks a check question and only a judge pass moves on. Quizzes and lessons without criteria still move on the tap; tying a map lesson to a passed Run is for when real learners use Run. Done when: the kickoff moves onto the gated teacher, or real learners show the old path is worth keeping.
 
 ## P-17 · Model gateway: placeholders, per-person cap, workspace, one machine
 

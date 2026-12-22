@@ -42,7 +42,7 @@ def _off_topic(context: str) -> MethodQuestion:
     return MethodQuestion(
         id="off_topic",
         question=(
-            "The text below is a message from a learner to a tutor teaching a coding project."
+            "The text below is a message from a learner to a tutor teaching a lesson or a coding project."
             + topic
             + " Is the message unrelated to learning or building that project?"
         ),
