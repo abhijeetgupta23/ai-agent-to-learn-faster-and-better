@@ -22,7 +22,7 @@ from src.schemas import MethodQuestion
 
 SAMPLE = Path(__file__).resolve().parent.parent / "courses" / "support_bot"
 TS_KEY = "ts-test-key-182-abcdef"
-OR_KEY = "sk-or-v1-test-key-182-abcdef"
+OR_KEY = "openrouter-test-key-182"
 OR_URL = "https://openrouter.ai/api"
 QUESTION = MethodQuestion(id="q1", question="Routes by keyword?", wrong_answer="yes")
 
