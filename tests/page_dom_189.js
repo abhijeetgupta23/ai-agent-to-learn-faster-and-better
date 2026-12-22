@@ -126,7 +126,7 @@ async function fetch(url, opts = {}) {
   calls.push({ url, method, body });
   if (server.routes) return routed(url, method);
   let status = 200, data = null;
-  if (/\/action$/.test(url)) data = server.run;
+  if (/\/action$/.test(url)) { data = server.run; status = server.runStatus || 200; }  // #132
   else if (/\/tutor$/.test(url)) {
     const set = server.tutor || { feedback: "", action: "ask", rung: 1, text: "ok", cost: {} };
     data = Array.isArray(set) ? (set.length > 1 ? set.shift() : set[0]) : set;  // one reply per call

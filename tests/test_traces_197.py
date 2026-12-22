@@ -223,7 +223,7 @@ def test_a_tutor_message_is_one_trace_with_screen_teacher_and_leak_check(traces,
     sid = new_session()
     run(sid)
     traces.clear()
-    model.replies = [turn("help", 2, "Which id is missing?")]
+    model.replies = [turn("help", 1, "Which id is missing?")]
     r = tutor(sid)
     assert r.status_code == 200
     root = assert_one_trace(traces, r, TUTOR_ROOT)

@@ -281,7 +281,7 @@ def test_each_retry_and_the_backup_write_their_own_lines(models, caplog):
 
 
 def test_screen_teacher_and_leak_check_each_write_a_line(models, jev, caplog):
-    models[None] = _model(_turn("help", 2, "Which value comes back?"))
+    models[None] = _model(_turn("help", 1, "Which value comes back?"))
     sid = _course_session()
     _tutor_state_has_run(sid)
     assert _tutor(sid, "message", "why does it fail?").status_code == 200
@@ -493,10 +493,10 @@ def test_a_finished_tutor_turn_logs_its_route_and_total_time(models, jev, clock,
 
 
 def test_a_fixed_reply_tutor_turn_is_still_a_finished_turn(models, jev, caplog):
+    jev.error = TimeoutError("slow")  # the screen is down: a fixed reply, no teacher model
     sid = _course_session()
-    assert _tutor(sid, "stuck").status_code == 200  # no Run yet: no model call
+    assert _tutor(sid, "message", "why does it fail?").status_code == 200
     assert len(_turn_lines(caplog)) == 1
-    assert _steps(caplog) == []
 
 
 def _step(n, cid):

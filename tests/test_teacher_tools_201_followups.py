@@ -196,7 +196,7 @@ def test_reload_hides_submit_when_the_latest_run_no_longer_passes(model):
 
 # ---- a SAFE_HINT turn counts as a fallback ----
 
-LEAK = turn("help", 2, "return ORDERS[x]")
+LEAK = turn("help", 1, "return ORDERS[x]")
 
 
 def test_a_safe_hint_turn_is_marked_as_a_fallback(model, jev):

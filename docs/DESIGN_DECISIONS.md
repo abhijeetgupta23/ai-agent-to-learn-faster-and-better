@@ -283,19 +283,25 @@ How to use it:
 - affects: `docs/visual/index.html`, `src/server/app.py`, `src/agent/tools.py`
 - why: In plain words: the tutor decides when your work is ready to send in, and a broken tutor never locks you out. The submit box looks as before. It shows when the latest Run passes every test and either the tutor offered review or the last tutor call failed or fell back. Offers are saved, so the box is back after a reload. When the tutor moves a map lesson on, its reply stays as a "tutor" line above the new lesson, and takes no answer while that lesson is written.
 
-## D-046 · One trace per learner message, in Logfire and LangSmith
+## D-046 · "I'm stuck" is locked until a Run, then counted: four named steps
+- date: 2026-12-22 · status: active · source: owner (story #132, mockup `docs/issues/132/`)
+- replaces: "I'm stuck" always pressable in the course Tutor panel (#186)
+- affects: `docs/visual/index.html`, `src/server/app.py`
+- why: In plain words: help should follow a real attempt and grow slowly. Before the first Run on a milestone the button is disabled and reads "Run once to unlock help". After it, a line under the button shows "Help used: N · Next press:" and the step it opens (ask, point, hint, principle), with the count and step in chalk. The line is hidden while locked and during a rebuild.
+
+## D-047 · One trace per learner message, in Logfire and LangSmith
 - date: 2026-12-22 · status: active · source: owner (story #197)
 - replaces: the opt-in `LANGSMITH_TRACING` wrap in `src/llm.py`
 - affects: `src/harness/tracing.py`, `src/harness/timing.py`, `src/harness/events.py`, `src/server/app.py`, `src/agent/`, `docs/visual/index.html`, `DEPLOY.md`
 - why: In plain words: each part knew a piece of what happened; now one tracking number joins them. OpenTelemetry with no vendor SDK. Logfire gets every step without text (attributes are an allow-list); LangSmith gets only the two agent loops, with redacted text, while the owner is the only tester (P-19). LangChain's own tracing is forced off so nothing goes out unredacted. The page reports its errors to `POST /client-errors`, recorded as `fallback` so strangers can't set off the uptime email. A missing key sends nothing; export runs in the background. LangSmith Engine stays off (billed per run). No switch.
 
-## D-047 · The private panel is a drawn map, a list of requests and one request's steps
+## D-048 · The private panel is a drawn map, a list of requests and one request's steps
 - date: 2026-12-22 · status: active · source: owner (story #198)
 - replaces: none (the plain sign-in page from step 2 is replaced by this page)
 - affects: `src/server/admin.html`
 - why: In plain words: "is it working, and if not why?" should be answered without matching four websites by hand. A sentence says it, a map of the real parts shows where (a word under each part as well as colour), and picking a request lights its path and lists its steps with the raw reason beside a plain sentence. The mockup's "Reply shown" box is left out: nothing measures it. On a phone the map is redrawn in three columns without the words on the lines, so nothing scrolls sideways. Unlit parts dim their icons and lines only, so every word stays readable. No trace link means the trace number and a copy button.
 
-## D-048 · Tutor replies are scored "gave away the answer" after they are sent
+## D-049 · Tutor replies are scored "gave away the answer" after they are sent
 - date: 2026-12-22 · status: active · source: owner (story #199)
 - replaces: none
 - affects: `src/agent/giveaway.py`, `src/agent/` (`teacher`, `checks_out`), `src/harness/traces.py`, `src/server/` (`app`, `panel`, `admin.html`), `evals/giveaway_agreement.py`

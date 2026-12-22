@@ -9,7 +9,7 @@ from test_teacher_tools_201 import (  # noqa: F401  (`_env`, `jev`, `model` are 
     _bad_request, _env, jev, model, session, turn,
 )
 
-LEAK = turn("help", 2, "return ORDERS[x]")
+LEAK = turn("help", 1, "return ORDERS[x]")
 
 
 def offers(sid):
