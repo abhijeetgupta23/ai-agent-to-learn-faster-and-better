@@ -223,6 +223,14 @@ def _shown_text(turn: TeacherTurn) -> str:
     return " ".join(p for p in parts if p)
 
 
+def _read_text(turn: TeacherTurn, tools: TurnTools | None) -> str:
+    """What the learner reads with this turn: its words plus a drawn chart's caption (#131)."""
+    shown = _shown_text(turn)
+    if tools is not None and tools.chart:
+        shown = f"{shown} {tools.chart['caption']}".strip()
+    return shown
+
+
 @tracing.agent_loop("tutor_turn")  # both tries under one parent
 def teach_with_leak_check(
     state: TeacherState, message: str, code: str, context: str | None = None, model=None, jev=None,
@@ -245,9 +253,7 @@ def teach_with_leak_check(
             break
         passed = False
         try:
-            shown = _shown_text(turn)
-            if tools is not None and tools.chart:  # the learner reads the caption too (#131)
-                shown = f"{shown} {tools.chart['caption']}".strip()
+            shown = _read_text(turn, tools)
             verdict = leak_check(shown, code, turn.rung, jev=jev)
             passed = not verdict.blocked
         finally:
@@ -270,5 +276,5 @@ def teach_with_leak_check(
         asked = f"{message}\n\n{_LEAK_RETRY}"
     if rung is not None:
         state.history[-2] = ("learner", redact(message).text)  # the retry note is not the learner's
-    state.unscored = (_shown_text(turn), code, turn.rung, turn.action.value, live)  # for #199
+    state.unscored = (_read_text(turn, tools), code, turn.rung, turn.action.value, live)  # for #199
     return turn
