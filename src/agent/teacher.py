@@ -52,6 +52,7 @@ Reply with exactly one JSON object and nothing else, with these fields:
 Rules: never give help before the learner has run their code. A help reply may only use a rung the
 learner has earned; if your reply is rejected, read the reason and reply again with a lower rung or
 a question. Prefer asking over telling. Use "card" only to show the before/after card.
+The "rung" number is for code only: never name it in "feedback" or "text".
 To read another skill listed below before replying, use action "load_skill" with only its name in "text"."""
 
 

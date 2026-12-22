@@ -106,13 +106,44 @@ def _text_of(msg: AIMessage) -> str:
     return str(c).strip()
 
 
+# The help-step label (#227): "Rung 2", maybe in brackets, with the mark that follows it.
+_RUNG_LABEL = re.compile(
+    r"(?P<lead>[ \t]*)(?:[(\[][ \t]*)?\brung[ \t]*[1-5]\b(?:[ \t]*[)\]])?"
+    r"(?P<mark>[ \t]*[—–:.-])?(?P<trail>[ \t]*)",
+    re.IGNORECASE,
+)
+
+
+def _close_gap(m: re.Match) -> str:
+    """What stays where a label was."""
+    before = m.string[: m.start()].rstrip(" \t")
+    if not before or before[-1] in ".!?\n":  # the label opened a sentence
+        return m["lead"]
+    if (m["mark"] or "").endswith("."):  # that full stop ends the sentence before the label
+        return "." + m["trail"]
+    return m["lead"] if m["trail"] else ""
+
+
+def _without_rung(text: str) -> str:
+    cleaned, found = _RUNG_LABEL.subn(_close_gap, text)
+    return cleaned.strip() if found else text
+
+
 def parse_turn(text: str) -> TeacherTurn:
-    """Parse the model's JSON text (optionally fenced) into a TeacherTurn; raises ValueError."""
+    """Parse the model's JSON text (optionally fenced) into a TeacherTurn; raises ValueError.
+
+    The learner never reads a help-step label, so it is taken out of `feedback` and `text`.
+    """
     t = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
     try:
-        return TeacherTurn.model_validate(json.loads(t))
+        turn = TeacherTurn.model_validate(json.loads(t))
     except (json.JSONDecodeError, ValidationError) as e:
         raise ValueError(str(e)) from e
+    shown = _without_rung(turn.text)
+    if turn.text and not shown:
+        raise ValueError('"text" holds only a help-step label: write what the learner should read')
+    turn.feedback, turn.text = _without_rung(turn.feedback), shown
+    return turn
 
 
 def _calls(msg: AIMessage) -> list[dict]:
