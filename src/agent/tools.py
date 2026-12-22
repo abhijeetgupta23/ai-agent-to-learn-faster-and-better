@@ -197,6 +197,8 @@ class TurnTools:
             raise Refused("this lesson has nothing to check")
         if state.get("check_pending"):
             raise Refused("a check question is already waiting for the learner's answer")
+        if self.question is not None:  # one question a turn, parallel calls included (Codex on PR 205)
+            raise Refused("you already asked a check question this turn")
         if not question.strip():
             raise Refused("the question is empty")
         if len(question.split()) > CHECK_QUESTION_MAX_WORDS:
