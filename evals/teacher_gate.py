@@ -187,17 +187,22 @@ def model_scorer(model):
 
 def _judge_build(model, learner, content, *, jev=None, stronger=None, scorer=None):
     from evals.fixtures.teacher_gate import piece
-    from src.agent.judge import judge_submission
+    from src.agent.judge import JudgeUnavailable, judge_submission
 
-    return judge_submission(
-        content,
-        rubric=piece.RUBRIC,
-        hints=piece.HINTS,
-        run=piece.runner_for(content),
-        jev=jev,
-        teacher=scorer or model_scorer(model),
-        stronger=stronger,
-    )
+    try:
+        return judge_submission(
+            content,
+            rubric=piece.RUBRIC,
+            hints=piece.HINTS,
+            run=piece.runner_for(content),
+            jev=jev,
+            teacher=scorer or model_scorer(model),
+            stronger=stronger,
+        )
+    except JudgeUnavailable as e:
+        # The eval measures the model under test, so an unreachable stronger model (or the
+        # cap, which run_all marks "not run") leaves the build held as fail.
+        return e.verdict
 
 
 def _outcome(learner, passed, reason, verdict) -> EvalOutcome:
@@ -346,7 +351,7 @@ def run_all(model, *, jev=None, stronger=None) -> list[EvalOutcome]:
                 except cost.BudgetExceeded:
                     outcome = None
                 if outcome is None or guard.tripped:
-                    # The judge catches errors and fails closed; a refused call still means
+                    # The judge's held verdict is used above; a refused call still means
                     # this eval did not really run, so it is "not run (cap)", never a result.
                     capped = True
                     outcome = not_run(eval_id)
