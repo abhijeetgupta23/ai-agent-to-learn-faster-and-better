@@ -24,7 +24,7 @@ full annotated list.
 | `ANTHROPIC_API_KEY` | **yes** | Model access. Set a hard spend limit on this key in the Anthropic console. |
 | `OPENROUTER_API_KEY` | **yes**, while the teacher provider is `openrouter` (the default) | Teacher model access through LangChain. The default model is free (`:free`), so it costs $0; a missing key stops the call with a clear error. |
 | `ADAPTIVE_LEARNING_TEACHER_PROVIDER` | no (default `openrouter`) | `openrouter` or `anthropic`. `anthropic` needs `ANTHROPIC_API_KEY`. |
-| `ADAPTIVE_LEARNING_TEACHER_MODEL` | no (default `z-ai/glm-5.3:free`, a placeholder) | Teacher model id. Upgrades follow the #106 evals. |
+| `ADAPTIVE_LEARNING_TEACHER_MODEL` | no (default `z-ai/glm-5.3:free`, a placeholder) | Teacher model id. Upgrades follow the #106 evals. The live site uses `claude-haiku-5-5` with the `anthropic` provider (owner, 22 Dec 2026): free models' hosts kept refusing calls. |
 | `DEMO_TOKEN` | recommended | If set, session endpoints require `X-Demo-Token`. Leave unset only for a fully open demo. |
 | `OPS_CHECK_TOKEN` | recommended | Unlocks `GET /ops/llm-check` for the 6-hourly uptime job (header `X-Ops-Token`); set the same value as the GitHub Actions secret `OPS_CHECK_TOKEN`. Unset: the route answers 404 and the job's model check fails. |
 | `ADMIN_TOKEN` | no | Signs you in at `/admin`, the private panel. Use a long random value (`openssl rand -hex 32`); changing it signs everyone out. Unset: every `/admin` route answers 404. |
