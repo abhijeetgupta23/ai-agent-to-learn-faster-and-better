@@ -151,6 +151,10 @@ async function fetch(url, opts = {}) {
     data = server.dispute; status = server.dispute_status || 200;
   }
   else if (/\/submit$/.test(url)) data = server.submit;
+  else if (/\/agent\/reminders\/(email|confirm|open|unsubscribe)$/.test(url)) {  // #231
+    const what = url.split("/").pop();
+    data = server["reminders_" + what] || {}; status = server[`reminders_${what}_status`] || 200;
+  }
   else if (/\/rebuild$/.test(url)) data = { rebuild: { [body.milestone_id]: { active: body.action === "start" } }, built_alone: (server.session || {}).built_alone || [] };  // #133
   else if (method === "POST" && /\/courses\/[^/]+\/sessions$/.test(url)) data = server.course_session || { session_id: "sid1" };
   else if (/\/courses\/[^/]+$/.test(url)) data = server.view;
@@ -176,11 +180,13 @@ const sandbox = {
   setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, requestAnimationFrame: f => setTimeout(f, 0),
   URL, URLSearchParams, TextDecoder, TextEncoder, AbortController, crypto: require("crypto").webcrypto,
   location: { search: "", pathname: "/visual/", hash: "", href: "http://localhost/visual/", origin: "http://localhost" },
-  history: { replaceState() {}, pushState() {} }, navigator: { userAgent: "test" },
+  history: { replaceState: (_s, _t, url) => moved(url), pushState: (_s, _t, url) => moved(url) }, navigator: { userAgent: "test" },
   matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
   addEventListener() {}, removeEventListener() {}, scrollTo() {},
   Event: function (type) { return event(type); },
 };
+sandbox.location.hash = server.hash || "";  // #231: the page was opened from an emailed link
+function moved(url) { if (url != null) sandbox.location.hash = new URL(url, "http://localhost/visual/" + sandbox.location.hash).hash; }
 sandbox.window = sandbox.self = sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 if (server.routes) {
@@ -196,6 +202,7 @@ const seen = n => n.hidden || n.style.display === "none" || /^(SCRIPT|STYLE)$/.t
 
 const page = {
   calls, tick, document, event,
+  hash: () => sandbox.location.hash,  // #231
   release: async () => { sandbox.releaseDispute(); await tick(); },  // #134: let a held reply through
   releaseRun: async () => { if (sandbox.releaseRun) { sandbox.releaseRun(); sandbox.releaseRun = null; } await tick(); },  // #131
   releasePlacement: async () => { if (sandbox.releasePlacement) { sandbox.releasePlacement(); sandbox.releasePlacement = null; } await tick(); },  // #209
