@@ -133,7 +133,7 @@ async function fetch(url, opts = {}) {
   else if (/\/courses$/.test(url)) data = { courses: [] };
   else if (/\/agent\/sessions\/[^/]+$/.test(url)) data = server.session;
   else status = 404;
-  return { ok: status < 300, status, json: async () => data || {}, text: async () => JSON.stringify(data || {}) };
+  return { ok: status < 300, status, headers: { get: () => null }, json: async () => data || {}, text: async () => JSON.stringify(data || {}) };
 }
 
 const sandbox = {
