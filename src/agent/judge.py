@@ -93,7 +93,7 @@ def _work_text(content: str, explanation: str) -> str:
 
 def default_teacher(content: str, rubric: JudgeRubric, explanation: str = "") -> RubricScore:
     """Teacher model scores the open parts against the rubric."""
-    system = ("You score a learner's code against a rubric. " + _UNTRUSTED + " "
+    system = ("You score a learner's work against a rubric. " + _UNTRUSTED + " "
               'Reply with one JSON object: {"score": <integer>, "reason": "<short>"}.')
     user = f"{_rubric_text(rubric)}\n\n{_work_text(content, explanation)}"
     return _reply_json(llm.teacher_chat_model(), system, user, RubricScore)
@@ -102,7 +102,7 @@ def default_teacher(content: str, rubric: JudgeRubric, explanation: str = "") ->
 def default_stronger(content: str, rubric: JudgeRubric, reason: str,
                      explanation: str = "") -> bool:
     """Stronger model (STRONGER_MODEL, default the Anthropic default) decides; final."""
-    system = ("You are the final judge of a learner's code. " + _UNTRUSTED + " "
+    system = ("You are the final judge of a learner's work. " + _UNTRUSTED + " "
               'Reply with one JSON object: {"passed": <true|false>, "reason": "<short>"}.')
     user = (f"{_rubric_text(rubric)}\nWhy you were asked: {reason}\n\n"
             f"{_work_text(content, explanation)}")
