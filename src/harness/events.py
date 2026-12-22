@@ -98,6 +98,22 @@ class EventStore:
         found = self._run(lambda c: c.execute(query, (*wanted.values(), limit)).fetchall(), [])
         return [dict(zip(_COLUMNS, r)) for r in found]
 
+    def since(self, at: str) -> list[dict]:
+        """Rows from `at` (ISO time) on, oldest first."""
+        query = f"SELECT {', '.join(_COLUMNS)} FROM events WHERE at >= ? ORDER BY at, id"
+        found = self._run(lambda c: c.execute(query, (at,)).fetchall(), [])
+        return [dict(zip(_COLUMNS, r)) for r in found]
+
+    def trace_outcomes(self) -> list[tuple[str, str]]:
+        """Each (trace id, outcome) once. A browser's report is not the request's own fallback."""
+        return self._run(lambda c: c.execute(
+            "SELECT DISTINCT trace_id, outcome FROM events "
+            "WHERE NOT (step = 'browser' AND outcome = 'fallback')").fetchall(), [])
+
+    def last_failed_at(self) -> str | None:
+        return self._run(lambda c: c.execute(
+            "SELECT MAX(at) FROM events WHERE outcome = 'failed'").fetchone()[0])
+
     def count_failed_since(self, hours: float) -> int:
         """`failed` rows the error log does not already have."""
         return self._run(lambda c: c.execute(

@@ -1,7 +1,8 @@
 """
 One OpenTelemetry trace per request (#197).
 
-Two destinations, each optional and each decided by its own key:
+Two outside destinations, each optional and each decided by its own key (the private panel's
+own copy, src/harness/traces.py, stays on our disk):
 
   Logfire    every span and failure event. Names, ids, timings, counts, outcome and error class.
   LangSmith  only spans opened with `agent=True`, plus the prompt and reply set with `.content()`.
@@ -143,13 +144,18 @@ def _langchain_tracing_off() -> None:
 def setup(exporters: dict | None = None) -> None:
     """Build the provider, replacing any earlier one.
 
-    With `exporters=None` the environment decides. Otherwise `exporters` may hold "logfire" and
-    "langsmith" span exporters, which are exported to synchronously (tests).
+    With `exporters=None` the environment decides, and the private panel's own store (#198) is
+    always added. Otherwise `exporters` may hold "logfire", "langsmith" and "panel" span
+    exporters, which are exported to synchronously (tests).
     """
     global _tracer, _processors
     _langchain_tracing_off()
     if exporters is None:
+        from src.harness import traces  # it reads this module's allow list
+
         processors = _from_env()
+        processors["panel"] = BatchSpanProcessor(
+            traces.StoreExporter(), max_queue_size=QUEUE_SIZE, max_export_batch_size=128)
     else:
         processors = {name: SimpleSpanProcessor(e) for name, e in exporters.items()}
     if "langsmith" in processors:
