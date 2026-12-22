@@ -1008,6 +1008,7 @@ def _copies_tutor(sess: dict, milestone, code: str) -> bool:
     given = {" ".join(line.split()) for line in milestone.starter_code.splitlines()}
     own = "\n".join(line for line in code.splitlines() if " ".join(line.split()) not in given)
     shown = list((sess.get("milestone_hints") or {}).get(milestone.id, []))
+    shown += (sess.get("tutor_shown") or {}).get(milestone.id, [])
     for turn in (sess.get("tutor_turns") or {}).get(milestone.id, []):
         if turn.get("role") == "tutor":
             shown += [turn.get("text") or "", turn.get("feedback") or ""]
@@ -1127,6 +1128,11 @@ def _tutor_context(course: LoadedCourse, milestone_id: str, entry: dict | None) 
 def _keep_tutor_turns(sess: dict, milestone_id: str, turns: list[dict]) -> None:
     saved = sess.setdefault("tutor_turns", {})
     saved[milestone_id] = (saved.get(milestone_id, []) + turns)[-MAX_TUTOR_TURNS:]
+    # The copy check (#133) needs every tutor text, not only the turns still on screen (Codex on PR 208).
+    shown = sess.setdefault("tutor_shown", {}).setdefault(milestone_id, [])
+    for turn in turns:
+        if turn.get("role") == "tutor":
+            shown += [t for t in (turn.get("text"), turn.get("feedback")) if t and t not in shown]
 
 
 def _keep_hints(sess: dict, milestone_id: str, tstate: TeacherState) -> list[str]:
