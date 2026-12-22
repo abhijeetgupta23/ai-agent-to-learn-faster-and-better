@@ -41,7 +41,7 @@ Code: `src/schemas.py` (the records), `src/course.py` (the loader).
 | `mastery_gate` | `confirm_mastery` only after an unaided use after a real gap, in a later session. | gate 4 |
 | `TeacherTurn` | One teacher reply: `feedback`, `action`, `rung` (1-5), `text`. Word caps apply. | |
 | gate (teacher) | `check_turn` in `src/agent/gate.py`: rejects a `TeacherTurn` that helps before a first run, jumps a rung, or calls a tool. `GateMiddleware` re-asks up to 3 times. | |
-| rung | How much help a reply gives, 1 (a question) to 5 (most direct). Rises one step per "stuck" press. | |
+| rung | How much help a reply gives, 1 (a question) to 5 (most direct). Rises one step per "stuck" press. A course stops at 4: ask, point, hint, principle (#132). | |
 | safe turn | `SAFE_TURN`: the fixed reply sent after 3 rejected tries ("Run your code and tell me what you see first."). | |
 | `GateLog` | One row per rejected try: `gate` (`shape`, `try_first`, `rung`, `tool`), `attempt`, `reason`. | |
 | `stage skill` | One `SKILL.md` folder holding the teacher's instructions for a stage (`build`, `stuck`, `rebuild`, `card`). | part of the long teacher prompt |
