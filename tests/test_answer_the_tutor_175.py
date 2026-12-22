@@ -80,7 +80,7 @@ def _fake_teach(calls, artifact=None):
 
 
 def _teacher(contexts):
-    def fake(ts, message, context=""):
+    def fake(ts, message, context="", **kw):
         contexts.append(context)
         return TeacherTurn(feedback="ok", action=TeacherAction.ask, rung=1, text="Good, now why?")
     return fake
