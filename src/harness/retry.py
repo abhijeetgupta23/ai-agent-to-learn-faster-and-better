@@ -137,12 +137,14 @@ def refusal(exc: BaseException) -> dict:
     seen: set[int] = set()
     while exc is not None and id(exc) not in seen:
         seen.add(id(exc))
+        # Read by shape: each SDK may bring its own HTTP package, so its response has its own class.
         response = getattr(exc, "response", None)
-        if isinstance(response, httpx.Response):
+        status = getattr(response, "status_code", None)
+        address = getattr(getattr(getattr(response, "request", None), "url", None), "host", None)
+        if isinstance(status, int) and isinstance(address, str):
             name = _metadata(exc).get("provider_name")
-            if not (isinstance(name, str) and _HOST_NAME.fullmatch(name)):
-                name = response.request.url.host
-            return {"http_status": response.status_code, "refused_by": name}
+            named = isinstance(name, str) and _HOST_NAME.fullmatch(name)
+            return {"http_status": status, "refused_by": name if named else address}
         exc = getattr(exc, "cause", None) or exc.__cause__
     return {}
 
