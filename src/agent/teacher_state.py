@@ -102,8 +102,12 @@ class TeacherState:
         if self.runs >= 1:
             self.rung_allowed = min(MAX_RUNG, self.rung_allowed + 1)
             rung = max(1, self.rung_allowed)
-            self._save(lambda s: s.add_help(self.user_id, self.piece_id, self.concept_ids, rung))
+            self.record_help(rung)
         return self.rung_allowed
+
+    def record_help(self, rung: int) -> None:
+        """Save one dated help row: the learner asked for help and got it at this rung."""
+        self._save(lambda s: s.add_help(self.user_id, self.piece_id, self.concept_ids, rung))
 
     def record_answer(self, correct: bool) -> None:
         """A submitted answer counts as an attempt; "stuck" also raises the rung.
