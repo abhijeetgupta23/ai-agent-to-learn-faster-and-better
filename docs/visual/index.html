@@ -2357,7 +2357,7 @@ function turnItem(turn, label) {
   appendRich(body, [turn.feedback, turn.text].filter(Boolean).join(" "));
   li.appendChild(body);
   if (turn.action === "help") {
-    const level = document.createElement("span"); level.className = "turn-level"; level.textContent = `Help level ${turn.rung} of 5`;
+    const level = document.createElement("span"); level.className = "turn-level"; level.textContent = `Help: ${HELP_RUNGS[turn.rung - 1] || "tell"}`;
     li.appendChild(level);
   }
   return li;

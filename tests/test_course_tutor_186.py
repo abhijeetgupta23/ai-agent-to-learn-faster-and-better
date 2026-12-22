@@ -596,7 +596,7 @@ def test_page_shows_turns_as_plain_text_with_level_and_own_questions():
     js = _script()
     assert "tutor-turns" in js
     assert not re.search(r'getElementById\(["\']tutor-turns["\']\)\.innerHTML', js)
-    assert "Help level" in js and "of 5" in js
+    assert "Help: ${HELP_RUNGS[turn.rung - 1]" in js  # #132: rung names, not "n of 5"
     assert re.search(r"[\"'`]me[\"'`]", js)
 
 
