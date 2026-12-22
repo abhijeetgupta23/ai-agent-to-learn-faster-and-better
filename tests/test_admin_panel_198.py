@@ -875,6 +875,7 @@ def test_every_step_name_the_code_uses_belongs_to_a_part():
 def test_every_learner_route_is_listed_on_the_panel():
     """A new route a learner can post to must be named, or the panel never shows it."""
     from src.harness import traces
+    from src.server import app as app_mod
     posts = {path for path, methods in app_mod.app.openapi()["paths"].items()
              if "post" in methods and path.startswith(("/agent/", "/courses/"))}
     assert posts <= set(traces.ACTIONS)
