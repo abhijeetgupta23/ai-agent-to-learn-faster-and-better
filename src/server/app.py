@@ -31,14 +31,14 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from src.checks import RunUnavailable
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
-from src.harness import ExternalCallError, cost
+from src.harness import ExternalCallError, cost, events
 from src.harness.cost import BudgetExceeded
 from src.agent import judge
 from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
@@ -115,17 +115,33 @@ app.include_router(make_ops_router())  # GET /ops/llm-check, the uptime job's mo
 
 @app.middleware("http")
 async def log_server_errors(request: Request, call_next):
-    """Record every 5xx and unhandled exception for the uptime check (src/server/errors.py)."""
-    try:
-        response = await call_next(request)
-    except Exception as e:
-        ERRORS.record(request.url.path, 500, type(e).__name__)
-        raise
-    # The model check reports its own failures to the uptime job; logging them too would
-    # turn one blip that passed on retry into a failed errors_6h check for six hours.
-    if response.status_code >= 500 and request.url.path != OPS_CHECK_PATH:
-        ERRORS.record(request.url.path, response.status_code, "http")
-    return response
+    """Give the request its trace id (src/harness/events.py), and record every 5xx and unhandled
+    exception for the uptime check (src/server/errors.py).
+
+    Added last, so it is the outermost middleware: a 401 gets a trace id too. The scope is set
+    before call_next, so the route, its threads and its streamed reply all see it."""
+    with events.scope(path=request.url.path):
+        request.state.trace_id = events.trace_id()  # a client's X-Trace-Id is never read
+        try:
+            response = await call_next(request)
+        except Exception as e:
+            ERRORS.record(request.url.path, 500, type(e).__name__)
+            raise
+        # The model check reports its own failures to the uptime job; logging them too would
+        # turn one blip that passed on retry into a failed errors_6h check for six hours.
+        if response.status_code >= 500 and request.url.path != OPS_CHECK_PATH:
+            ERRORS.record(request.url.path, response.status_code, "http")
+        response.headers["X-Trace-Id"] = events.trace_id()
+        return response
+
+
+@app.exception_handler(Exception)
+def unhandled_error_handler(request: Request, exc: Exception):
+    """The plain 500 the server would send anyway, built here so it carries the trace id."""
+    return PlainTextResponse(
+        "Internal Server Error", status_code=500, headers={"X-Trace-Id": request.state.trace_id})
+
+
 TUTOR_BUSY = "The tutor is busy right now. Try again in a minute."
 store = MemoryStore()
 rate_limiter = RateLimiter()
@@ -315,7 +331,8 @@ class RespondRequest(BaseModel):
 @app.get("/health")
 def health():
     # errors_6h: server errors in the last 6 hours; the 6-hourly uptime check alerts on > 0.
-    return {"status": "ok", "errors_6h": ERRORS.count_since(6)}
+    # Failures that looked like normal replies are only in the event store (#196).
+    return {"status": "ok", "errors_6h": ERRORS.count_since(6) + events.EVENTS.count_failed_since(6)}
 
 
 @app.get("/graphs")
