@@ -371,6 +371,25 @@ tap -> POST /agent/sessions/{id}/format -> saved on the profile -> used on the n
 
 ---
 
+## Failure log
+
+**In plain words:** when something fails and the learner gets a friendly line instead, the real reason is saved with a tracking number for that one request. The 6-hourly check reads the count.
+
+```
+request (trace id, X-Trace-Id header) ─► step fails ─► same friendly line
+                                              └─► events.sqlite + 1 JSON line on stdout ─► /health errors_6h
+```
+
+| Part | Where | Rule |
+|---|---|---|
+| Store | `src/harness/events.py` | `<store dir>/events.sqlite`, kept 30 days; session id stored only as a short hash |
+| Outcome | `failed` / `fallback` | `failed`: the learner did not get it (counted by `/health`). `fallback`: a weaker substitute (not counted) |
+| Steps | where each error is swallowed | `input_check`, `teacher_gate`, `teacher_model`, `leak_check`, `judge`, `sandbox`, `session_store`, `request` (anything else) |
+| Reason | `reason`, `detail` | real error's class and message: keys blanked, redacted, 300 characters |
+| Not recorded | | blocked messages, spend caps, 4xx |
+
+---
+
 ## Saved sessions
 
 **In plain words:** every lesson is saved to a small database file on the disk the site keeps between restarts, so a refresh, a restart or a return days later picks up the same piece, help rung, hints and runs.

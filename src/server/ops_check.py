@@ -1,13 +1,14 @@
 """
 GET /ops/llm-check: the 6-hourly uptime job's "is the model alive" check (#126).
 
-Says "hi" to every model ID production is configured to use, with the server's own
-keys, and answers 200 only if each one replied. It exists to catch an expired key,
+Says "hi" to every model ID production is configured to use, plus the teacher's main
+model, and asks Jev one question, all with the server's own keys; answers 200 only if
+each one replied. It exists to catch an expired key,
 spent credit, a retired model ID or a provider outage while the pages still load.
 
 Gates (src/server/guards.py): its own OPS_CHECK_TOKEN in the X-Ops-Token header
 (unset ⇒ 404, nothing called), then a global call limit (429). Every call goes through
-llm.ping, so it counts toward the daily spend. It still runs when the day's learner
+src/llm.py (ping, ping_jev, ping_teacher), so it counts toward the daily spend. It still runs when the day's learner
 cap is spent: each run costs well under a cent, and the limit bounds it.
 
 A failure answers 503 with only model IDs and an error class per model: never the
@@ -15,6 +16,8 @@ key, the token or the provider's text.
 """
 
 from __future__ import annotations
+
+import functools
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -53,22 +56,25 @@ def make_router() -> APIRouter:
         if not limiter.check():
             return JSONResponse(status_code=429, content={"error": "too_many_checks"})
 
-        models = production_model_ids()
+        checks = [(m, functools.partial(llm.ping, m)) for m in production_model_ids()]
+        checks.append(("jev", lambda: llm.ping_jev() or "ok"))  # raises when down; no reply text
+        checks.append((llm.teacher_model_id(), llm.ping_teacher))
+        models = list(dict.fromkeys(name for name, _ in checks))
         failing: dict[str, str] = {}
-        for model in models:
+        for name, check in checks:
             try:
-                reply = llm.ping(model)
+                reply = check()
             except Exception as exc:  # any failure is a finding; only its class leaves
-                failing[model] = llm.ping_error_class(exc)
+                failing[name] = llm.ping_error_class(exc)
                 continue
             if not reply:
-                failing[model] = "empty_reply"
+                failing[name] = "empty_reply"
 
         cap = daily_budget_exhausted()
         if failing:
             return JSONResponse(
                 status_code=503,
-                content={"ok": False, "failing": failing, "checked": len(models), "daily_cap_reached": cap},
+                content={"ok": False, "failing": failing, "checked": len(checks), "daily_cap_reached": cap},
             )
         return {"ok": True, "models": models, "daily_cap_reached": cap}
 

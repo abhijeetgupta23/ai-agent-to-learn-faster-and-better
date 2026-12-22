@@ -3,7 +3,8 @@ Server error log, so the 6-hourly uptime check can alert on errors, not only on 
 
 Every 5xx response, unhandled exception, and error sent mid-stream on an SSE endpoint is
 appended to `<store>/errors.jsonl` (on the Fly volume, so it survives the machine sleeping).
-`/health` reports how many happened in the last 6 hours; `scripts/smoke_live.py --errors`
+`/health` reports how many happened in the last 6 hours (plus `failed` events from
+src/harness/events.py that are not already here); `scripts/smoke_live.py --errors`
 fails when that is above zero, and a failed uptime run emails the owner.
 
 Only the time, path, status and error class name are kept: never messages, bodies or learner
@@ -17,6 +18,8 @@ import os
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from src.harness import events
 
 KEEP_LINES = 500  # trimmed back to this once the file passes twice as many
 
@@ -45,7 +48,8 @@ class ErrorLog:
                     tmp.write_text("\n".join(lines[-KEEP_LINES:]) + "\n", encoding="utf-8")
                     os.replace(tmp, self.path)
         except OSError:
-            pass  # logging an error must never cause one
+            return  # logging an error must never cause one
+        events.counted_by_error_log()
 
     def count_since(self, hours: float) -> int:
         cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
