@@ -132,6 +132,10 @@ async function fetch(url, opts = {}) {
     const st = server.tutor_status || 200;
     status = Array.isArray(st) ? (st.length > 1 ? st.shift() : st[0]) : st;  // one status per call
   }
+  else if (/\/dispute$/.test(url)) {  // #134
+    if (server.dispute_hold) await new Promise(r => { sandbox.releaseDispute = r; });
+    data = server.dispute; status = server.dispute_status || 200;
+  }
   else if (/\/submit$/.test(url)) data = server.submit;
   else if (/\/rebuild$/.test(url)) data = { rebuild: { [body.milestone_id]: { active: body.action === "start" } }, built_alone: (server.session || {}).built_alone || [] };  // #133
   else if (method === "POST" && /\/courses\/[^/]+\/sessions$/.test(url)) data = { session_id: "sid1" };
@@ -160,6 +164,7 @@ vm.runInContext(input.script, sandbox);
 const tick = () => new Promise(r => setTimeout(r, 20));
 const page = {
   calls, tick,
+  release: async () => { sandbox.releaseDispute(); await tick(); },  // #134: let a held reply through
   storage: () => Object.fromEntries(storage),
   // the text a learner can see under #id: hidden branches left out (#133)
   visible: id => {
