@@ -494,6 +494,7 @@
   #tutor-ask::placeholder { color: var(--chalk-ink-2); }
   #tutor-send { flex: none; padding: 0 16px; border-color: var(--chalk-ink); background: var(--chalk-ink); color: var(--board-d); font-weight: 700; cursor: pointer; }
   #tutor-stuck:disabled, #tutor-send:disabled { opacity: .6; cursor: not-allowed; }
+  #tutor-stuck:disabled { opacity: 1; color: var(--on-board-muted); }  /* #132: locked label stays readable (6.1:1) */
   .work-side :focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
   #next-milestone { margin-top: 16px; }
   #next-milestone[hidden] { display: none; }
