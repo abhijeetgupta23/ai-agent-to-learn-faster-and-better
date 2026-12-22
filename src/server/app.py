@@ -978,13 +978,66 @@ def _first_milestone(course: LoadedCourse):
     return min(course.milestones, key=lambda m: m.order)
 
 
+# The course help ladder (#132): rungs 1 to 4, one per "I'm stuck" press. Rung 5 (tell) is never pressed.
+HELP_RUNGS = ("ask", "point", "hint", "principle")
+_HELP_MEANING = {
+    "ask": "one question that gets them looking",
+    "point": "point to where to look",
+    "hint": "a hint at what to change",
+    "principle": "name the principle behind it, without writing the fix",
+}
+
+
+def _help_entry(sess: dict, milestone_id: str) -> dict:
+    """Presses used and the rung reached on this milestone; zeros before the first press."""
+    return (sess.get("help") or {}).get(milestone_id) or {"used": 0, "rung": 0}
+
+
+def _run_count(sess: dict, milestone) -> int:
+    return (sess.get("runs") or {}).get(milestone.task.id, {}).get("count", 0)
+
+
+def _next_rung(sess: dict, course: LoadedCourse, milestone) -> int:
+    """The rung the next press opens: one up, or this milestone's starting rung.
+
+    A milestone starts at ask. After a passing Run on the one before, it starts one rung
+    below the highest rung reached there (never below ask).
+    """
+    reached = _help_entry(sess, milestone.id)["rung"]
+    if reached:
+        return min(len(HELP_RUNGS), reached + 1)
+    earlier = [m for m in course.milestones if m.order < milestone.order]
+    if earlier:
+        previous = max(earlier, key=lambda m: m.order)
+        if (sess.get("runs") or {}).get(previous.task.id, {}).get("passed_once"):
+            return max(1, _help_entry(sess, previous.id)["rung"] - 1)
+    return 1
+
+
+def _help_view(sess: dict, course: LoadedCourse) -> dict:
+    """What the page shows per milestone: help used, rung reached, and Runs (locked at 0)."""
+    view = {}
+    for m in course.milestones:
+        entry = _help_entry(sess, m.id)
+        name = HELP_RUNGS[entry["rung"] - 1] if entry["rung"] else ""
+        view[m.id] = {"used": entry["used"], "rung": entry["rung"], "rung_name": name,
+                      "runs": _run_count(sess, m)}
+    return view
+
+
 def _course_piece(sess: dict, milestone) -> TeacherState:
-    """The session's teacher state, on this milestone: another milestone starts a fresh piece."""
+    """The session's teacher state, on this milestone: another milestone starts a fresh piece.
+
+    Runs and the help rung come from the session, so going back to a milestone keeps them.
+    """
     ts = sess.get("teacher_state")
     if ts is None:
         ts = sess["teacher_state"] = TeacherState(piece_id="", user_id=sess.get("user_id") or "")
     if ts.piece_id != milestone.id:
         ts.new_piece(milestone.id, milestone.task.skill_ids)
+        ts.runs = _run_count(sess, milestone)
+    # Before any press, a reply may still ask at rung 1; only a press raises it.
+    ts.rung_allowed = max(1, _help_entry(sess, milestone.id)["rung"])
     return ts
 
 
@@ -1048,14 +1101,16 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
 
     tests_passed, tests_total = _test_counts(result)
 
+    if sess.get("kind") == "course":
+        _course_piece(sess, milestone)  # before the count below: record_run adds this Run
     runs = sess.setdefault("runs", {})
     entry = runs.setdefault(submission.task_id, {"count": 0})
     entry["count"] += 1
     entry["last_result"] = result
     entry["last_code"] = req.code
     sess["last_run_task"] = submission.task_id
-    if sess.get("kind") == "course":
-        _course_piece(sess, milestone)  # first, so the run lands on this milestone's piece
+    if tests_total and tests_passed == tests_total:
+        entry["passed_once"] = True  # the next milestone's help starts one rung lower (#132)
     if sess.get("teacher_state") is not None:
         sess["teacher_state"].record_run(tests_passed if tests_total is not None else None, tests_total)
     answer = {
@@ -1155,6 +1210,7 @@ def get_session(session_id: str):
                 "passed_milestones": sess.get("passed_milestones") or [],
                 "tutor_offers": sess.get("tutor_offers") or {},
                 "passing_milestones": _passing_milestones(sess, course),
+                "help": _help_view(sess, course),
                 "rebuild": sess.get("rebuild") or {},
                 "built_alone": sess.get("built_alone") or []}
     return {
@@ -1187,7 +1243,7 @@ MAX_TUTOR_TEXT = 2000  # characters of one typed question
 TUTOR_CODE_CHARS = 4000  # how much of the latest code the tutor sees
 TUTOR_FAILURES = 10  # failing tests listed for the tutor
 TUTOR_ERROR_CHARS = 300  # of each failure's first line
-NO_RUN_REPLY = "Run your code first, then I can help with what the tests say."
+HELP_LOCKED = "run once first"
 _TUTOR_MESSAGES = {
     "run": "I just ran my code. Look at the latest results.",
     "stuck": "I'm stuck.",
@@ -1295,6 +1351,8 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
     if milestone is None:
         raise HTTPException(status_code=404, detail=f"unknown milestone: {req.milestone_id}")
     _require_previous_passed(sess, course, milestone)
+    if req.kind == "stuck" and not _run_count(sess, milestone):  # try first: nothing is saved
+        raise HTTPException(status_code=409, detail=HELP_LOCKED)
     if req.kind == "message" and not req.text.strip():
         raise HTTPException(status_code=422, detail="type a question first")
     if daily_budget_exhausted():
@@ -1312,15 +1370,18 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
     asked: list[dict] = []  # the learner's own line, for a typed question
     message = _TUTOR_MESSAGES.get(req.kind, "")
     turn = None
+    press = 0  # the rung this "I'm stuck" opens; counted only once its reply is in
+    reached = tstate.rung_allowed
     tools = TurnTools(sess, kind="course", milestone=milestone, course=course)
     try:
         with cost.use_meter(meter):  # the screen and the teacher both count toward the session cap
             if req.kind == "stuck":
-                if tstate.runs == 0:
-                    turn = _fixed_turn(NO_RUN_REPLY)
-                else:
-                    tstate.press_stuck()
-                    tstate.stage = "stuck"
+                press = _next_rung(sess, course, milestone)
+                tstate.rung_allowed = press
+                tstate.stage = "stuck"
+                name = HELP_RUNGS[press - 1]
+                message += (f" Help at rung {press} only ({name}: {_HELP_MEANING[name]}). "
+                            "Do not go further.")
             elif req.kind == "message":
                 verdict = screen_message(req.text, milestone.title)
                 asked = [{"role": "learner", "text": verdict.text}]
@@ -1337,9 +1398,10 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
                 except ConfigError as e:  # missing model key: same 502 as a failed call
                     raise ExternalCallError("teacher", 1, False, e) from e
     except Exception as e:
-        # The turn failed after the rung may have risen and money may have been spent: keep both.
+        # The turn failed: keep the spend, not the press (the learner saw no help).
         # The action id is not claimed, so the learner can try again.
         tstate.stage = "build"
+        tstate.rung_allowed = reached
         sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
         if isinstance(e, ExternalCallError):
             # A down tutor can't offer review, so Submit opens anyway, and stays open after a reload (Codex on PR 205).
@@ -1358,6 +1420,10 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
 
     tstate.stage = "build"
     sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+    if press:
+        turn = turn.model_copy(update={"rung": press})  # code sets the rung, not the model
+        used = _help_entry(sess, milestone.id)["used"] + 1
+        sess.setdefault("help", {})[milestone.id] = {"used": used, "rung": press}
     # note and pattern are the teacher's private hunches: never sent to the page
     shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
     _keep_tutor_turns(sess, milestone.id, asked + [{"role": "tutor", **shown}])
@@ -1365,12 +1431,14 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
     # A fallback turn could not use tools, so review stays open across reloads (Codex on PR 205).
     _keep_offers(sess, milestone.id, tools.effects + (["offer_review"] if tools.fallback else []))
     answer = {**shown, "effects": list(tools.effects), "fallback": tools.fallback,
-              "cost": _cost_summary(sess["cost_usd"])}
+              "help": _help_view(sess, course), "cost": _cost_summary(sess["cost_usd"])}
     _remember_action(sess, action_key, answer)
     try:
-        _save_session(session_id, sess)
+        _save_session(session_id, sess)  # first, so a store problem records no help
     except StoreUnavailable:
         raise HTTPException(status_code=503, detail=SAVING_DOWN)
+    if press:
+        tstate.record_help(press)
     return answer
 
 
