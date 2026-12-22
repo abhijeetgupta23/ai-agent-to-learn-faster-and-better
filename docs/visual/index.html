@@ -495,6 +495,22 @@
   .work-side :focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
   #next-milestone { margin-top: 16px; }
   #next-milestone[hidden] { display: none; }
+  /* rebuild it alone (#133) */
+  .rebuild-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 0 0 16px; }
+  .rebuild-bar p { margin: 0; }
+  .rebuild-tag { background: var(--chalk); color: var(--ink); padding: 8px 14px; font-size: 15px; font-weight: 700; }
+  #rebuild-start, #rebuild-leave { background: transparent; color: var(--ink); border: 2px solid var(--ink-2); border-radius: 0; min-height: 48px; padding: 0 24px; font-size: 16px; font-weight: 700; cursor: pointer; }
+  #rebuild-start { margin-top: 16px; }
+  #next-milestone, #rebuild-start { vertical-align: top; }
+  #next-milestone:not([hidden]) + #rebuild-start { margin-left: 12px; }
+  #rebuild-start:hover, #rebuild-leave:hover { background: var(--tint); }
+  #rebuild-start:disabled, #rebuild-leave:disabled { opacity: .6; cursor: not-allowed; }
+  #built-alone, #rebuild-copy { margin: 16px 0 0; padding: 16px 18px; font-weight: 700; }
+  #built-alone { background: var(--tint); color: #17663a; /* as the pass mark: 4.5+ on --tint */ }
+  #rebuild-copy { background: var(--bad-bg); color: var(--bad); }
+  #rebuild-note { margin: 12px 0 0; font-weight: 600; }
+  #rebuild-note:empty { margin: 0; }
+  .rebuild-bar[hidden], #rebuild-start[hidden], #built-alone[hidden], #rebuild-copy[hidden], .work-side [hidden] { display: none; }
   #submit-box { background: var(--paper-2); padding: 16px; margin: 16px 0 0; max-width: 640px; }
   #submit-box label { display: block; font-weight: 700; font-size: 17px; color: var(--ink-2); margin: 0 0 4px; }
   #submit-help { font-size: 15px; color: var(--ink-2); margin: 0 0 8px; }
@@ -717,6 +733,11 @@
 <div class="work" id="work" hidden="">
   <div class="work-main">
     <h2 class="work-h" id="work-title" tabindex="-1"></h2>
+    <div class="rebuild-bar" id="rebuild-bar" hidden="">
+      <span class="rebuild-tag">Rebuild alone</span>
+      <p>Start from the blank starter. The tutor is off until you leave.</p>
+      <button type="button" id="rebuild-leave">Leave rebuild</button>
+    </div>
     <div class="brief">
       <div class="brief-cell"><h3>Why</h3><p id="brief-why"></p></div>
       <div class="brief-cell"><h3>Done looks like</h3><p id="brief-done"></p></div>
@@ -732,6 +753,8 @@
       <span id="tests-count" aria-live="polite"></span>
     </div>
     <ul id="tests" aria-label="Tests"></ul>
+    <p id="built-alone" role="status" hidden=""></p>
+    <p id="rebuild-copy" role="status" hidden="">Parts match the tutor’s hints word for word. Write it your own way and run again.</p>
     <form id="submit-box" hidden="">
       <label for="submit-why">Why did you build it this way?</label>
       <p id="submit-help"></p>
@@ -740,6 +763,8 @@
       <p id="submit-note" role="status"></p>
     </form>
     <button type="button" id="next-milestone" hidden=""></button>
+    <button type="button" id="rebuild-start" hidden="">Rebuild it alone</button>
+    <p id="rebuild-note" role="status"></p>
   </div>
   <aside class="work-side" aria-label="Tutor">
     <h2>Tutor</h2>
@@ -2290,6 +2315,9 @@ let passed = new Set(), submitBusy = false;
 // Per milestone: whether the latest Run passed every test, and whether the tutor offered review (#201).
 let passing = {}, offered = {}, tutorDown = false; // tutorDown: the last tutor call failed or fell back
 const COURSE_DONE = "Course complete. Nice work.";
+// Rebuild alone (#133): which milestones the server has locked or counted; the page only shows it.
+let rebuilding = new Set(), builtAlone = new Set();
+const HINTS_LOCKED = "Hints locked: rebuild it without the tutor. Run as often as you like.";
 let tutorGen = 0; // bumped with runGen: a reply for a left course or milestone is dropped
 function savedCourse() { try { return JSON.parse(localStorage.getItem(COURSE_KEY) || "null"); } catch (e) { return null; } }
 function rememberCourse() {
@@ -2383,6 +2411,7 @@ async function submitWork() {
       passed.add(milestoneId);
       document.getElementById("submit-box").hidden = true;
       showNext();
+      showRebuild();
       if (isLastMilestone()) renderTutorText(COURSE_DONE);
       else document.getElementById("next-milestone").focus();
     } else if (resp.ok && d.passed === false) {
@@ -2480,14 +2509,79 @@ function showPrevCode(i) {
   box.hidden = !prev;
   document.getElementById("prev-code-text").textContent = prev || "";
 }
+// The code from before a rebuild waits under its own key and comes back on leaving.
+function swapRebuildCode(i) {
+  const m = courseView.milestones[i], key = `${codeKey(i)}_before_rebuild`;
+  try {
+    const before = localStorage.getItem(key);
+    if (rebuilding.has(m.id) && before === null) {
+      localStorage.setItem(key, savedCode(i) || m.starter_code);
+      localStorage.setItem(codeKey(i), m.starter_code);
+    } else if (!rebuilding.has(m.id) && before !== null) {
+      localStorage.setItem(codeKey(i), before);
+      localStorage.removeItem(key);
+    }
+  } catch (e) { /* storage off: no code is kept, so the starter shows */ }
+}
+function showBuiltAlone(on) {
+  const line = document.getElementById("built-alone");
+  line.hidden = !on;
+  line.textContent = on ? `\u2713 Built alone. All ${courseView.milestones[msIndex].test_names.length} tests pass with no tutor help.` : "";
+}
+function showRebuild() {
+  const id = courseView.milestones[msIndex].id, on = rebuilding.has(id);
+  document.getElementById("rebuild-bar").hidden = !on;
+  document.getElementById("rebuild-start").hidden = on || !passed.has(id);
+  ["tutor-turns", "tutor-stuck", "tutor-form"].forEach(x => { document.getElementById(x).hidden = on; });
+  if (!on) return;
+  document.getElementById("prev-code").hidden = true;
+  document.getElementById("next-milestone").hidden = true;
+  renderTutorText(HINTS_LOCKED);
+}
+function setRunBusy(on) {
+  runBusy = on;
+  ["run", "rebuild-start", "rebuild-leave"].forEach(id => { document.getElementById(id).disabled = on; });
+}
+// Run stays off until the server answers, so helped code can't be sent as a rebuild.
+async function setRebuild(action) {
+  if (runBusy || !courseView) return;
+  const gen = runGen, milestoneId = courseView.milestones[msIndex].id;
+  const note = document.getElementById("rebuild-note");
+  setRunBusy(true);
+  note.textContent = "";
+  let why = `Couldn’t ${action === "start" ? "start" : "leave"} the rebuild. Try again.`;
+  try {
+    const resp = await fetch(`/agent/sessions/${encodeURIComponent(courseSession)}/rebuild`, {
+      method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ milestone_id: milestoneId, action }),
+    });
+    const d = await resp.json().catch(() => ({}));
+    if (gen !== runGen) return; // the learner left this course or milestone
+    if (resp.status === 404) why = "This session has ended. Choose \u201cchange topic\u201d to start again.";
+    else if (resp.ok) {
+      readRebuild(d);
+      if (action === "start") saveCode();
+      showMilestone(msIndex); // also drops any tutor or Run reply still on its way
+      document.getElementById(action === "start" ? "rebuild-leave" : "rebuild-start").focus();
+      return;
+    }
+  } catch (e) {
+    if (gen !== runGen) return;
+  }
+  setRunBusy(false);
+  note.textContent = why;
+}
+function readRebuild(d) {
+  rebuilding = new Set(Object.keys(d.rebuild || {}).filter(id => d.rebuild[id].active));
+  builtAlone = new Set(d.built_alone || []);
+}
 function resetRun() {
   runGen++;
   tutorGen++;
   setTutorBusy(0);
   setSubmitBusy(false);
-  runBusy = false;
-  const btn = document.getElementById("run");
-  btn.disabled = false; btn.textContent = "Run";
+  setRunBusy(false);
+  document.getElementById("run").textContent = "Run";
 }
 function showMilestone(i) {
   resetRun();
@@ -2497,6 +2591,7 @@ function showMilestone(i) {
   document.getElementById("brief-why").textContent = m.brief.why;
   document.getElementById("brief-done").textContent = m.brief.done_looks_like;
   document.getElementById("brief-start").textContent = m.brief.you_start_with;
+  swapRebuildCode(i);
   document.getElementById("code").value = savedCode(i) || m.starter_code;
   updateGutter();
   showPrevCode(i);
@@ -2511,6 +2606,10 @@ function showMilestone(i) {
   setTests(m.test_names.map(n => ({ name: n, state: "idle" })));
   document.getElementById("tutor-ask").value = "";
   drawTurns(m.id);
+  showBuiltAlone(builtAlone.has(m.id));
+  document.getElementById("rebuild-copy").hidden = true;
+  document.getElementById("rebuild-note").textContent = "";
+  showRebuild();
   rememberCourse();
 }
 // Everything but hiding the lesson panes, shared by a new course and a reopened one.
@@ -2537,6 +2636,7 @@ async function restoreCourse(saved) {
     passing = {}; offered = {};
     (sess.passing_milestones || []).forEach(id => { passing[id] = true; });
     Object.entries(sess.tutor_offers || {}).forEach(([id, effects]) => applyOffers(id, effects));
+    readRebuild(sess);
     const want = saved.milestone_id || sess.milestone_id;
     ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
     enterCourseScreen(Math.max(0, view.milestones.findIndex(m => m.id === want)));
@@ -2576,6 +2676,7 @@ async function openCourse(courseId) {
   tutorTurns = {};
   passed = new Set();
   passing = {}; offered = {};
+  readRebuild({});
   enterCourseScreen(0);
 }
 function leaveCourse() {
@@ -2586,9 +2687,9 @@ function leaveCourse() {
 }
 async function runCode() {
   if (runBusy || !courseView) return;
-  runBusy = true;
+  setRunBusy(true);
   const btn = document.getElementById("run");
-  btn.disabled = true; btn.textContent = "Running\u2026";
+  btn.textContent = "Running\u2026";
   const m = courseView.milestones[msIndex];
   const countEl = document.getElementById("tests-count");
   countEl.textContent = "running";
@@ -2596,6 +2697,7 @@ async function runCode() {
   document.getElementById("submit-note").textContent = "";
   passing[m.id] = false;
   tutorDown = false; // this Run's own tutor turn decides
+  document.getElementById("rebuild-copy").hidden = true;
   saveCode();
   const gen = runGen;
   try {
@@ -2625,6 +2727,13 @@ async function runCode() {
       passing[m.id] = d.tests_passed === d.tests_total && d.tests_total > 0;
       showSubmit();
     }
+    if (rebuilding.has(m.id)) { // the tutor is locked: the test list is the whole answer
+      const r = d.rebuild || {};
+      if (r.built_alone) builtAlone.add(m.id);
+      showBuiltAlone(!!r.built_alone); // an earlier pass must not sit beside a run that didn't count
+      document.getElementById("rebuild-copy").hidden = !r.copied;
+      return;
+    }
     const score = d.tests_total == null ? "timed out" : `${d.tests_passed} of ${d.tests_total} passing`;
     askTutor("run", `After Run ${d.run_count} \u00b7 ${score}`); // not awaited: Run is free again at once
   } catch (e) {
@@ -2635,10 +2744,12 @@ async function runCode() {
       : "Couldn't reach the test runner. Your code is kept; press Run again.";
     setTests([], why);
   } finally {
-    if (gen === runGen) { runBusy = false; btn.disabled = false; btn.textContent = "Run"; }
+    if (gen === runGen) { setRunBusy(false); btn.textContent = "Run"; }
   }
 }
 document.getElementById("run").addEventListener("click", runCode);
+document.getElementById("rebuild-start").addEventListener("click", () => setRebuild("start"));
+document.getElementById("rebuild-leave").addEventListener("click", () => setRebuild("leave"));
 document.getElementById("next-milestone").textContent = NEXT_LABEL;
 document.getElementById("next-milestone").addEventListener("click", () => { if (courseView && msIndex + 1 < courseView.milestones.length) showMilestone(msIndex + 1); });
 document.getElementById("submit-box").addEventListener("submit", e => { e.preventDefault(); submitWork(); });

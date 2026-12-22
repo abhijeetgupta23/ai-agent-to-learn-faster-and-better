@@ -36,7 +36,7 @@ Code: `src/schemas.py` (the records), `src/course.py` (the loader).
 | `Submission.content` | What she handed in. | `artifact` |
 | `Submission.content_type` | Kind of content; only `code` for now. | `artifact_type` |
 | `try_first_gate` | No `hint` or `fix` before she has tried. | gate 1 |
-| `built_alone_gate` | `built_alone` only with no help, all tests passing, method OK and walkthrough passed. | gate 2 |
+| `built_alone_gate` | `built_alone` only on a rebuild Run with the tutor locked, all tests passing and no copied hint text (#133). | gate 2 |
 | `progress_gate` | Progress is shown before a session closes. | gate 3 |
 | `mastery_gate` | `confirm_mastery` only after an unaided use after a real gap, in a later session. | gate 4 |
 | `TeacherTurn` | One teacher reply: `feedback`, `action`, `rung` (1-5), `text`. Word caps apply. | |

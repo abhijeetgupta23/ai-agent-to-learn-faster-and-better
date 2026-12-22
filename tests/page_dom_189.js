@@ -132,6 +132,7 @@ async function fetch(url, opts = {}) {
     status = server.tutor_status || 200;
   }
   else if (/\/submit$/.test(url)) data = server.submit;
+  else if (/\/rebuild$/.test(url)) data = { rebuild: { [body.milestone_id]: { active: body.action === "start" } }, built_alone: (server.session || {}).built_alone || [] };  // #133
   else if (method === "POST" && /\/courses\/[^/]+\/sessions$/.test(url)) data = { session_id: "sid1" };
   else if (/\/courses\/[^/]+$/.test(url)) data = server.view;
   else if (/\/courses$/.test(url)) data = { courses: [] };
@@ -158,6 +159,12 @@ vm.runInContext(input.script, sandbox);
 const tick = () => new Promise(r => setTimeout(r, 20));
 const page = {
   calls, tick,
+  storage: () => Object.fromEntries(storage),
+  // the text a learner can see under #id: hidden branches left out (#133)
+  visible: id => {
+    const walk = n => n.hidden || n.style.display === "none" ? "" : n.tagName === "#TEXT" ? n.data : n.kids.map(walk).join("");
+    return page.shown(id) ? walk(document.getElementById(id)) : "";
+  },
   byId: id => document.getElementById(id),
   shown: id => {
     let n = document.getElementById(id);
