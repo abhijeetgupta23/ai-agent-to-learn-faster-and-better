@@ -1,12 +1,18 @@
 """Issue #215: a trace says who refused a model call and with which code. Offline."""
 # ruff: noqa: F811  (fixtures imported from the #196 and #197 tests are named again as arguments)
 
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from types import SimpleNamespace
+
 import anthropic
 import httpx
 import openai
 import pytest
 
 import src.agent.teacher as teacher_mod
+from src import llm
 from src.harness.retry import ExternalCallError, refusal
 from src.llm import JevError
 
@@ -115,3 +121,50 @@ def test_an_error_without_an_http_answer_is_recorded_as_before(turn_refused, tra
     for span in traces.spans("teacher"):
         assert not {"http_status", "refused_by"} & attrs(span).keys()
         assert span.status.description == "APIConnectionError"
+
+
+# ---- the real client's error: its SDK has its own HTTP package, so its response is not httpx's ----
+
+@pytest.fixture
+def served():
+    """A local server that refuses every call with `served.answer`."""
+    class Refuse(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["content-length"]))
+            body = json.dumps({"error": server.answer}).encode()
+            self.send_response(429)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Refuse)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("metadata, who", [
+    ({"provider_name": "Google AI Studio", "raw": "try later"}, "Google AI Studio"), (None, "127.0.0.1"),
+], ids=["host-named", "no-host"])
+def test_the_real_teacher_clients_refusal_is_read(served, monkeypatch, metadata, who):
+    served.answer = {"message": "Provider returned error", "code": 429}
+    if metadata:
+        served.answer["metadata"] = metadata
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setattr(llm, "OPENROUTER_BASE_URL", f"http://127.0.0.1:{served.server_port}/v1")
+    with pytest.raises(openai.RateLimitError) as caught:
+        llm.teacher_chat_model("openrouter").invoke("hi")
+    assert refusal(caught.value) == {"http_status": 429, "refused_by": who}
+
+
+@pytest.mark.parametrize("response", [None, "text", object(), SimpleNamespace(status_code="429"),
+                                      SimpleNamespace(status_code=429, request=None)])
+def test_an_odd_http_answer_gives_nothing(response):
+    error = ValueError("x")
+    error.response = response
+    assert refusal(error) == {}
