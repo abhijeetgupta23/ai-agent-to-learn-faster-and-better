@@ -27,7 +27,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from src.harness import tracing
-from src.harness.retry import ExternalCallError
+from src.harness.retry import ExternalCallError, host_message, refusal
 from src.redact import redact
 
 OUTCOMES = ("failed", "fallback")  # did not get what they asked for / got a weaker substitute
@@ -195,8 +195,10 @@ def _clean(detail: str) -> str:
     return redact(tracing.blank_secrets(detail)).text[:MAX_DETAIL]  # cut last, so a half-cut secret can't slip through
 
 
-def record(step: str, outcome: str, reason: str, detail: str = "", ms: int | None = None) -> None:
-    """Write one JSON line to stdout, save one row and mark the current span."""
+def record(step: str, outcome: str, reason: str, detail: str = "", ms: int | None = None,
+           refused: dict | None = None) -> None:
+    """Write one JSON line to stdout, save one row and mark the current span. `refused`: who
+    refused a call and with which code (retry.refusal), for the span only."""
     if outcome not in OUTCOMES:
         raise ValueError(f"outcome must be one of {OUTCOMES}, not {outcome!r}")
     current = _SCOPE.get() or _Scope("")
@@ -207,7 +209,7 @@ def record(step: str, outcome: str, reason: str, detail: str = "", ms: int | Non
     if outcome == "failed":
         current.failed = True
     # No detail: it can hold a provider's text.
-    tracing.add_event("failure", {"step": step, "outcome": outcome, "reason": reason})
+    tracing.add_event("failure", {"step": step, "outcome": outcome, "reason": reason, **(refused or {})})
     print(json.dumps(row), flush=True)
     EVENTS.add({**row, "counted": current.logged})
 
@@ -237,4 +239,7 @@ def failure(step: str, outcome: str, exc: BaseException) -> None:
             f"{'.'.join(str(p) for p in err['loc'])}: {err['type']}" for err in root.errors())
     else:
         detail = str(root)
-    record(step, outcome, type(root).__name__, detail)
+    refused, said = refusal(root), host_message(root)
+    if said:
+        detail = f"{detail} ({refused.get('refused_by', 'host')}: {said})"
+    record(step, outcome, type(root).__name__, detail, refused=refused)
