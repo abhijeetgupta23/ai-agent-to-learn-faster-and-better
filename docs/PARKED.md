@@ -110,3 +110,7 @@ Parked from #161. Every learner reply now goes to the gated teacher, but startin
 ## P-17 · Model gateway: placeholders, per-person cap, workspace, one machine
 
 Parked from #162. `GATEWAY_RUN_USD_CAP` (0.05) and `GATEWAY_RUN_MAX_CALLS` (20) are placeholders, unmeasured. There is no per-person monthly cap, only the per-Run caps and the daily global budget. A Run's workspace is not persistent: each box starts empty. Run tokens live in the web process memory, so this works on one machine only; a second machine needs a shared token store. Done when: real Runs show what a model-calling piece costs, accounts exist, and a second machine is planned.
+
+## P-18 · Teacher timeout placeholder
+
+Parked from #195. `TEACHER_TIMEOUT_SECONDS` (20, in `src/llm.py`) is a placeholder, unmeasured. It limits each wait on the network for one request, not the whole call or the whole turn: a reply that trickles in can run longer, and gate re-asks and the leak retry can stack several calls. Done when: the timing lines show real call times, an eval sets the number, and they show whether a whole-turn limit is needed.

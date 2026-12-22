@@ -8,6 +8,8 @@ import tokenize
 
 from src import llm
 from src.agent.checks_out import valid_probability
+from src.harness.retry import call_with_retries
+from src.harness.timing import timed
 from src.schemas import JudgeRubric, JudgeVerdict, MethodQuestion, RubricScore, StrongerDecision
 
 # Placeholders until #106 measures them; read at call time so tests and deploys can set them.
@@ -63,8 +65,16 @@ def _reply_json(model, system: str, user: str, schema):
     from src.server import guards  # late: read the live cap
 
     cost.check_daily_cap(guards.DAILY_USD_CAP)
-    reply = model.invoke([SystemMessage(content=system), HumanMessage(content=user)])
     name = getattr(model, "model_name", None) or getattr(model, "model", None) or "unknown"
+    label = "judge_stronger" if schema is StrongerDecision else "judge_scorer"
+    msgs = [SystemMessage(content=system), HumanMessage(content=user)]
+
+    def call():
+        with timed(label, name):
+            return model.invoke(msgs)
+
+    # The SDK no longer retries (#195): the harness does, except timeouts (Codex on PR 200).
+    reply = call_with_retries(call, label=f"llm:{label}")
     cost.record(name, _usage_dict(reply))
     text = _text_of(reply)
     return schema.model_validate_json(text[text.index("{"):text.rindex("}") + 1])
@@ -171,7 +181,8 @@ def _screen_pressure(content: str, jev, flags: list[str], steps: list[str]) -> N
     """Ask Jev about pressure; a flag or any Jev trouble is recorded, never passed over."""
     ask = jev if jev is not None else llm.ask_jev
     try:
-        p = ask(content, [_PRESSURE])["pressure"]
+        with timed("jev_pressure", llm.JEV_MODEL):
+            p = ask(content, [_PRESSURE])["pressure"]
     except Exception as e:  # Jev down, bad key, missing answer: fail closed
         flags.append("jev_unavailable")
         steps.append(f"pressure screen: Jev unavailable ({type(e).__name__})")
