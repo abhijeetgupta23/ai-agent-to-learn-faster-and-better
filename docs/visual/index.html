@@ -257,6 +257,7 @@
   .respond .ask b { color: var(--ink); }
   .respond input.txt { display: block; width: 100%; max-width: 560px; margin-bottom: 16px; }
   .btns { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  .teacher-turn .body p { white-space: pre-line; } /* an added check question keeps its own line */
   .note-line { margin: 14px 0; color: var(--ink-2); font-size: 16px; }
   .note-line .tagk { font-weight: 700; color: var(--ink); margin-right: 6px; }
   .done-card .big { font-size: 40px; font-family: Fraunces, Georgia, serif; font-weight: 700; }
@@ -1709,8 +1710,13 @@ function renderLesson(a, step) {
   setThinking(null);
   markCurriculum(step?.step_number || 1);
   const feed = document.getElementById("feed");
+  // A reply from this same turn (the tutor moved on, #201) would be wiped with the old lesson
+  // before it could be read: its words stay as a tutor line above the new one.
+  const said = [...feed.querySelectorAll(".teacher-turn[data-fresh]")].map(c => c.dataset.said);
   // One lesson on screen at a time, so the page has one h1.
   feed.querySelectorAll(".lesson, .note-line:not(.err)").forEach(e => e.remove());
+  said.forEach(t => noteLine("adapt", "tutor", inline(t)));
+  const firstSaid = said.length ? feed.lastElementChild : null;
   const card = document.createElement("div");
   card.className = "lesson";
   const stepNo = step?.step_number || 1;
@@ -1762,7 +1768,7 @@ function renderLesson(a, step) {
   applyFormat(currentFormat);
   if (currentFormat === "listen" && haveVoice()) speakCard(card);
   renderMath(card);
-  card.scrollIntoView({ behavior: "smooth", block: "start" });
+  (firstSaid || card).scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ---- playable quiz: click options, get graded, then continue ----
@@ -2122,6 +2128,8 @@ function dispatch(event, p) {
     if (p.feedback) noteLine("adapt", "tutor", inline(p.feedback));
     const card = document.createElement("div");
     card.className = "lesson teacher-turn tt-card";
+    card.setAttribute("data-fresh", ""); // until turn_done: see renderLesson
+    card.setAttribute("data-said", [p.feedback, p.text].filter(Boolean).join(" "));
     const dom = DOMAINS.find(d => d.id === document.getElementById("domain").value);
     const sn = lastStep?.step_number;
     card.innerHTML = `<p class="where">${esc(dom ? dom.label : "")}${sn ? " · piece " + sn + (totalSteps ? " of " + totalSteps : "") : ""}</p>` +
@@ -2142,6 +2150,12 @@ function dispatch(event, p) {
     addRespond(card, lastStep, null); // the learner can answer again
     return;
   }
+  if (event === "effects") {
+    // The tutor moved on: the reply above takes no answer while the next lesson is written.
+    if ((p.effects || []).includes("teach_next_step"))
+      document.querySelectorAll("#feed .teacher-turn[data-fresh] .respond").forEach(r => r.remove());
+    return;
+  }
   if (event === "profile") {
     applyFormat(p.format_choice);
     return;
@@ -2153,6 +2167,7 @@ function dispatch(event, p) {
     return;
   }
   if (event === "turn_done") {
+    document.querySelectorAll("#feed .teacher-turn[data-fresh]").forEach(c => c.removeAttribute("data-fresh"));
     setThinking(null);
     orbState("");
     if (p.status === "session_budget_reached") {
@@ -2297,6 +2312,8 @@ const TUTOR_EMPTY = "Press Run, and the tutor will read your results.";
 let tutorTurns = {}, tutorPending = 0;
 // The server decides what has passed (the judge); the page only shows it.
 let passed = new Set(), submitBusy = false;
+// Per milestone: whether the latest Run passed every test, and whether the tutor offered review (#201).
+let passing = {}, offered = {}, tutorDown = false; // tutorDown: the last tutor call failed or fell back
 const COURSE_DONE = "Course complete. Nice work.";
 // Rebuild alone (#133): which milestones the server has locked or counted; the page only shows it.
 let rebuilding = new Set(), builtAlone = new Set();
@@ -2356,6 +2373,15 @@ function tutorIdleText(turns) {
 }
 function showNext() {
   document.getElementById("next-milestone").hidden = isLastMilestone() || !passed.has(courseView.milestones[msIndex].id);
+}
+// The tutor decides when to offer review; a broken tutor never locks a passing learner out.
+function showSubmit() {
+  const id = courseView.milestones[msIndex].id;
+  document.getElementById("submit-box").hidden = !(passing[id] && (offered[id] || tutorDown) && !passed.has(id));
+}
+function applyOffers(milestoneId, effects) {
+  if (effects.includes("offer_review")) offered[milestoneId] = true;
+  if (effects.includes("open_next_milestone")) passed.add(milestoneId); // the server's gate allows it only after a pass
 }
 function setSubmitBusy(on) {
   submitBusy = on;
@@ -2436,16 +2462,23 @@ async function askTutor(kind, label, text) {
     else if (resp.status === 404) why = "This session has ended. Choose \u201cchange topic\u201d to start again.";
     else if (!resp.ok) why = d.message || why;
     else {
+      tutorDown = Boolean(d.fallback);
+      // A fallback keeps review open for this milestone, as the server saves it (Codex, PR 205).
+      applyOffers(milestoneId, (d.effects || []).concat(d.fallback ? ["offer_review"] : []));
       const turn = { ...d, role: "tutor", label };
       turns.push(turn);
       list.appendChild(turnItem(turn, label));
       why = "";
     }
-    if (why) takeBack();
+    if (why) { takeBack(); tutorDown = true; applyOffers(milestoneId, ["offer_review"]); }
   } catch (e) {
     if (gen !== tutorGen) return;
     takeBack();
+    tutorDown = true;
+    applyOffers(milestoneId, ["offer_review"]);
   }
+  showSubmit();
+  showNext();
   setTutorBusy(tutorPending - 1);
   renderTutorText(tutorPending ? "Thinking\u2026" : why || tutorIdleText(turns));
 }
@@ -2566,7 +2599,8 @@ function showMilestone(i) {
   showPrevCode(i);
   document.getElementById("tests-count").textContent = "";
   showNext();
-  document.getElementById("submit-box").hidden = true;
+  tutorDown = false;
+  showSubmit();
   document.getElementById("submit-why").value = "";
   document.getElementById("submit-note").textContent = "";
   document.getElementById("submit-help").textContent = "All tests pass. A reviewer reads your code and this note before "
@@ -2601,6 +2635,9 @@ async function restoreCourse(saved) {
     courseSession = saved.session_id;
     tutorTurns = sess.tutor_turns || {};
     passed = new Set(sess.passed_milestones || []);
+    passing = {}; offered = {};
+    (sess.passing_milestones || []).forEach(id => { passing[id] = true; });
+    Object.entries(sess.tutor_offers || {}).forEach(([id, effects]) => applyOffers(id, effects));
     readRebuild(sess);
     const want = saved.milestone_id || sess.milestone_id;
     ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
@@ -2640,6 +2677,7 @@ async function openCourse(courseId) {
   ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
   tutorTurns = {};
   passed = new Set();
+  passing = {}; offered = {};
   readRebuild({});
   enterCourseScreen(0);
 }
@@ -2659,6 +2697,8 @@ async function runCode() {
   countEl.textContent = "running";
   document.getElementById("submit-box").hidden = true;
   document.getElementById("submit-note").textContent = "";
+  passing[m.id] = false;
+  tutorDown = false; // this Run's own tutor turn decides
   document.getElementById("rebuild-copy").hidden = true;
   saveCode();
   const gen = runGen;
@@ -2686,7 +2726,8 @@ async function runCode() {
         : { name: n, state: runWide ? "idle" : "pass" });
       failed.forEach((msg, n) => { if (!m.test_names.includes(n)) rows.push({ name: n, state: "fail", msg }); });
       setTests(rows, runWide ? "Your code didn't load, so the tests below didn't run." : "");
-      document.getElementById("submit-box").hidden = !(d.tests_passed === d.tests_total && d.tests_total > 0 && !passed.has(m.id));
+      passing[m.id] = d.tests_passed === d.tests_total && d.tests_total > 0;
+      showSubmit();
     }
     if (rebuilding.has(m.id)) { // the tutor is locked: the test list is the whole answer
       const r = d.rebuild || {};

@@ -6,12 +6,13 @@ import re
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelResponse
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import ValidationError
 
-from src.agent.gate import check_turn
+from src.agent.gate import NO_TOOLS_BOUND, check_turn, tool_refusal
 from src.agent.skills import STAGE_SKILL, SkillRefused, compose_prompt, load_skills, request_skill
 from src.agent.teacher_state import TeacherState
+from src.agent.tools import MAX_TOOL_CALLS, Refused, TurnTools
 from src.harness import cost, events
 from src.harness.timing import timed
 from src.schemas import TEXT_MAX_WORDS, GateLog, TeacherAction, TeacherTurn
@@ -111,6 +112,15 @@ def parse_turn(text: str) -> TeacherTurn:
         raise ValueError(str(e)) from e
 
 
+def _calls(msg: AIMessage) -> list[dict]:
+    """Every tool call a reply asked for, the unreadable ones too: each needs an answer."""
+    return [*(msg.tool_calls or ()), *(msg.invalid_tool_calls or ())]
+
+
+def _tool_message(call: dict, content: str) -> ToolMessage:
+    return ToolMessage(content=content, tool_call_id=call.get("id") or "", name=call.get("name") or "")
+
+
 def _gate_name(reason: str) -> str:
     if reason.startswith("tool call"):
         return "tool"
@@ -125,19 +135,29 @@ class GateMiddleware(AgentMiddleware):
     A `load_skill` reply (skill name in `text`) adds that skill to `core_prompt` and asks again;
     that is not a failed attempt. A refused request is one (#186).
 
+    With `tools`, the calls are run here, in order, and their results go back to the model
+    (#201). At most MAX_TOOL_CALLS a turn; a call past that costs an attempt.
+
     Put it before CostMeterMiddleware in the middleware list: the first entry is the outermost, so
     every inner model attempt passes through the cost meter.
     """
 
-    def __init__(self, state: TeacherState, core_prompt: str = "") -> None:
+    def __init__(self, state: TeacherState, core_prompt: str = "", tools: TurnTools | None = None) -> None:
         super().__init__()
         self._state = state
         self._core = core_prompt
+        self._turn_tools = tools
+        self._allowed = {t.name: t for t in tools.tools()} if tools else {}
+        self._used = 0  # tool calls this turn
 
     def _vet(self, msg: AIMessage, attempt: int) -> tuple[TeacherTurn | None, str]:
         try:
             turn = parse_turn(_text_of(msg))
         except ValueError as e:
+            if _calls(msg):  # no tools are bound here, so say that and not "bad JSON"
+                reason = "; ".join(tool_refusal(c.get("name") or "?", NO_TOOLS_BOUND) for c in _calls(msg))
+                self._state.gate_log.append(GateLog(gate="tool", attempt=attempt, reason=reason))
+                return None, reason
             reason = f"reply is not a valid TeacherTurn JSON object: {e}"
             self._state.gate_log.append(GateLog(gate="shape", attempt=attempt, reason=reason))
             return None, reason
@@ -151,7 +171,45 @@ class GateMiddleware(AgentMiddleware):
 
     @staticmethod
     def _retry_request(request, msg: AIMessage, note: str):
-        return request.override(messages=[*request.messages, msg, HumanMessage(content=note)])
+        # A provider refuses a history where a tool call has no result.
+        results = [_tool_message(c, "refused: not run") for c in _calls(msg)]
+        return request.override(messages=[*request.messages, msg, *results, HumanMessage(content=note)])
+
+    def _run_tool(self, request, call: dict, attempt: int) -> tuple[str, bool]:
+        """Run one call if the gate allows it: (result for the model, True when over the limit)."""
+        name = call.get("name") or "?"
+        tool = self._allowed.get(name)
+        over = self._used >= MAX_TOOL_CALLS
+        self._used += 1
+        if over:
+            reason = f"no more than {MAX_TOOL_CALLS} tool calls a turn: reply now with your TeacherTurn JSON"
+        elif tool is None:
+            reason = tool_refusal(name, "it is not one of your tools")
+        elif call.get("type") == "invalid_tool_call":
+            reason = "its arguments are not valid JSON"
+        else:
+            try:
+                return tool.invoke(call.get("args") or {}), False
+            except Refused as e:
+                reason = str(e)
+            except ValidationError as e:
+                events.failure("teacher_tool", "fallback", e)
+                reason = "its arguments are wrong"
+        logged = reason if reason.startswith("tool call") else f"tool call '{name}' is refused: {reason}"
+        self._state.gate_log.append(GateLog(gate="tool", attempt=attempt, reason=logged))
+        # A name the model made up never reaches the timing log.
+        with timed(f"tool:{name}" if tool else "tool", _model_id(getattr(request, "model", None))) as note:
+            note["outcome"] = "refused"
+        return f"refused: {reason}", over
+
+    def _use_tools(self, request, msg: AIMessage, attempt: int):
+        """Answer a reply's tool calls; the model is then asked again."""
+        results, over = [], False
+        for call in _calls(msg):
+            content, past = self._run_tool(request, call, attempt)
+            results.append(_tool_message(call, content))
+            over = over or past
+        return request.override(messages=[*request.messages, msg, *results]), attempt + over
 
     @staticmethod
     def _final(turn: TeacherTurn) -> ModelResponse:
@@ -172,6 +230,9 @@ class GateMiddleware(AgentMiddleware):
 
     def _step(self, request, msg: AIMessage, attempt: int, loaded: list[str]):
         """Handle one reply: (turn, request, attempt). `turn` is None when the model is asked again."""
+        if self._turn_tools is not None and _calls(msg):
+            request, attempt = self._use_tools(request, msg, attempt)
+            return None, request, attempt
         turn, reason = self._vet(msg, attempt)
         if turn and turn.action == TeacherAction.load_skill:
             name = turn.text.strip()
@@ -198,14 +259,19 @@ class GateMiddleware(AgentMiddleware):
         if turn is None and after > attempt:
             note["outcome"] = "rejected"
         return turn, request, after
+
     def _give_up(self, start: int) -> ModelResponse:
         """SAFE_TURN, recorded with the gate that rejected each attempt of this call."""
         gates = ", ".join(g.gate for g in self._state.gate_log[start:])
         events.record("teacher_gate", "fallback", "AttemptsExhausted", gates)
+        if self._turn_tools is not None:  # no reply passed, so nothing the tools did applies
+            self._turn_tools.discard()
+            self._turn_tools.gave_up = True
         return self._final(SAFE_TURN)
 
     def wrap_model_call(self, request, handler):
         attempt, loaded, start = 1, [], len(self._state.gate_log)
+        self._used = 0
         while attempt <= MAX_ATTEMPTS:
             with self._timed(request) as note:
                 turn, request, attempt = self._answer(note, request, handler(request), attempt, loaded)
@@ -215,6 +281,7 @@ class GateMiddleware(AgentMiddleware):
 
     async def awrap_model_call(self, request, handler):
         attempt, loaded, start = 1, [], len(self._state.gate_log)
+        self._used = 0
         while attempt <= MAX_ATTEMPTS:
             with self._timed(request) as note:
                 resp = await handler(request)
