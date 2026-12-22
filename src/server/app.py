@@ -1372,7 +1372,9 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             return
         log.info("check judged: decided_by=%s passed=%s", verdict.decided_by, verdict.passed)
         if not verdict.passed:
-            tstate.record_answer(False)
+            # A failed check is a wrong answer in the learner model too, so struggling concepts
+            # and difficulty follow it (Codex on PR 194).
+            yield from _record_v2_answer(state, tstate, False, answer)
             message = (
                 f"I answered your check question and it did not pass. The question: {question}\n"
                 f"My answer: {answer}\nSay what is still missing, without giving the answer. "
