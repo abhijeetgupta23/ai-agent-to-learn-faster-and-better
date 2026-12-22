@@ -978,7 +978,8 @@ def start_course_session(course_id: str, req: CourseSessionRequest, request: Req
         _save_session(session_id, sess)
     except StoreUnavailable:
         raise HTTPException(status_code=503, detail=SAVING_DOWN)
-    return {"session_id": session_id}
+    # The page reads these, so a passed piece shows its Next and Rebuild buttons at once (Codex, PR 222).
+    return {"session_id": session_id, "passed_milestones": sess["passed_milestones"]}
 
 
 def _first_milestone(course: LoadedCourse):

@@ -26,3 +26,32 @@ def test_a_passed_checkin_does_not_come_back(tmp_path):
     passed_at = t0 + timedelta(days=due_days(), hours=1)
     store.add_checkin("u", "m1", ["retries"], passed=True, at=passed_at)
     assert store.checkins("u", passed_at + timedelta(days=10 * due_days())) == []
+
+
+def test_a_new_course_session_says_which_milestones_are_already_passed(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import src.server.app as app_mod
+
+    monkeypatch.setenv("LF_STORE_DIR", str(tmp_path))
+    monkeypatch.setattr(app_mod, "EvidenceStore", lambda: EvidenceStore(str(tmp_path)))
+    first = app_mod._first_milestone(app_mod._course("support_bot")).id
+    EvidenceStore(str(tmp_path)).add_pass("learner-222", first, ["x"])
+    r = TestClient(app_mod.app).post("/courses/support_bot/sessions", json={"user_id": "learner-222"})
+    assert r.status_code == 200
+    assert r.json()["passed_milestones"] == [first]
+
+
+def test_going_back_without_a_kept_session_shows_the_piece_as_passed():
+    from test_checkin_135_page import PIECE, home
+    got = home("""
+    await openCard();
+    await send("no idea");
+    const back = clickable().find(b => /go back/i.test(b.textContent));
+    back.click();
+    for (let i = 0; i < 8; i++) await page.tick();
+    return { work: page.shown("work"), rebuild: page.shown("rebuild-start") };
+    """, checkin_answer={"passed": False, "reason": "R", "back_to": PIECE},
+        course_session={"session_id": "sid9", "passed_milestones": ["order_status_tool", PIECE]})
+    assert got["work"] is True
+    assert got["rebuild"] is True  # the last milestone: Rebuild alone, not Next
