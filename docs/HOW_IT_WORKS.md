@@ -130,6 +130,7 @@ After:  model calls a tool -> code gate allows/refuses -> model writes words -> 
 |---|---|---|
 | `latest_run`, `latest_code`, `learner_history` | course | read only |
 | `offer_review` | course | the latest Run passes every test |
+| `draw_run_chart` | course | every bar and caption number matches the saved Runs (#131) |
 | `open_next_milestone` | course | the judge passed this milestone |
 | `ask_check_question` | map lesson | the lesson has criteria and no question is waiting |
 | `teach_next_step` | map lesson | the check passed, there are no criteria, or the quiz score is recorded |
@@ -141,6 +142,19 @@ After:  model calls a tool -> code gate allows/refuses -> model writes words -> 
 - A check question missing from the reply is added by code, so the learner sees what will be judged.
 
 The tools are in `src/agent/tools.py`.
+
+### Chart of your Runs (#131)
+
+**In plain words:** Each Run is saved. The tutor may draw them as a bar chart, and code checks every number before you see it.
+
+```
+Run (+ guess) -> saved: n, passed, total, help used, timeout
+tutor: draw_run_chart(bars, caption) -> code check -> refused (with the reason) | page draws it
+```
+
+- Every saved Run needs a bar, with no extra or repeated ones. The caption is at most 20 words and names no number the bars don't show.
+- The last 50 Runs per milestone are kept.
+- From the second Run the page asks "up, same or down?" and holds the Run for up to 4 seconds for the answer.
 
 ### Help ladder in a course (#132)
 

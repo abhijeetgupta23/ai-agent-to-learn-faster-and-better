@@ -1,7 +1,7 @@
 """The teacher's tools (#201): the model picks its next move, code allows or refuses it.
 
 A `TurnTools` is made for one request. Read tools report session facts. Effect tools only
-write into `effects`, which the route applies after the turn's final reply passes, and each
+write into `effects` (the checked Run chart into `chart`), which the route applies after the turn's final reply passes, and each
 one raises `Refused` when its rule is not met. Nothing here changes the session.
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from langchain_core.tools import BaseTool, StructuredTool
 
+from src.agent.checks_out import RunBar, check_run_chart
 from src.harness import events
 from src.memory.evidence import EvidenceStore
 from src.redact import redact
@@ -61,6 +62,7 @@ class TurnTools:
         self.course = course
         self.effects: list[str] = []
         self.question: str | None = None  # the one asked through ask_check_question
+        self.chart: dict | None = None  # a chart that passed the check (#131)
         self.full_context: str | None = None
         self.no_tools = False  # the model cannot call tools; stays set for the whole request
         self.gave_up = False  # a fixed safe reply was shown instead of the model's
@@ -78,6 +80,7 @@ class TurnTools:
     def discard(self) -> None:
         self.effects.clear()
         self.question = None
+        self.chart = None
 
     def tools(self) -> list[BaseTool]:
         if self.kind == "lesson":
@@ -99,6 +102,10 @@ class TurnTools:
                  "Show the learner the Submit box. Call it when the latest Run passes every test."),
                 (self._open_next_milestone, "open_next_milestone",
                  "Show the learner the Next button. Refused until the reviewer passed this milestone."),
+                (self._draw_run_chart, "draw_run_chart",
+                 "Show the learner a bar chart of their Runs on this milestone: one bar "
+                 "{run, passed, total} for every saved Run that latest_run lists, and a caption of "
+                 "at most 20 words. Refused unless every number matches the saved Runs."),
             ]
         return [StructuredTool.from_function(func, name=name, description=text)
                 for func, name, text in made]
@@ -125,12 +132,31 @@ class TurnTools:
                  f"Runs on this milestone: {entry['count']}",
                  "Latest Run: " + (f"{passed} of {total} tests passed." if total is not None
                                    else "it timed out or no test ran.")]
+        if history := self._history():
+            lines.append("Saved Runs (run: passed/total): " + ", ".join(
+                f"{e['n']}: {e['passed']}/{e['total']}" + (" timeout" if e["timeout"] else "")
+                for e in history))
         errors: dict[str, str] = {}
         for f in result.failures:
             first = (f.message.strip().splitlines() or [""])[0]
             errors.setdefault(f.test.split("::")[-1], redact(first).text[:ERROR_CHARS])
         lines += [f"Failing: {name}: {error}" for name, error in list(errors.items())[:MAX_FAILURES]]
         return "\n".join(lines)
+
+    def _history(self) -> list[dict]:
+        return (self.sess.get("run_history") or {}).get(self.milestone.id) or []
+
+    def _draw_run_chart(self, bars: list[RunBar], caption: str) -> str:
+        history = self._history()
+        if reason := check_run_chart(bars, caption, history):
+            raise Refused(reason)
+        saved = {e["n"]: e for e in history}
+        # The page's help dot and timeout label come from the saved Run, never from the model.
+        self.chart = {"caption": caption.strip(), "bars": [
+            {**bar.model_dump(), "help_used": saved[bar.run]["help_used"],
+             "timeout": saved[bar.run]["timeout"]}
+            for bar in sorted(bars, key=lambda b: b.run)]}
+        return "Done: the chart is shown with your reply."
 
     def _latest_code(self) -> str:
         entry = self._entry()

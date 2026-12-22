@@ -129,7 +129,11 @@ async function fetch(url, opts = {}) {
   if (/\/agent\/checkins(\?|$)/.test(url)) data = server.checkins || { checkins: [] };  // #135
   else if (/\/agent\/checkins\/[^/]+\/question$/.test(url)) { data = server.checkin_question; status = server.checkin_question_status || 200; }
   else if (/\/agent\/checkins\/[^/]+\/answer$/.test(url)) { data = server.checkin_answer; status = server.checkin_answer_status || 200; }
-  else if (/\/action$/.test(url)) { data = server.run; status = server.runStatus || 200; }  // #132
+  else if (/\/action$/.test(url)) {  // #132
+    if (server.run_hold) await new Promise(r => { sandbox.releaseRun = r; });  // #131: a Run in progress
+    data = Array.isArray(server.run) ? (server.run.length > 1 ? server.run.shift() : server.run[0]) : server.run;
+    status = server.runStatus || 200;
+  }
   else if (/\/tutor$/.test(url)) {
     const set = server.tutor || { feedback: "", action: "ask", rung: 1, text: "ok", cost: {} };
     data = Array.isArray(set) ? (set.length > 1 ? set.shift() : set[0]) : set;  // one reply per call
@@ -187,6 +191,7 @@ const seen = n => n.hidden || n.style.display === "none" || /^(SCRIPT|STYLE)$/.t
 const page = {
   calls, tick, document, event,
   release: async () => { sandbox.releaseDispute(); await tick(); },  // #134: let a held reply through
+  releaseRun: async () => { if (sandbox.releaseRun) { sandbox.releaseRun(); sandbox.releaseRun = null; } await tick(); },  // #131
   storage: () => Object.fromEntries(storage),
   // the text a learner can see under #id: hidden branches left out (#133)
   visible: id => {
