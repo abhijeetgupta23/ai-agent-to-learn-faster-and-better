@@ -284,10 +284,15 @@ class _Span:
             log.warning("tracing could not rename a span: %s", type(e).__name__)
 
     def fail(self, exc: BaseException) -> None:
-        """Note the error class, never the message. A caller's own failure outcome is kept."""
+        """Note the error class, never the message. A caller's own failure outcome is kept.
+        The span's status is what the viewers' error filters read."""
         if self._outcome in (None, "ok"):
             self.set(outcome="failed")
         self.set(error_type=type(exc).__name__)
+        try:
+            self._span.set_status(trace.Status(trace.StatusCode.ERROR, type(exc).__name__))
+        except Exception as e:
+            log.warning("tracing could not set a status: %s", type(e).__name__)
 
     def end(self) -> None:
         ending = None

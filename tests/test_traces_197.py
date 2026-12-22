@@ -762,3 +762,17 @@ def test_parked_says_langsmith_text_is_hidden_before_real_learners_join():
 def test_deploy_md_says_langsmith_engine_stays_off_because_it_is_billed():
     assert any("LangSmith Engine" in p and re.search(r"(?i)\boff\b", p)
                and re.search(r"(?i)billed|per run|costs", p) for p in _paragraphs("DEPLOY.md"))
+
+
+def test_a_failed_span_has_the_error_status_with_the_class_only(traces):
+    """LangSmith's error filter reads the status, not our outcome (Codex on PR 206)."""
+    from src.harness import tracing
+    with pytest.raises(ValueError):
+        with tracing.span("teacher", agent=True):
+            raise ValueError(MARK)
+    with tracing.span("teacher", agent=True):
+        pass
+    for bad, good in (traces.agent("teacher"), traces.spans("teacher")):
+        assert (bad.status.status_code.name, bad.status.description) == ("ERROR", "ValueError")
+        assert good.status.status_code.name == "UNSET"
+    assert MARK not in dump(traces.spans("teacher"))
