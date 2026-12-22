@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Learn Faster: tutor health</title>
+<style>
+  @font-face { font-family: "Fraunces"; font-weight: 700; font-display: swap; src: url("/visual/fonts/fraunces-latin-700-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-weight: 400; font-display: swap; src: url("/visual/fonts/source-sans-3-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-weight: 600; font-display: swap; src: url("/visual/fonts/source-sans-3-latin-600-normal.woff2") format("woff2"); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f3f5f2; color: #1a2420;
+    font: 18px/1.55 "Source Sans 3", "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 48px 16px; }
+  h1 { font: 700 30px/1.2 Fraunces, Georgia, serif; margin: 0 0 24px; }
+  label { display: block; font-weight: 600; margin-bottom: 8px; }
+  input { display: block; width: 100%; min-height: 48px; padding: 8px 12px; margin-bottom: 16px;
+    font: inherit; border: 1px solid #55605a; border-radius: 6px; background: #fff; color: inherit; }
+  button { min-height: 48px; padding: 0 24px; font: 600 18px "Source Sans 3", system-ui, sans-serif;
+    border: 0; border-radius: 6px; background: #1f4d3a; color: #f1f6f2; cursor: pointer; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #c9a227; outline-offset: 2px; }
+  #problem { color: #b4234f; font-weight: 600; min-height: 1.55em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tutor health</h1>
+  <p id="loading">Loading...</p>
+  <!-- post and no field name: without the script, the token still never reaches a URL. -->
+  <form id="signin" method="post" action="/admin/login" hidden>
+    <label for="token">Admin token</label>
+    <input id="token" type="password" autocomplete="current-password" required>
+    <button id="enter" type="submit">Sign in</button>
+    <p id="problem" role="alert"></p>
+  </form>
+  <section id="panel" hidden>
+    <button id="signout" type="button">Sign out</button>
+  </section>
+</main>
+<script>
+  var byId = function (id) { return document.getElementById(id); };
+  function show(signedIn) {
+    byId("loading").hidden = true;
+    byId("signin").hidden = signedIn;
+    byId("panel").hidden = !signedIn;
+  }
+  function problem(text) { byId("problem").textContent = text; }
+  function check() {
+    return fetch("/admin/api/overview").then(function (r) {
+      show(r.ok);
+      if (!r.ok && r.status !== 401) problem("The panel did not load. Reload the page.");
+    }).catch(function () {
+      show(false);
+      problem("Could not reach the server. Reload the page.");
+    });
+  }
+  byId("signin").addEventListener("submit", function (event) {
+    event.preventDefault();
+    problem("");
+    byId("enter").disabled = true;
+    fetch("/admin/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: byId("token").value })
+    }).then(function (r) {
+      if (r.status === 204) { byId("token").value = ""; return check(); }
+      problem(r.status === 429 ? "Too many tries. Wait a minute." : "That token did not work.");
+    }).catch(function () {
+      problem("Could not reach the server. Try again.");
+    }).then(function () { byId("enter").disabled = false; });
+  });
+  byId("signout").addEventListener("click", function () {
+    fetch("/admin/logout", { method: "POST" }).then(check);
+  });
+  check();
+</script>
+</body>
+</html>

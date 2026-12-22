@@ -48,7 +48,7 @@ _LABELS = {
     "browser": "Learner's page", "request": "Request", "gateway": "Project code's model call",
 }
 _TRACE_ID = re.compile(r"[0-9a-f]{32}")
-_CURSOR = re.compile(r"(\d{1,18})-([0-9a-f]{32})")
+_CURSOR = re.compile(r"(\d{1,19})-([0-9a-f]{32})")
 
 
 def _iso(ns: int) -> str:
@@ -169,7 +169,7 @@ def requests(result: str | None = None, before: str | None = None, limit: int = 
     sql, params = _ROW, []
     if before:
         cursor = _CURSOR.fullmatch(before)
-        if not cursor:
+        if not cursor or int(cursor[1]) >= 2**63:  # more than SQLite can hold
             raise ValueError("bad cursor")
         sql += " AND (start, trace_id) < (?, ?)"
         params += [int(cursor[1]), cursor[2]]
