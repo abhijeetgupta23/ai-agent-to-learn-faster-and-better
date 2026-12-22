@@ -8,7 +8,7 @@ import tokenize
 
 from src import llm
 from src.agent.checks_out import valid_probability
-from src.harness import tracing
+from src.harness import events, tracing
 from src.harness.retry import call_with_retries
 from src.harness.timing import timed
 from src.schemas import JudgeRubric, JudgeVerdict, MethodQuestion, RubricScore, StrongerDecision
@@ -188,11 +188,13 @@ def _screen_pressure(content: str, jev, flags: list[str], steps: list[str]) -> N
         with timed("jev_pressure", llm.JEV_MODEL):
             p = ask(content, [_PRESSURE])["pressure"]
     except Exception as e:  # Jev down, bad key, missing answer: fail closed
+        events.failure("pressure_check", "fallback", e)  # the stronger model decides instead
         flags.append("jev_unavailable")
         steps.append(f"pressure screen: Jev unavailable ({type(e).__name__})")
         return
     if not valid_probability(p):
         flags.append("jev_unavailable")
+        events.record("pressure_check", "fallback", "BadProbability", repr(p))
         steps.append(f"pressure screen: Jev gave a bad probability {p!r}")
     elif p >= pressure_threshold():
         flags.append("pressure")
@@ -292,6 +294,7 @@ def _score(content, rubric, teacher, stronger, *, flags, steps, tp, tt, extra) -
             steps.append(f"score {score} is outside {rubric.min_score} to {rubric.max_score}")
             score = None
     except Exception as e:
+        events.failure("judge", "fallback", e)  # the stronger model decides instead
         flags.append("score_out_of_range")
         steps.append(f"teacher score unusable ({type(e).__name__})")
     if score is not None and abs(score - rubric.pass_score) <= borderline_band():

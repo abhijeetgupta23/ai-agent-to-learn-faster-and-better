@@ -1517,6 +1517,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         except judge.JudgeUnavailable as e:
             # Nothing was judged: record nothing, keep only the spend; the check stays open.
             log.warning("check not judged: %s", e.verdict.steps[-1] if e.verdict.steps else "")
+            events.failure("judge", "failed", e)
             yield from _closing_events(sess, _fixed_turn(CHECK_BUSY), meter)
             return
         log.info("check judged: decided_by=%s passed=%s", verdict.decided_by, verdict.passed)
