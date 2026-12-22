@@ -1195,6 +1195,9 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
         # The action id is not claimed, so the learner can try again.
         tstate.stage = "build"
         sess["cost_usd"] = sess.get("cost_usd", 0.0) + meter.total_usd
+        if isinstance(e, ExternalCallError):
+            # A down tutor can't offer review, so Submit opens anyway, and stays open after a reload (Codex on PR 205).
+            _keep_offers(sess, milestone.id, ["offer_review"])
         try:
             _save_session(session_id, sess)
         except StoreUnavailable:
@@ -1213,7 +1216,8 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
     shown = turn.model_dump(mode="json", exclude={"note", "pattern"})
     _keep_tutor_turns(sess, milestone.id, asked + [{"role": "tutor", **shown}])
     _keep_hints(sess, milestone.id, tstate)
-    _keep_offers(sess, milestone.id, tools.effects)
+    # A fallback turn could not use tools, so review stays open across reloads (Codex on PR 205).
+    _keep_offers(sess, milestone.id, tools.effects + (["offer_review"] if tools.fallback else []))
     answer = {**shown, "effects": list(tools.effects), "fallback": tools.fallback,
               "cost": _cost_summary(sess["cost_usd"])}
     _remember_action(sess, action_key, answer)
