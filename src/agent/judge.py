@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import tokenize
@@ -96,8 +97,29 @@ def _reply_json(model, system: str, user: str, schema):
     # The SDK no longer retries (#195): the harness does, except timeouts (Codex on PR 200).
     reply = call_with_retries(call, label=f"llm:{label}")
     cost.record(name, _usage_dict(reply))
-    text = _text_of(reply)
-    return schema.model_validate_json(text[text.index("{"):text.rindex("}") + 1])
+    return _first_object(_text_of(reply), schema)
+
+
+def _first_object(text: str, schema):
+    """The first JSON object in `text` that fits `schema` (#224): models wrap their JSON in
+    prose, fences or braces of their own. None fits → the last error raises (fail closed)."""
+    decoder, error = json.JSONDecoder(), ValueError("no JSON object in the reply")
+    start = text.find("{")
+    while start != -1:
+        try:
+            _, end = decoder.raw_decode(text, start)
+        except ValueError as e:  # not JSON here: try the next brace
+            error = e
+            start = text.find("{", start + 1)
+            continue
+        try:
+            return schema.model_validate_json(text[start:end])  # JSON rules, as before
+        except ValueError as e:  # ValidationError is a ValueError
+            error = e
+        # A whole object that does not fit: skip all of it, so an example nested inside it
+        # never becomes the answer (Codex, PR 225).
+        start = text.find("{", end)
+    raise error
 
 
 def _rubric_text(rubric: JudgeRubric) -> str:
