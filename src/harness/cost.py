@@ -33,6 +33,7 @@ from pathlib import Path
 PRICING: dict[str, dict[str, float]] = {
     "claude-opus-4-8": {"in": 5.00, "out": 25.00},
     "claude-sonnet-4-6": {"in": 3.00, "out": 15.00},
+    "claude-haiku-5-5": {"in": 0.10, "out": 0.50},  # a prompt over 100k tokens: see _LONG
     "claude-haiku-4-5": {"in": 1.00, "out": 5.00},
     "claude-haiku-4-5-20251001": {"in": 1.00, "out": 5.00},
     # DeepSeek (experiment) — list prices at time of writing; verify before
@@ -40,6 +41,9 @@ PRICING: dict[str, dict[str, float]] = {
     "deepseek-chat": {"in": 0.27, "out": 1.10},
     "deepseek-reasoner": {"in": 0.55, "out": 2.19},
 }
+# The price of the whole call once its prompt, cached tokens included, is over LONG_PROMPT.
+LONG_PROMPT = 100_000
+_LONG = {"claude-haiku-5-5": {"in": 0.50, "out": 2.50}}
 # Fall back to Opus pricing for an unknown model id — never under-count spend.
 _FALLBACK = PRICING["claude-opus-4-8"]
 
@@ -64,6 +68,8 @@ def usd_for(usage: dict, model: str) -> float:
     out = usage.get("output_tokens", 0)
     cache_read = usage.get("cache_read_input_tokens", 0)
     cache_write = usage.get("cache_creation_input_tokens", 0)
+    if model in _LONG and inp + cache_read + cache_write > LONG_PROMPT:
+        p = _LONG[model]
     return (
         (inp / 1e6) * p["in"]
         + (out / 1e6) * p["out"]
