@@ -288,3 +288,9 @@ How to use it:
 - replaces: none (the plain sign-in page from step 2 is replaced by this page)
 - affects: `src/server/admin.html`
 - why: In plain words: "is it working, and if not why?" should be answered without matching four websites by hand. A sentence says it, a map of the real parts shows where (a word under each part as well as colour), and picking a request lights its path and lists its steps with the raw reason beside a plain sentence. The mockup's "Reply shown" box is left out: nothing measures it. On a phone the map is redrawn in three columns without the words on the lines, so nothing scrolls sideways. Unlit parts dim their icons and lines only, so every word stays readable. No trace link means the trace number and a copy button.
+
+## D-047 · Tutor replies are scored "gave away the answer" after they are sent
+- date: 2026-12-22 · status: active · source: owner (story #199)
+- replaces: none
+- affects: `src/agent/giveaway.py`, `src/agent/` (`teacher`, `checks_out`), `src/harness/traces.py`, `src/server/` (`app`, `panel`, `admin.html`), `evals/giveaway_agreement.py`
+- why: In plain words: a tutor that hands over the fix raises no error, so nobody knew how often it happened. Our own scorer asks Jev the live check's question in the background and reuses the live result when there is one. It works without LangSmith; a hosted evaluator may cost money. The background call is left out of the request's trace, so it adds no time or steps to the request. The panel says the rate is not checked against people until it has been compared with 30 or more hand-labelled replies. A reply that gave it away is marked in words.
