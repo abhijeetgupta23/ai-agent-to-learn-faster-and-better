@@ -496,7 +496,7 @@ def test_more_than_20_browser_reports_a_minute_from_one_client_get_429(traces, l
 
 
 def test_browser_reports_stop_at_200_an_hour_whatever_address_they_claim(traces, log, monkeypatch):
-    monkeypatch.setattr(app_module, "client_errors_total", guards.RateLimiter(max_per_hour=200))
+    monkeypatch.setattr(app_mod, "client_errors_total", guards.RateLimiter(max_per_hour=200))
     codes = [report(headers={"x-forwarded-for": f"10.198.0.{n}"}).status_code for n in range(201)]
     assert codes == [204] * 200 + [429]
     assert len(rows(log)) == 200
