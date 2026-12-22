@@ -792,3 +792,26 @@ def test_langsmith_gets_its_own_names_for_the_run_type_and_the_model(traces):
         "loop": "chain", "teacher": "llm", "tool:teach": "tool"}
     assert got["teacher"]["gen_ai.request.model"] == "m-1"
     assert "gen_ai.request.model" not in got["loop"]
+
+
+def test_every_tutor_tool_call_is_a_step_of_the_loop_with_its_answer(traces):
+    """The tools came with #201: what the tutor looked up, and what it was refused, is the "why"."""
+    from types import SimpleNamespace
+
+    from src.agent.middleware import GateMiddleware
+    from src.agent.teacher_state import TeacherState
+    from src.agent.tools import TurnTools
+    sess = {"state": {"lesson_check": {"criteria": [MARK]}}}
+    gate = GateMiddleware(TeacherState(piece_id="p"), tools=TurnTools(sess, kind="lesson"))
+    request = SimpleNamespace(model=SimpleNamespace(model_name="m-1"))
+    asked = {"name": "ask_check_question", "args": {"question": f"Why {MARK}?"}, "id": "1"}
+    for call in (asked, {"name": "teach_next_step", "args": {}, "id": "2"},
+                 {"name": "made_up", "args": {}, "id": "3"}):
+        gate._run_tool(request, call, 1)
+    got = [(s.name, attrs(s)) for s in traces.agent()]
+    assert [(n, a["outcome"], a["langsmith.span.kind"]) for n, a in got] == [
+        ("tool:ask_check_question", "ok", "tool"), ("tool:teach_next_step", "refused", "tool"),
+        ("tool", "refused", "tool")]
+    assert MARK in got[0][1]["gen_ai.prompt"] and "has not passed" in got[1][1]["gen_ai.completion"]
+    assert "gen_ai.request.model" not in got[0][1]
+    assert MARK not in dump(traces.spans())

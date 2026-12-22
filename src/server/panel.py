@@ -31,7 +31,8 @@ PARTS = {
 _EVENT_PART = {
     "browser": "page", "request": "page", "input_check": "safety", "teacher_model": "teacher",
     "teacher_gate": "teacher", "leak_check": "giveaway", "sandbox": "run", "judge": "reviewer",
-    "pressure_check": "reviewer", "session_store": "storage", "giveaway_score": "giveaway",
+    "pressure_check": "reviewer", "session_store": "storage", "learner_history": "storage",
+    "teacher_tools": "teacher", "giveaway_score": "giveaway",
 }
 _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
     "jev_screen": "safety", "teacher": "teacher", "teacher_backup": "teacher", "orchestrator": "teacher",
@@ -46,7 +47,16 @@ _LABELS = {
     "leak_check": "Giveaway check", "sandbox": "Run box", "jev_pressure": "Pressure check",
     "pressure_check": "Pressure check", "judge_scorer": "Reviewer",
     "judge_stronger": "Stronger reviewer", "judge": "Reviewer", "session_store": "Saved work",
-    "giveaway_score": "Scoring the reply", "browser": "Learner's page", "request": "Request", "gateway": "Project code's model call",
+    "browser": "Learner's page", "request": "Request", "gateway": "Project code's model call",
+    "giveaway_score": "Scoring the reply", "learner_history": "Saved work, past pieces", "teacher_tools": "Tutor's tools",
+    "teacher_tool": "Tutor's tools", "tool": "Tutor asked for an unknown tool",
+    "tool:latest_run": "Tutor looked at the latest Run",
+    "tool:latest_code": "Tutor looked at the latest code",
+    "tool:learner_history": "Tutor looked at past work",
+    "tool:offer_review": "Tutor offered review",
+    "tool:open_next_milestone": "Tutor opened the next milestone",
+    "tool:ask_check_question": "Tutor asked a check question",
+    "tool:teach_next_step": "Tutor moved to the next lesson",
 }
 _TRACE_ID = re.compile(r"[0-9a-f]{32}")
 _CURSOR = re.compile(r"(\d{1,19})-([0-9a-f]{32})")
@@ -107,13 +117,14 @@ def overview() -> dict:
         signals[_SPAN_PART[name]].append((at, "ok"))
 
     asked = traces.TRACES.query(
-        "SELECT trace_id, end, status FROM spans WHERE action != '' AND start >= ? "
+        "SELECT trace_id, end, status, action FROM spans WHERE action != '' AND start >= ? "
         "ORDER BY start DESC", (since,))
-    failed_requests.update(trace_id for trace_id, _, status in asked if status >= 500)
+    failed_requests.update(trace_id for trace_id, _, status, _ in asked if status >= 500)
     for part in ("page", "storage"):
-        # The newest request answered below 400 in which this part did not fail.
-        good = next((end for trace_id, end, status in asked
-                     if 0 < status < 400 and part not in broke.get(trace_id, ())), None)
+        # The newest request answered below 400 in which this part did not fail. A Run box's
+        # model call opens no page and no saved session, so it proves neither (Codex on PR 210).
+        good = next((end for trace_id, end, status, action in asked
+                     if 0 < status < 400 and action != guards.GATEWAY_PATH and part not in broke.get(trace_id, ())), None)
         if good is not None:
             signals[part].append((good, "ok"))
 
@@ -209,7 +220,7 @@ def requests(result: str | None = None, before: str | None = None, limit: int = 
 
 
 def _label(name: str) -> str:
-    if name.startswith("tool:"):
+    if name.startswith("tool:") and name not in _LABELS:
         return f"Lesson step: {name[5:].replace('_', ' ')}"
     return _LABELS.get(name) or name.replace("_", " ").replace(":", ", ").capitalize()
 
@@ -236,8 +247,7 @@ def request(trace_id: str) -> dict | None:
     saved = list(reversed(events.EVENTS.recent(limit=200, trace_id=trace_id)))
     failed = {trace_id} if any(e["outcome"] == "failed" for e in saved) else set()
     fallback = {trace_id} if any(
-        e["outcome"] == "fallback" and e["step"] not in ("browser", "giveaway_score")
-        for e in saved) else set()
+        e["outcome"] == "fallback" and e["step"] not in events.NOT_A_BACKUP for e in saved) else set()
     got = _rows(found[:1], failed, fallback)[0]
 
     steps, run_id = [], None

@@ -879,3 +879,53 @@ def test_every_learner_route_is_listed_on_the_panel():
     posts = {path for path, methods in app_mod.app.openapi()["paths"].items()
              if "post" in methods and path.startswith(("/agent/", "/courses/"))}
     assert posts <= set(traces.ACTIONS)
+
+
+def test_every_failure_the_code_can_save_has_a_plain_name():
+    """A new failure step must not reach the panel under its code name."""
+    import re
+    from pathlib import Path
+
+    from src.server import panel
+    code = "\n".join(p.read_text() for p in (Path(__file__).parents[1] / "src").rglob("*.py"))
+    saved = set(re.findall(r'events\.failure\(\s*"([a-z_]+)"', code))
+    assert saved and saved <= set(panel._LABELS)
+    assert saved - set(panel._EVENT_PART) == {"teacher_tool"}  # only makes the tutor ask again
+
+
+def test_every_tutor_tool_has_a_plain_name():
+    from src.agent.tools import TurnTools
+    from src.server import panel
+    tools = [t for made in (TurnTools({}, kind="lesson"), TurnTools({}, milestone=object()))
+             for t in made.tools()]
+    assert {f"tool:{t.name}" for t in tools} <= set(panel._LABELS)
+
+
+def test_a_run_boxs_model_call_does_not_mark_saved_work_as_working_again(admin, events, monkeypatch):
+    """The gateway never touches the session store (Codex on PR 210)."""
+    events.record("session_store", "failed", "StoreUnavailable")
+    monkeypatch.setattr(llm, "complete_messages", lambda *a, **k: "hello")
+    ticket = run_tokens.issue("run-198-store", 60)
+    r = client().post("/gateway/v1/chat/completions",
+                      headers={**hdr(), "authorization": f"Bearer {ticket}"},
+                      json={"model": llm.TEACHER_DEFAULT_MODEL,
+                            "messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code == 200, r.text
+    assert parts(admin)["storage"]["state"] == "failing"
+    new_session()
+    assert parts(admin)["storage"]["state"] == "recovered"
+
+
+def test_a_wrong_tool_call_that_was_asked_again_is_not_a_backup(admin, monkeypatch):
+    from src.harness import events as real
+    from src.server import app as app_mod
+    tutor_turn = app_mod.teach_with_leak_check
+
+    def once(*args, **kwargs):
+        real.failure("teacher_tool", "fallback", ValueError("bad"))
+        return tutor_turn(*args, **kwargs)
+    monkeypatch.setattr(app_mod, "teach_with_leak_check", once)
+    r = tutor(new_session())
+    got = detail(admin, r)
+    assert got["result"] == "ok" and "teacher_tool" in [s["name"] for s in got["steps"]]
+    assert listed(admin)[0]["result"] == "ok"

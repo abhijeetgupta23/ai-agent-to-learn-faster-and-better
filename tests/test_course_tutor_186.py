@@ -57,7 +57,11 @@ class _Model(GenericFakeChatModel):
         if self.fail:
             raise RuntimeError("model down")
         content = self.replies.pop(0) if self.replies else turn()
-        msg = AIMessage(content=content, usage_metadata={
+        tool_calls = []
+        if not isinstance(content, str):  # a list of tool names (#201)
+            tool_calls = [{"name": n, "args": {}, "id": f"c-{n}", "type": "tool_call"} for n in content]
+            content = ""
+        msg = AIMessage(content=content, tool_calls=tool_calls, usage_metadata={
             "input_tokens": 1000, "output_tokens": 100, "total_tokens": 1100})
         return ChatResult(generations=[ChatGeneration(message=msg)])
 
@@ -237,7 +241,8 @@ def test_run_turn_shows_the_tutor_the_latest_results_and_code(model, jev):
     sid = new_session()
     run(sid, code="OLD_CODE_MARKER = 1")
     run(sid, code="NEW_CODE_MARKER = 2")
-    model.replies = [turn("ask", 1, "What happens for an unknown order?", "One test fails.")]
+    model.replies = [["latest_run", "latest_code"],  # #201: the tutor looks the Run up
+                     turn("ask", 1, "What happens for an unknown order?", "One test fails.")]
     body = ok(tutor(sid, "run"))
     assert body["action"] == "ask" and body["rung"] == 1
     assert body["feedback"] == "One test fails."
@@ -246,6 +251,7 @@ def test_run_turn_shows_the_tutor_the_latest_results_and_code(model, jev):
     assert body["cost"]["session_usd"] > 0
     assert saved(sid)["cost_usd"] == pytest.approx(body["cost"]["session_usd"], abs=1e-4)
     seen = model.seen()
+    assert "FIRSTLINE" not in model.seen(0) and "NEW_CODE_MARKER" not in model.seen(0)  # #201
     assert "36" in seen and "37" in seen
     assert "test_unknown_order_gives_a_clear_error" in seen
     assert "FIRSTLINE" in seen and "SECONDLINE" not in seen
@@ -257,6 +263,7 @@ def test_run_turn_uses_that_milestones_run_not_the_most_recent_one(model, jev):
     pass_first(sid)
     run(sid, code="FIRST_MILESTONE_CODE = 1", ms=MS1)
     run(sid, code="SECOND_MILESTONE_CODE = 2", ms=MS2)
+    model.replies = [["latest_code"], turn()]  # #201
     ok(tutor(sid, "run", ms=MS1))
     assert "FIRST_MILESTONE_CODE" in model.seen()
     assert "SECOND_MILESTONE_CODE" not in model.seen()
