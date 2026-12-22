@@ -1332,6 +1332,8 @@ def _submit_locked(session_id: str, req: SubmitRequest, timing: dict):
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
     if sess.get("kind") != "course":
         raise HTTPException(status_code=409, detail="only a course session can submit")
+    if _rebuilding(sess, req.milestone_id):  # before replays: a saved review may hold tutor text (Codex on PR 208)
+        raise HTTPException(status_code=409, detail="hints locked: you are rebuilding this milestone alone")
     action_key = f"submit:{req.action_id}"  # apart from Run's and the tutor's ids
     seen = _saved_answer(sess, action_key)
     if seen is not None:
