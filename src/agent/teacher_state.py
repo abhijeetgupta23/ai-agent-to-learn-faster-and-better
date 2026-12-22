@@ -123,6 +123,10 @@ class TeacherState:
         """A judge pass (#141): save a pass row and a check-in date per concept."""
         self._save(lambda s: s.add_pass(self.user_id, self.piece_id, self.concept_ids))
 
+    def record_built_alone(self) -> None:
+        """A clean rebuild (#133): evidence only, never a skill level."""
+        self._save(lambda s: s.add_built_alone(self.user_id, self.piece_id, self.concept_ids))
+
     def new_piece(self, piece_id: str, concept_ids: list[str] | None = None) -> None:
         self.piece_id = piece_id
         if concept_ids is not None:
