@@ -472,9 +472,26 @@
   #tests .msg { display: block; grid-column: 2; font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--ink-2);
     white-space: pre-wrap; overflow-wrap: anywhere; }
   #tests li.note { color: var(--ink-2); }
-  .work-side { background: var(--board); color: var(--chalk-ink); padding: 24px var(--gutter); }
+  .work-side { background: var(--board); color: var(--chalk-ink); padding: 24px var(--gutter); min-width: 0; }
   .work-side h2 { font-size: 24px; margin: 0 0 12px; }
-  #tutor-text { margin: 0; color: var(--chalk-ink-2); font-size: 17px; white-space: pre-wrap; }
+  #tutor-turns { list-style: none; margin: 0; padding: 0; }
+  #tutor-turns li { border-left: 3px solid var(--on-board-muted); padding: 0 0 0 12px; margin: 0 0 14px; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
+  #tutor-turns li.me { border-left-color: var(--chalk); color: var(--chalk-ink-2); }
+  #tutor-turns p { margin: 0; white-space: pre-wrap; }
+  #tutor-turns .turn-label { font-size: 15px; color: var(--chalk-ink-2); margin: 0 0 2px; white-space: normal; }
+  #tutor-turns pre { margin: 6px 0; overflow-x: auto; background: var(--board-d); padding: 8px 10px; font-size: 15px; }
+  .turn-level { display: inline-block; margin-top: 6px; background: var(--chalk); color: var(--ink); padding: 0 8px; font-size: 13px; font-weight: 700; }
+  #tutor-text { margin: 0 0 14px; color: var(--chalk-ink-2); font-size: 17px; white-space: pre-wrap; }
+  #tutor-text:empty { display: none; }
+  #tutor-stuck, #tutor-send, #tutor-ask { min-height: 48px; border-radius: 0; border: 2px solid var(--on-board-muted); font-size: 17px; }
+  #tutor-stuck { display: block; width: 100%; background: transparent; color: var(--chalk-ink); font-weight: 700; cursor: pointer; }
+  #tutor-stuck:hover { background: var(--board-2); }
+  #tutor-form { display: flex; gap: 8px; margin-top: 8px; }
+  #tutor-ask { flex: 1; min-width: 0; padding: 0 12px; background: transparent; color: var(--chalk-ink); }
+  #tutor-ask::placeholder { color: var(--chalk-ink-2); }
+  #tutor-send { flex: none; padding: 0 16px; border-color: var(--chalk-ink); background: var(--chalk-ink); color: var(--board-d); font-weight: 700; cursor: pointer; }
+  #tutor-stuck:disabled, #tutor-send:disabled { opacity: .6; cursor: not-allowed; }
+  .work-side :focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
   #next-milestone { margin-top: 16px; }
   #next-milestone[hidden] { display: none; }
   @media (max-width: 900px) {
@@ -709,7 +726,13 @@
   </div>
   <aside class="work-side" aria-label="Tutor">
     <h2>Tutor</h2>
-    <p id="tutor-text">(Tutor text appears here in a later story.)</p>
+    <ol id="tutor-turns" aria-live="polite" aria-label="Tutor messages"></ol>
+    <p id="tutor-text" role="status"></p>
+    <button type="button" id="tutor-stuck">I&#39;m stuck</button>
+    <form id="tutor-form">
+      <input type="text" id="tutor-ask" name="question" maxlength="2000" autocomplete="off" aria-label="Ask the tutor" placeholder="Ask the tutor…">
+      <button type="submit" id="tutor-send">Send</button>
+    </form>
   </aside>
 </div>
 
@@ -1053,6 +1076,7 @@ let streamCtl = null; // lets "change topic" stop a stream that is still running
 function resetToSetup() {
   restoreGen++;
   leaveCourse();
+  forgetCourse();
   forgetSession();
   if (streamCtl) { streamCtl.abort(); streamCtl = null; }
   // a queued format tap belongs to the abandoned session
@@ -1911,6 +1935,7 @@ function setFeaturedEnabled(on) {
 }
 function startSession() {
   restoreGen++; // a restore still waiting for the server must not replace this new lesson
+  forgetCourse();
   document.getElementById("start").disabled = true;
   setFeaturedEnabled(false);
   document.getElementById("feed").innerHTML = "";
@@ -2219,13 +2244,110 @@ async function restoreSession() {
     if (hint) hint.textContent = "Couldn't reopen your last lesson";
   }
 }
-restoreSession();
 
 // ---- code course: doors on home, then the work screen ----
 const NEXT_LABEL = "Next milestone";
 let courseView = null, courseSession = null, msIndex = 0, runBusy = false;
 let runGen = 0; // bumped when the learner leaves the course or changes milestone; stale Run replies are dropped (Codex, PR 181)
 function renderTutorText(t) { document.getElementById("tutor-text").textContent = t; } // plain text only, never HTML
+// The open course survives a reload: its ids are kept here (the server keeps the tutor's turns).
+const COURSE_KEY = "lf_course_session";
+const TUTOR_EMPTY = "Press Run, and the tutor will read your results.";
+let tutorTurns = {}, tutorPending = 0;
+let tutorGen = 0; // bumped with runGen: a reply for a left course or milestone is dropped
+function savedCourse() { try { return JSON.parse(localStorage.getItem(COURSE_KEY) || "null"); } catch (e) { return null; } }
+function rememberCourse() {
+  try {
+    localStorage.setItem(COURSE_KEY, JSON.stringify({ course_id: courseView.id, session_id: courseSession,
+      milestone_id: courseView.milestones[msIndex].id }));
+  } catch (e) { /* storage off: the course won't reopen */ }
+}
+function forgetCourse() { try { localStorage.removeItem(COURSE_KEY); } catch (e) {} }
+function randomId(prefix) { return prefix + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8); }
+// Tutor and learner words are model or user text: built with textContent only; backticks become code.
+function appendRich(el, text) {
+  const re = /```(?:\w*\n)?([\s\S]*?)```|`([^`\n]+)`/g;
+  let at = 0, m;
+  while ((m = re.exec(text))) {
+    el.appendChild(document.createTextNode(text.slice(at, m.index)));
+    const code = document.createElement("code");
+    code.textContent = m[1] !== undefined ? m[1] : m[2];
+    if (m[1] !== undefined) { const pre = document.createElement("pre"); pre.appendChild(code); el.appendChild(pre); }
+    else el.appendChild(code);
+    at = re.lastIndex;
+  }
+  el.appendChild(document.createTextNode(text.slice(at)));
+}
+function turnItem(turn, label) {
+  const li = document.createElement("li");
+  if (turn.role === "learner") li.className = "me";
+  if (label) { const h = document.createElement("p"); h.className = "turn-label"; h.textContent = label; li.appendChild(h); }
+  const body = document.createElement("p");
+  appendRich(body, [turn.feedback, turn.text].filter(Boolean).join(" "));
+  li.appendChild(body);
+  if (turn.action === "help") {
+    const level = document.createElement("span"); level.className = "turn-level"; level.textContent = `Help level ${turn.rung} of 5`;
+    li.appendChild(level);
+  }
+  return li;
+}
+function drawTurns(milestoneId) {
+  const list = document.getElementById("tutor-turns");
+  list.textContent = "";
+  const turns = tutorTurns[milestoneId] || [];
+  turns.forEach((t, i) => {
+    // A saved turn doesn't say what asked for it; only a reply to a typed question can be told.
+    const asked = t.role !== "learner" && i > 0 && turns[i - 1].role === "learner";
+    list.appendChild(turnItem(t, t.label || (asked ? "Your question" : "")));
+  });
+  renderTutorText(turns.length ? "" : TUTOR_EMPTY);
+}
+function setTutorBusy(n) {
+  tutorPending = n;
+  ["tutor-stuck", "tutor-send"].forEach(id => { document.getElementById(id).disabled = n > 0; });
+}
+async function askTutor(kind, label, text) {
+  if (!courseView) return;
+  const gen = tutorGen;
+  const milestoneId = courseView.milestones[msIndex].id;
+  const turns = tutorTurns[milestoneId] = tutorTurns[milestoneId] || [];
+  const mine = kind === "message" ? { role: "learner", text } : null;
+  const input = document.getElementById("tutor-ask");
+  // New lines are appended, never redrawn, so a screen reader hears only what's new.
+  const list = document.getElementById("tutor-turns");
+  const mineItem = mine && turnItem(mine, "");
+  if (mine) { turns.push(mine); input.value = ""; list.appendChild(mineItem); }
+  const takeBack = () => {
+    if (!mine) return;
+    turns.splice(turns.indexOf(mine), 1); mineItem.remove(); input.value = input.value || text;
+  };
+  setTutorBusy(tutorPending + 1);
+  renderTutorText("Thinking\u2026");
+  let why = "Couldn't reach the tutor. Try again.";
+  try {
+    const resp = await fetch(`/agent/sessions/${encodeURIComponent(courseSession)}/tutor`, {
+      method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ action_id: randomId("tutor"), milestone_id: milestoneId, kind, text: text || "" }),
+    });
+    const d = await resp.json().catch(() => ({}));
+    if (gen !== tutorGen) return; // the learner left this course or milestone
+    if (d.status === "session_budget_reached") why = "This session reached its budget cap. Choose \u201cchange topic\u201d to start a new one.";
+    else if (resp.status === 404) why = "This session has ended. Choose \u201cchange topic\u201d to start again.";
+    else if (!resp.ok) why = d.message || why;
+    else {
+      const turn = { ...d, role: "tutor", label };
+      turns.push(turn);
+      list.appendChild(turnItem(turn, label));
+      why = "";
+    }
+    if (why) takeBack();
+  } catch (e) {
+    if (gen !== tutorGen) return;
+    takeBack();
+  }
+  setTutorBusy(tutorPending - 1);
+  renderTutorText(tutorPending ? "Thinking\u2026" : why || (turns.length ? "" : TUTOR_EMPTY));
+}
 function updateGutter() {
   const n = document.getElementById("code").value.split("\n").length;
   document.getElementById("gutter").textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n");
@@ -2257,6 +2379,8 @@ function showPrevCode(i) {
 }
 function resetRun() {
   runGen++;
+  tutorGen++;
+  setTutorBusy(0);
   runBusy = false;
   const btn = document.getElementById("run");
   btn.disabled = false; btn.textContent = "Run";
@@ -2275,6 +2399,38 @@ function showMilestone(i) {
   document.getElementById("tests-count").textContent = "";
   document.getElementById("next-milestone").hidden = true;
   setTests(m.test_names.map(n => ({ name: n, state: "idle" })));
+  document.getElementById("tutor-ask").value = "";
+  drawTurns(m.id);
+  rememberCourse();
+}
+// Everything but hiding the lesson panes, shared by a new course and a reopened one.
+function enterCourseScreen(i) {
+  document.getElementById("home").style.display = "none";
+  document.getElementById("work").hidden = false;
+  document.getElementById("session-ctl").hidden = false;
+  document.getElementById("nav-replays").hidden = true;
+  setStatus("Your turn");
+  showMilestone(i);
+  window.scrollTo(0, 0);
+}
+async function restoreCourse(saved) {
+  const gen = ++restoreGen;
+  const gone = r => { if (r.status === 404) forgetCourse(); if (!r.ok) throw new Error("status " + r.status); return r.json(); };
+  try {
+    const sess = await gone(await fetch(`/agent/sessions/${encodeURIComponent(saved.session_id)}`, { headers: authHeaders({}) }));
+    const view = await gone(await fetch(`/courses/${encodeURIComponent(saved.course_id)}`, { headers: authHeaders({}) }));
+    if (gen !== restoreGen) return; // the learner went elsewhere meanwhile
+    courseView = view;
+    courseSession = saved.session_id;
+    tutorTurns = sess.tutor_turns || {};
+    const want = saved.milestone_id || sess.milestone_id;
+    ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
+    enterCourseScreen(Math.max(0, view.milestones.findIndex(m => m.id === want)));
+  } catch (e) {
+    if (gen !== restoreGen) return;
+    const hint = document.querySelector("#learn-view .hint");
+    if (hint) hint.textContent = "Couldn't reopen your course";
+  }
 }
 async function openCourse(courseId) {
   // A saved lesson still loading must not reappear over the course, and a lesson started while
@@ -2303,18 +2459,13 @@ async function openCourse(courseId) {
   }
   doors.forEach(b => { b.disabled = false; });
   ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
-  document.getElementById("home").style.display = "none";
-  document.getElementById("work").hidden = false;
-  document.getElementById("session-ctl").hidden = false;
-  document.getElementById("nav-replays").hidden = true;
-  setStatus("Your turn");
-  showMilestone(0);
-  window.scrollTo(0, 0);
+  tutorTurns = {};
+  enterCourseScreen(0);
 }
 function leaveCourse() {
   document.getElementById("work").hidden = true;
   document.getElementById("home").style.display = "";
-  courseView = null; courseSession = null;
+  courseView = null; courseSession = null; tutorTurns = {};
   resetRun();
 }
 async function runCode() {
@@ -2332,7 +2483,7 @@ async function runCode() {
     const resp = await fetch(`/agent/sessions/${encodeURIComponent(courseSession)}/action`, {
       method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ action: "run", course_id: courseView.id, milestone_id: m.id,
-        code: document.getElementById("code").value, action_id: "run-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) }),
+        code: document.getElementById("code").value, action_id: randomId("run") }),
     });
     if (gen !== runGen) return; // the learner left this course or milestone while it ran
     if (!resp.ok) throw new Error("status " + resp.status);
@@ -2355,6 +2506,8 @@ async function runCode() {
       const last = msIndex >= courseView.milestones.length - 1;
       document.getElementById("next-milestone").hidden = !(d.tests_passed === d.tests_total && d.tests_total > 0 && !last);
     }
+    const score = d.tests_total == null ? "timed out" : `${d.tests_passed} of ${d.tests_total} passing`;
+    askTutor("run", `After Run ${d.run_count} \u00b7 ${score}`); // not awaited: Run is free again at once
   } catch (e) {
     if (gen !== runGen) return;
     countEl.textContent = "";
@@ -2369,6 +2522,13 @@ async function runCode() {
 document.getElementById("run").addEventListener("click", runCode);
 document.getElementById("next-milestone").textContent = NEXT_LABEL;
 document.getElementById("next-milestone").addEventListener("click", () => { if (courseView && msIndex + 1 < courseView.milestones.length) showMilestone(msIndex + 1); });
+document.getElementById("tutor-stuck").addEventListener("click", () => { if (!tutorPending) askTutor("stuck", "You said you're stuck"); });
+document.getElementById("tutor-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const input = document.getElementById("tutor-ask"), text = input.value.trim();
+  if (!text) { input.focus(); return; }
+  if (!tutorPending) askTutor("message", "Your question", text);
+});
 (function initEditor() {
   const ta = document.getElementById("code"), g = document.getElementById("gutter");
   ta.addEventListener("input", updateGutter);
@@ -2390,6 +2550,10 @@ document.getElementById("next-milestone").addEventListener("click", () => { if (
     document.getElementById("doors").hidden = false;
   } catch (e) { /* no doors: the subject list still works */ }
 })();
+
+// After a reload: the open course if there is one, else the last lesson.
+const openedCourse = savedCourse();
+if (openedCourse) restoreCourse(openedCourse); else restoreSession();
 
 // The home shows the same results the eval view does.
 getEvals().then(renderHomeResults).catch(showResultsFailure);

@@ -30,6 +30,7 @@ class TeacherState:
     concept_ids: list[str] = field(default_factory=list)  # concepts the current piece teaches
     named_patterns: list[str] = field(default_factory=list)  # patterns the model named; shown only once counted
     format_choice: str = "picture_text"  # the learner's own pick (#154); only the format route sets it
+    stage: str = "build"  # which stage skill applies (#186); "stuck" only during a stuck turn
     evidence: EvidenceStore | None = None  # default: the shared store dir, made on first use
 
     def to_dict(self) -> dict:
@@ -47,6 +48,7 @@ class TeacherState:
             "concept_ids": list(self.concept_ids),
             "named_patterns": list(self.named_patterns),
             "format_choice": self.format_choice,
+            "stage": self.stage,
         }
 
     @classmethod
@@ -64,6 +66,7 @@ class TeacherState:
             concept_ids=list(data.get("concept_ids", [])),
             named_patterns=list(data.get("named_patterns", [])),
             format_choice=data.get("format_choice", "picture_text"),
+            stage=data.get("stage", "build"),
         )
 
     def store(self) -> EvidenceStore | None:
@@ -130,5 +133,6 @@ class TeacherState:
         if store is not None:
             self.rung_allowed = starting_rung(store.rows(self.user_id), self.concept_ids)
         self.before_after_shown = False
+        self.stage = "build"
         self.history.clear()
         self.hints.clear()

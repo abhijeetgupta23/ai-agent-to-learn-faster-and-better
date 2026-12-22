@@ -5,10 +5,11 @@ import re
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelResponse
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from pydantic import ValidationError
 
 from src.agent.gate import check_turn
+from src.agent.skills import STAGE_SKILL, SkillRefused, compose_prompt, load_skills, request_skill
 from src.agent.teacher_state import TeacherState
 from src.harness import cost
 from src.schemas import TEXT_MAX_WORDS, GateLog, TeacherAction, TeacherTurn
@@ -113,13 +114,17 @@ def _gate_name(reason: str) -> str:
 class GateMiddleware(AgentMiddleware):
     """Vet each teacher reply: shape, then the teaching rules; re-ask up to 3 attempts, else SAFE_TURN.
 
+    A `load_skill` reply (skill name in `text`) adds that skill to `core_prompt` and asks again;
+    that is not a failed attempt. A refused request is one (#186).
+
     Put it before CostMeterMiddleware in the middleware list: the first entry is the outermost, so
     every inner model attempt passes through the cost meter.
     """
 
-    def __init__(self, state: TeacherState) -> None:
+    def __init__(self, state: TeacherState, core_prompt: str = "") -> None:
         super().__init__()
         self._state = state
+        self._core = core_prompt
 
     def _vet(self, msg: AIMessage, attempt: int) -> tuple[TeacherTurn | None, str]:
         try:
@@ -137,29 +142,59 @@ class GateMiddleware(AgentMiddleware):
         return turn, ""
 
     @staticmethod
-    def _retry_request(request, msg: AIMessage, reason: str):
-        note = HumanMessage(content=f"Your last reply was rejected: {reason}. Reply again with one valid TeacherTurn JSON object.")
-        return request.override(messages=[*request.messages, msg, note])
+    def _retry_request(request, msg: AIMessage, note: str):
+        return request.override(messages=[*request.messages, msg, HumanMessage(content=note)])
 
     @staticmethod
     def _final(turn: TeacherTurn) -> ModelResponse:
         return ModelResponse(result=[AIMessage(content=turn.model_dump_json())])
 
+    def _add_skill(self, name: str, loaded: list[str]) -> str:
+        """Add the named skill to `loaded`; return why it was refused, or "" when added."""
+        skills = load_skills()
+        try:
+            request_skill(name, skills, loaded)
+        except SkillRefused as e:
+            return str(e)
+        # Asking again for what the prompt already holds would loop without using an attempt.
+        if name in loaded or name == STAGE_SKILL[self._state.stage]:
+            return f"skill {name} is already loaded"
+        loaded.append(name)
+        return ""
+
+    def _step(self, request, msg: AIMessage, attempt: int, loaded: list[str]):
+        """Handle one reply: (turn, request, attempt). `turn` is None when the model is asked again."""
+        turn, reason = self._vet(msg, attempt)
+        if turn and turn.action == TeacherAction.load_skill:
+            name = turn.text.strip()
+            reason = self._add_skill(name, loaded)
+            if not reason:
+                prompt = compose_prompt(self._core, load_skills(), self._state.stage, loaded)
+                request = self._retry_request(
+                    request, msg, f"Skill {name} is now in your instructions. Reply with one TeacherTurn JSON object."
+                )
+                return None, request.override(system_message=SystemMessage(content=prompt)), attempt
+            self._state.gate_log.append(GateLog(gate="tool", attempt=attempt, reason=reason))
+        elif turn:
+            return turn, request, attempt
+        note = f"Your last reply was rejected: {reason}. Reply again with one valid TeacherTurn JSON object."
+        return None, self._retry_request(request, msg, note), attempt + 1
+
     def wrap_model_call(self, request, handler):
-        for attempt in range(1, MAX_ATTEMPTS + 1):
+        attempt, loaded = 1, []
+        while attempt <= MAX_ATTEMPTS:
             msg = next((m for m in handler(request).result if isinstance(m, AIMessage)), AIMessage(content=""))
-            turn, reason = self._vet(msg, attempt)
+            turn, request, attempt = self._step(request, msg, attempt, loaded)
             if turn:
                 return self._final(turn)
-            request = self._retry_request(request, msg, reason)
         return self._final(SAFE_TURN)
 
     async def awrap_model_call(self, request, handler):
-        for attempt in range(1, MAX_ATTEMPTS + 1):
+        attempt, loaded = 1, []
+        while attempt <= MAX_ATTEMPTS:
             resp = await handler(request)
             msg = next((m for m in resp.result if isinstance(m, AIMessage)), AIMessage(content=""))
-            turn, reason = self._vet(msg, attempt)
+            turn, request, attempt = self._step(request, msg, attempt, loaded)
             if turn:
                 return self._final(turn)
-            request = self._retry_request(request, msg, reason)
         return self._final(SAFE_TURN)
