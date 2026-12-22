@@ -24,6 +24,7 @@ import logging
 import os
 import queue
 import threading
+import time
 from contextlib import contextmanager
 import uuid
 from datetime import datetime, timezone
@@ -40,6 +41,7 @@ from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost
 from src.harness.cost import BudgetExceeded
+from src.harness.timing import configure_logging, log_turn, timed_turn
 from src.agent import judge
 from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
 from src.agent.guard_in import screen_message
@@ -79,6 +81,7 @@ from src.schemas import (
 )
 
 log = logging.getLogger(__name__)
+configure_logging()  # or the timing lines are never printed on the server (#195)
 
 COURSES_DIR = Path(__file__).resolve().parents[2] / "courses"
 
@@ -1045,11 +1048,11 @@ def _require_previous_passed(sess: dict, course: LoadedCourse, milestone) -> Non
 @app.post("/agent/sessions/{session_id}/tutor")
 def agent_tutor(session_id: str, req: TutorRequest):
     """One tutor turn in a course: after a Run, on "I'm stuck", or for a typed question."""
-    with session_lock(session_id):
-        return _tutor_locked(session_id, req)
+    with timed_turn("tutor") as timing, session_lock(session_id):
+        return _tutor_locked(session_id, req, timing)
 
 
-def _tutor_locked(session_id: str, req: TutorRequest):
+def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
     sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
@@ -1058,6 +1061,7 @@ def _tutor_locked(session_id: str, req: TutorRequest):
     action_key = f"tutor:{req.action_id}"  # apart from Run's ids, which share the saved answers
     seen = _saved_answer(sess, action_key)
     if seen is not None:
+        timing["outcome"] = "replay"
         return seen
     course = _course(sess["course_id"])
     milestone = next((m for m in course.milestones if m.id == req.milestone_id), None)
@@ -1067,8 +1071,10 @@ def _tutor_locked(session_id: str, req: TutorRequest):
     if req.kind == "message" and not req.text.strip():
         raise HTTPException(status_code=422, detail="type a question first")
     if daily_budget_exhausted():
+        timing["outcome"] = "budget"
         return budget_exhausted_response()
     if sess.get("cost_usd", 0.0) >= PER_SESSION_USD_CAP:
+        timing["outcome"] = "budget"
         return {"status": "session_budget_reached", "cost": _cost_summary(sess["cost_usd"])}
     tstate = _course_piece(sess, milestone)
     entry = (sess.get("runs") or {}).get(milestone.task.id)
@@ -1111,6 +1117,7 @@ def _tutor_locked(session_id: str, req: TutorRequest):
         except StoreUnavailable:
             raise HTTPException(status_code=503, detail=SAVING_DOWN)
         if isinstance(e, BudgetExceeded):
+            timing["outcome"] = "budget"
             return budget_exhausted_response()
         if isinstance(e, ExternalCallError):
             return JSONResponse(status_code=502, content={**e.to_payload(), "message": TUTOR_BUSY})
@@ -1155,8 +1162,8 @@ class SubmitRequest(BaseModel):
 @app.post("/agent/sessions/{session_id}/submit")
 def agent_submit(session_id: str, req: SubmitRequest):
     """The judge decides whether the latest Run and the learner's reason pass the milestone."""
-    with session_lock(session_id):
-        return _submit_locked(session_id, req)
+    with timed_turn("submit") as timing, session_lock(session_id):
+        return _submit_locked(session_id, req, timing)
 
 
 def _submit_reason(verdict: JudgeVerdict) -> str:
@@ -1206,7 +1213,7 @@ def _fail_turn(sess: dict, course: LoadedCourse, milestone, tstate: TeacherState
     return shown
 
 
-def _submit_locked(session_id: str, req: SubmitRequest):
+def _submit_locked(session_id: str, req: SubmitRequest, timing: dict):
     sess = _load_session(session_id)
     if sess is None or sess.get("mode") != "agent":
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
@@ -1215,6 +1222,7 @@ def _submit_locked(session_id: str, req: SubmitRequest):
     action_key = f"submit:{req.action_id}"  # apart from Run's and the tutor's ids
     seen = _saved_answer(sess, action_key)
     if seen is not None:
+        timing["outcome"] = "replay"
         return seen
     course = _course(sess["course_id"])
     milestone = next((m for m in course.milestones if m.id == req.milestone_id), None)
@@ -1222,13 +1230,16 @@ def _submit_locked(session_id: str, req: SubmitRequest):
         raise HTTPException(status_code=404, detail=f"unknown milestone: {req.milestone_id}")
     _require_previous_passed(sess, course, milestone)
     if milestone.id in (sess.get("passed_milestones") or []):
+        timing["outcome"] = "replay"
         return {"passed": True}  # already passed: no judging, no second pass row
     entry = (sess.get("runs") or {}).get(milestone.task.id)
     if entry is None:
         raise HTTPException(status_code=409, detail="run your code first")
     if daily_budget_exhausted():
+        timing["outcome"] = "budget"
         return budget_exhausted_response()
     if sess.get("cost_usd", 0.0) >= PER_SESSION_USD_CAP:
+        timing["outcome"] = "budget"
         return {"status": "session_budget_reached", "cost": _cost_summary(sess["cost_usd"])}
     tstate = _course_piece(sess, milestone)
     hints = _keep_hints(sess, milestone.id, tstate)
@@ -1279,6 +1290,8 @@ def _no_chat_for_course(session_id: str) -> None:
 @app.post("/agent/sessions/{session_id}/respond_stream", dependencies=[Depends(_no_chat_for_course)])
 def agent_respond_stream(session_id: str, req: RespondRequest):
     """Autonomous-mode learner answer: the model decides what happens next."""
+    started = time.perf_counter()
+    timing = {"outcome": ""}
     # Checked here without the lock so a bad id or a double tap answers at once. The stream
     # itself takes the session lock only once it starts running: a lock taken here would never
     # be released if the client left before the stream began.
@@ -1287,12 +1300,20 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         raise HTTPException(status_code=404, detail="Agent session not found")
     seen = _saved_answer(sess, req.action_id)
     if seen is not None:  # a double tap: replay the saved events, run nothing
+        log_turn("respond_stream", started, "replay")
         return StreamingResponse(iter(seen), media_type="text/event-stream")
     if daily_budget_exhausted():
+        log_turn("respond_stream", started, "budget")
         return budget_exhausted_response()
     stream_path = "/agent/sessions/respond_stream"  # no session id in the log
 
     def event_stream():
+        try:
+            yield from locked_events()
+        finally:
+            log_turn("respond_stream", started, timing["outcome"])
+
+    def locked_events():
         nonlocal sess
         recorded: list[str] = []
         with session_lock(session_id):
@@ -1304,6 +1325,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     return
                 again = _saved_answer(sess, req.action_id)
                 if again is not None:  # the same tap finished while this one waited
+                    timing["outcome"] = "replay"
                     yield from again
                     return
                 done = False
@@ -1417,6 +1439,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         meter = cost.CostMeter()
         try:
             if sess.get("cost_usd", 0.0) >= PER_SESSION_USD_CAP:
+                timing["outcome"] = "budget"
                 yield _sse_event(
                     "turn_done",
                     {

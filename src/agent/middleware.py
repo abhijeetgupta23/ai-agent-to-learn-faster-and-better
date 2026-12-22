@@ -1,5 +1,6 @@
 """LangChain middleware that keeps model calls under the existing spend caps (#138)."""
 
+import contextvars
 import json
 import re
 
@@ -12,9 +13,17 @@ from src.agent.gate import check_turn
 from src.agent.skills import STAGE_SKILL, SkillRefused, compose_prompt, load_skills, request_skill
 from src.agent.teacher_state import TeacherState
 from src.harness import cost
+from src.harness.timing import timed
 from src.schemas import TEXT_MAX_WORDS, GateLog, TeacherAction, TeacherTurn
 
 MAX_ATTEMPTS = 3
+
+# The label of the teacher's timing lines; run_teacher_turn sets it for the backup.
+TEACHER_STEP = contextvars.ContextVar("teacher_step", default="teacher")
+
+
+def _model_id(model) -> str:
+    return getattr(model, "model_name", None) or getattr(model, "model", None) or "unknown"
 
 _SAFE_TEXT = "Run your code and tell me what you see first."
 
@@ -64,8 +73,7 @@ class CostMeterMiddleware(AgentMiddleware):
     def _name(self, request) -> str:
         if self._model_name:
             return self._model_name
-        m = getattr(request, "model", None)
-        return getattr(m, "model_name", None) or getattr(m, "model", None) or "unknown"
+        return _model_id(getattr(request, "model", None))
 
     def _record(self, request, response) -> None:
         msgs = response.result if hasattr(response, "result") else [response]
@@ -180,11 +188,22 @@ class GateMiddleware(AgentMiddleware):
         note = f"Your last reply was rejected: {reason}. Reply again with one valid TeacherTurn JSON object."
         return None, self._retry_request(request, msg, note), attempt + 1
 
+    def _timed(self, request):
+        return timed(TEACHER_STEP.get(), _model_id(getattr(request, "model", None)))
+
+    def _answer(self, note: dict, request, resp, attempt: int, loaded: list[str]):
+        """_step on a handler's response; a reply that costs an attempt is logged as rejected."""
+        msg = next((m for m in resp.result if isinstance(m, AIMessage)), AIMessage(content=""))
+        turn, request, after = self._step(request, msg, attempt, loaded)
+        if turn is None and after > attempt:
+            note["outcome"] = "rejected"
+        return turn, request, after
+
     def wrap_model_call(self, request, handler):
         attempt, loaded = 1, []
         while attempt <= MAX_ATTEMPTS:
-            msg = next((m for m in handler(request).result if isinstance(m, AIMessage)), AIMessage(content=""))
-            turn, request, attempt = self._step(request, msg, attempt, loaded)
+            with self._timed(request) as note:
+                turn, request, attempt = self._answer(note, request, handler(request), attempt, loaded)
             if turn:
                 return self._final(turn)
         return self._final(SAFE_TURN)
@@ -192,9 +211,9 @@ class GateMiddleware(AgentMiddleware):
     async def awrap_model_call(self, request, handler):
         attempt, loaded = 1, []
         while attempt <= MAX_ATTEMPTS:
-            resp = await handler(request)
-            msg = next((m for m in resp.result if isinstance(m, AIMessage)), AIMessage(content=""))
-            turn, request, attempt = self._step(request, msg, attempt, loaded)
+            with self._timed(request) as note:
+                resp = await handler(request)
+                turn, request, attempt = self._answer(note, request, resp, attempt, loaded)
             if turn:
                 return self._final(turn)
         return self._final(SAFE_TURN)

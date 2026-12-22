@@ -4,7 +4,13 @@ from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage
 
 from src.agent.checks_out import leak_check
-from src.agent.middleware import CostMeterMiddleware, GateMiddleware, _text_of, parse_turn
+from src.agent.middleware import (
+    TEACHER_STEP,
+    CostMeterMiddleware,
+    GateMiddleware,
+    _text_of,
+    parse_turn,
+)
 from src.agent.skills import compose_prompt, load_skills
 from src.agent.teacher_state import TeacherState
 from src.harness import ExternalCallError, call_with_retries
@@ -118,13 +124,16 @@ def run_teacher_turn(
     def invoke(m):
         return build_teacher(state, m).invoke({"messages": msgs})
 
-    def attempt(m, label):
+    def attempt(m, label, step="teacher"):
+        token = TEACHER_STEP.set(step)
         try:
             return call_with_retries(lambda: invoke(m), label=label)
         except ExternalCallError as e:
             if isinstance(e.cause, BudgetExceeded):
                 raise e.cause from e  # a spend cap is not an upstream failure; callers handle it as before
             raise
+        finally:
+            TEACHER_STEP.reset(token)
 
     if model is not None:
         result = attempt(model, "llm:teacher")
@@ -136,7 +145,7 @@ def run_teacher_turn(
                 raise
             # Name the backup's model: ADAPTIVE_LEARNING_TEACHER_MODEL may hold an OpenRouter id.
             backup = teacher_chat_model(TEACHER_BACKUP_PROVIDER, TEACHER_DEFAULT_MODELS[TEACHER_BACKUP_PROVIDER])
-            result = attempt(backup, "llm:teacher:backup")
+            result = attempt(backup, "llm:teacher:backup", "teacher_backup")
     last = next(m for m in reversed(result["messages"]) if isinstance(m, AIMessage))
     turn = parse_turn(_text_of(last))
     if turn.action == TeacherAction.card:
