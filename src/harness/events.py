@@ -57,6 +57,10 @@ def _ago(**delta) -> str:
     return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat(timespec="microseconds")
 
 
+# Fallbacks that did not weaken the reply: a page's report, and a wrong tool call (asked again).
+NOT_A_BACKUP = ("browser", "teacher_tool")
+
+
 class EventStore:
     """One SQLite file, a connection per call. A database problem is swallowed: recording a
     failure must never cause one."""
@@ -105,10 +109,10 @@ class EventStore:
         return [dict(zip(_COLUMNS, r)) for r in found]
 
     def trace_outcomes(self) -> list[tuple[str, str]]:
-        """Each (trace id, outcome) once. A browser's report is not the request's own fallback."""
+        """Each (trace id, outcome) once, without fallbacks that are not a weaker reply."""
         return self._run(lambda c: c.execute(
-            "SELECT DISTINCT trace_id, outcome FROM events "
-            "WHERE NOT (step = 'browser' AND outcome = 'fallback')").fetchall(), [])
+            f"SELECT DISTINCT trace_id, outcome FROM events WHERE NOT (outcome = 'fallback' "
+            f"AND step IN ({', '.join('?' * len(NOT_A_BACKUP))}))", NOT_A_BACKUP).fetchall(), [])
 
     def last_failed_at(self) -> str | None:
         return self._run(lambda c: c.execute(

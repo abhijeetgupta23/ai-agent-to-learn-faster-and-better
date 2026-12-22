@@ -295,7 +295,8 @@
     teacher: "teacher", teacher_backup: "teacher", orchestrator: "teacher", teacher_model: "teacher",
     teacher_gate: "teacher", leak_check: "giveaway", sandbox: "run", jev_pressure: "reviewer",
     pressure_check: "reviewer", judge_scorer: "reviewer", judge_stronger: "reviewer", judge: "reviewer",
-    session_store: "storage" };
+    session_store: "storage", learner_history: "storage", teacher_tools: "teacher", teacher_tool: "teacher",
+    tool: "teacher" };
 
   var LIGHT = "#f1f6f2", DARK = "#1f4d3a", MID = "#b9d4c6", CHALK = "#f4d35e";
   function p(d, attrs) { return ["path", Object.assign({ d: d }, attrs)]; }
@@ -504,7 +505,7 @@
   function kind(step) {
     var o = step.outcome || "";
     if (o === "failed" || o === "timeout" || o.indexOf("error") === 0) return "bad";
-    if (o === "fallback" || o === "rejected") return "weak";
+    if (o === "fallback" || o === "rejected" || o === "refused") return "weak";
     return "";
   }
 
@@ -514,6 +515,9 @@
     if (step.reason === "SafeHintSent") return "The hints gave away the fix, so they were not shown.";
     if (step.reason === "AttemptsExhausted") return "Every try broke a teaching rule, so a stock reply was sent.";
     if (step.outcome === "rejected") return "This try was rejected: " + (REJECTED[step.reason] || "it broke a teaching rule") + ".";
+    if (step.outcome === "refused") return "The rules did not allow this yet, so the tutor had to pick another move.";
+    if (step.name === "teacher_tool") return "The tutor filled in this request wrongly, so it was asked again.";
+    if (step.name === "teacher_tools") return "This model can’t look things up, so it was given everything at once.";
     if (/rate.?limit|\b429\b/i.test(text)) return "The service is limiting how often we can ask it.";
     if (/time.?out|timed out/i.test(text)) return "It took too long, so it was stopped.";
     if (/api[_ -]?key|missing key|no key|authentication/i.test(text)) return "The key for this service is missing or was refused.";
