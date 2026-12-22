@@ -112,10 +112,35 @@ learner message
 | Part | Where | What it does |
 |---|---|---|
 | `TeacherTurn` | `src/schemas.py` | The reply shape; word caps on `feedback` and `text` |
-| `check_turn` | `src/agent/gate.py` | Rules: no help before a first run; rung only rises one step per "stuck" press; no tool calls |
+| `check_turn` | `src/agent/gate.py` | Rules: no help before a first run; rung only rises one step per "stuck" press; only the turn's own tools may be called |
 | `GateMiddleware` | `src/agent/middleware.py` | Parses, checks, re-asks, falls back; writes a `GateLog` row per rejection |
 | `TeacherState` | `src/agent/teacher_state.py` | Runs so far and the rung allowed now |
 | `run_teacher_turn` | `src/agent/teacher.py` | Entry point used by the server |
+
+### The teacher picks its next move with tools (#201)
+
+**In plain words:** The teacher now looks things up and picks the next move itself. Code still decides whether each move is allowed, so it cannot skip a check.
+
+```
+Before: code builds the context -> model writes words -> page shows Submit on its own
+After:  model calls a tool -> code gate allows/refuses -> model writes words -> allowed moves applied
+```
+
+| Tool | Where | Gate (refused unless) |
+|---|---|---|
+| `latest_run`, `latest_code`, `learner_history` | course | read only |
+| `offer_review` | course | the latest Run passes every test |
+| `open_next_milestone` | course | the judge passed this milestone |
+| `ask_check_question` | map lesson | the lesson has criteria and no question is waiting |
+| `teach_next_step` | map lesson | the check passed, there are no criteria, or the quiz score is recorded |
+
+- A turn may make 4 tool calls. A refusal goes back to the model as the tool result and is logged.
+- Allowed moves are applied only after the reply passes, so retries never apply them twice.
+- If the model cannot call tools, the turn re-runs with the old code-built context.
+- The page shows Submit when the latest Run passes and the tutor offered review, or the last tutor call failed or fell back. Offers are saved, so a reload keeps them.
+- A check question missing from the reply is added by code, so the learner sees what will be judged.
+
+The tools are in `src/agent/tools.py`.
 
 Before the teacher replies, code records the answer (`_record_v2_answer` in `src/server/app.py`): the learner profile is updated as in v1, the answer counts as an attempt, and "I'm stuck" raises the allowed rung by one. When the run route (#129) lands, real runs replace "an answer counts as an attempt".
 

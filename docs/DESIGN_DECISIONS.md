@@ -254,7 +254,7 @@ How to use it:
 - why: In plain words: the tutor now talks in the panel, newest last, and the learner's own lines get a chalk edge. Send is a light fill, not chalk as in the mockup, because `#start` stays the only chalk button (board-page rule). Turns are built as plain text (backticks become code), never HTML, and a turn's diagram is not drawn. After a reload, "After Run" and "stuck" labels are gone because saved turns don't record what asked for them.
 
 ## D-041 · Moving on in a course is a submit box under the tests, not a free button
-- date: 2026-12-22 · status: active · source: owner (story #189, mockup `docs/issues/189/`)
+- date: 2026-12-22 · status: active; when the box shows is replaced by D-044 · source: owner (story #189, mockup `docs/issues/189/`)
 - replaces: the "Next milestone" button of D-038 that appeared once all tests passed
 - affects: `docs/visual/index.html`
 - why: In plain words: when every test passes, the learner says why they built it that way and presses "Submit for review"; "Next milestone" shows only after the reviewer passes the work. The button is board green, not chalk (board-page rule). A fail shows the reason under the button and the tutor's turn in the Tutor panel. After the last milestone the panel says "Course complete. Nice work." After a reload, passed milestones are restored; an unpassed one needs a new Run before the box shows.
@@ -277,7 +277,13 @@ How to use it:
 - affects: `docs/visual/index.html`
 - why: In plain words: after the reviewer passes a milestone, "Rebuild it alone" puts the starter code back and the Tutor panel says "Hints locked". Earlier tutor turns, previous code and "Next milestone" are hidden until "Leave rebuild", which also brings back the code from before. A clean full pass shows "Built alone"; copied hint text shows a line asking for your own wording. The new buttons are outlined, and chalk marks only the "Rebuild alone" label (board-page rule).
 
-## D-045 · One trace per learner message, in Logfire and LangSmith
+## D-045 · The tutor offers review; the page no longer shows Submit on its own
+- date: 2026-12-22 · status: active · source: owner (story #201)
+- replaces: "Submit shows when every test passes" and "an unpassed milestone needs a new Run after a reload" (D-041)
+- affects: `docs/visual/index.html`, `src/server/app.py`, `src/agent/tools.py`
+- why: In plain words: the tutor decides when your work is ready to send in, and a broken tutor never locks you out. The submit box looks as before. It shows when the latest Run passes every test and either the tutor offered review or the last tutor call failed or fell back. Offers are saved, so the box is back after a reload. When the tutor moves a map lesson on, its reply stays as a "tutor" line above the new lesson, and takes no answer while that lesson is written.
+
+## D-046 · One trace per learner message, in Logfire and LangSmith
 - date: 2026-12-22 · status: active · source: owner (story #197)
 - replaces: the opt-in `LANGSMITH_TRACING` wrap in `src/llm.py`
 - affects: `src/harness/tracing.py`, `src/harness/timing.py`, `src/harness/events.py`, `src/server/app.py`, `src/agent/`, `docs/visual/index.html`, `DEPLOY.md`
