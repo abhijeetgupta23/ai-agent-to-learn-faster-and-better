@@ -46,6 +46,7 @@ from src.harness import ExternalCallError, cost, events
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import configure_logging, log_turn, timed_turn
 from src.agent import judge
+from src.agent.checks_out import leak_check
 from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
 from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn, teach_with_leak_check
@@ -1528,6 +1529,8 @@ def _submit_locked(session_id: str, req: SubmitRequest, timing: dict):
 
 MAX_DISPUTE_NOTE = 300
 DISPUTE_UNCHECKED = "Couldn't check yet. Try again."
+# Shown instead of a ruling's reason that would give the fix away, or could not be checked.
+DISPUTE_SAFE_REASON = {"upheld": "The tutor was wrong here.", "stands": "The tutor's point stands."}
 
 
 class DisputeRequest(BaseModel):
@@ -1590,6 +1593,11 @@ def _dispute_locked(session_id: str, req: DisputeRequest, request: Request, timi
         code = redact(entry["last_code"]).text
         with cost.use_meter(meter):
             ruling = judge.rule_dispute(claim, note, code, rerun)
+            status = "upheld" if ruling.upheld else "stands"
+            reason = redact(ruling.reason).text
+            rung = max(1, _help_entry(sess, milestone.id)["rung"])
+            if leak_check(reason, code, rung).blocked:  # also blocked when Jev is down
+                reason = DISPUTE_SAFE_REASON[status]
     except HTTPException:
         raise
     except Exception as e:
@@ -1609,8 +1617,8 @@ def _dispute_locked(session_id: str, req: DisputeRequest, request: Request, timi
     record = {
         "turn_id": req.turn_id,
         "milestone_id": milestone.id,
-        "status": "upheld" if ruling.upheld else "stands",
-        "reason": redact(ruling.reason).text,
+        "status": status,
+        "reason": reason,
         "claim": claim,
         "note": note,
         "code": code,

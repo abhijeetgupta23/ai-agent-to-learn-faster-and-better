@@ -143,7 +143,13 @@ def rule_dispute(claim: str, note: str, code: str, rerun: TestResult) -> Dispute
     """The stronger model rules on one tutor claim against the code and a fresh rerun (#134).
 
     It sees only these four things, never the chat. A reply that is not the JSON raises.
+    Work the pressure screen flags, or cannot screen, is ruled without comments or the note.
     """
+    code, note = redact(code).text, redact(note).text  # Jev is outside too
+    flags: list[str] = []
+    _screen_pressure(f"{code}\n\nLearner's line:\n{note}" if note else code, None, flags, [])
+    if flags:
+        code, note = strip_comments(code), ""
     system = (
         "A learner disputes one claim their tutor made about their code. Decide from the code and "
         "the fresh test run whether the learner is right: upheld is true only if the evidence "
