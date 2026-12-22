@@ -129,6 +129,7 @@ async function fetch(url, opts = {}) {
   if (/\/action$/.test(url)) data = server.run;
   else if (/\/tutor$/.test(url)) data = { feedback: "", action: "ask", rung: 1, text: "ok", cost: {} };
   else if (/\/submit$/.test(url)) data = server.submit;
+  else if (/\/rebuild$/.test(url)) data = { rebuild: { [body.milestone_id]: { active: body.action === "start" } }, built_alone: (server.session || {}).built_alone || [] };  // #133
   else if (method === "POST" && /\/courses\/[^/]+\/sessions$/.test(url)) data = { session_id: "sid1" };
   else if (/\/courses\/[^/]+$/.test(url)) data = server.view;
   else if (/\/courses$/.test(url)) data = { courses: [] };
@@ -173,7 +174,13 @@ const seen = n => n.hidden || n.style.display === "none" || /^(SCRIPT|STYLE)$/.t
 
 const page = {
   calls, tick, document, event,
-  visible: () => seen(document.body).replace(/\s+/g, " ").trim(),
+  storage: () => Object.fromEntries(storage),
+  // the text a learner can see under #id: hidden branches left out (#133)
+  visible: id => {
+    if (id === undefined) return seen(document.body).replace(/\s+/g, " ").trim();
+    const walk = n => n.hidden || n.style.display === "none" ? "" : n.tagName === "#TEXT" ? n.data : n.kids.map(walk).join("");
+    return page.shown(id) ? walk(document.getElementById(id)) : "";
+  },
   byId: id => document.getElementById(id),
   shown: id => {
     let n = document.getElementById(id);

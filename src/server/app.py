@@ -1063,12 +1063,69 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
         "tests_total": tests_total,
         "run_count": entry["count"],
     }
+    first_time = False
+    if _rebuilding(sess, milestone.id):
+        copied = _copies_tutor(sess, milestone, req.code)
+        alone = tests_total is not None and tests_passed == tests_total and not copied
+        answer["rebuild"] = {"built_alone": alone, "copied": copied}
+        first_time = alone and milestone.id not in (sess.get("built_alone") or [])
+        if first_time:
+            sess.setdefault("built_alone", []).append(milestone.id)
     _remember_action(sess, req.action_id, answer)
     try:
-        _save_session(session_id, sess)
+        _save_session(session_id, sess)  # first, so a store problem records no built alone
     except StoreUnavailable:
         raise HTTPException(status_code=503, detail=SAVING_DOWN)
+    if first_time:
+        sess["teacher_state"].record_built_alone()
     return answer
+
+
+def _rebuilding(sess: dict, milestone_id: str) -> bool:
+    """True while the learner rebuilds this milestone alone (#133): the tutor is locked."""
+    return bool((sess.get("rebuild") or {}).get(milestone_id, {}).get("active"))
+
+
+def _copies_tutor(sess: dict, milestone, code: str) -> bool:
+    """The judge's copy rule against everything the tutor showed this learner on the milestone.
+
+    Lines the learner was given in the starter code are left out of the check.
+    """
+    given = {" ".join(line.split()) for line in milestone.starter_code.splitlines()}
+    own = "\n".join(line for line in code.splitlines() if " ".join(line.split()) not in given)
+    shown = list((sess.get("milestone_hints") or {}).get(milestone.id, []))
+    shown += (sess.get("tutor_shown") or {}).get(milestone.id, [])
+    for turn in (sess.get("tutor_turns") or {}).get(milestone.id, []):
+        if turn.get("role") == "tutor":
+            shown += [turn.get("text") or "", turn.get("feedback") or ""]
+    return judge.copies_hint(own, shown)
+
+
+class RebuildRequest(BaseModel):
+    milestone_id: str
+    action: Literal["start", "leave"]
+
+
+@app.post("/agent/sessions/{session_id}/rebuild")
+def agent_rebuild(session_id: str, req: RebuildRequest):
+    """Start or leave rebuild mode for a milestone the judge has passed."""
+    with session_lock(session_id):
+        sess = _load_session(session_id)
+        if sess is None or sess.get("mode") != "agent":
+            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+        if sess.get("kind") != "course":
+            raise HTTPException(status_code=409, detail="only a course session can rebuild")
+        course = _course(sess["course_id"])
+        if all(m.id != req.milestone_id for m in course.milestones):
+            raise HTTPException(status_code=404, detail=f"unknown milestone: {req.milestone_id}")
+        if req.action == "start" and req.milestone_id not in (sess.get("passed_milestones") or []):
+            raise HTTPException(status_code=409, detail="pass this milestone first")
+        sess.setdefault("rebuild", {})[req.milestone_id] = {"active": req.action == "start"}
+        try:
+            _save_session(session_id, sess)
+        except StoreUnavailable:
+            raise HTTPException(status_code=503, detail=SAVING_DOWN)
+        return {"rebuild": sess["rebuild"], "built_alone": sess.get("built_alone") or []}
 
 
 def _last_result(sess: dict) -> dict | None:
@@ -1093,7 +1150,9 @@ def get_session(session_id: str):
         return {"kind": "course", "course_id": sess.get("course_id"),
                 "last_result": _last_result(sess), "milestone_id": milestone_id,
                 "tutor_turns": sess.get("tutor_turns") or {},
-                "passed_milestones": sess.get("passed_milestones") or []}
+                "passed_milestones": sess.get("passed_milestones") or [],
+                "rebuild": sess.get("rebuild") or {},
+                "built_alone": sess.get("built_alone") or []}
     return {
         "piece": ts.piece_id if ts is not None else "",
         "rung": ts.rung_allowed if ts is not None else 0,
@@ -1155,6 +1214,11 @@ def _tutor_context(course: LoadedCourse, milestone_id: str, entry: dict | None) 
 def _keep_tutor_turns(sess: dict, milestone_id: str, turns: list[dict]) -> None:
     saved = sess.setdefault("tutor_turns", {})
     saved[milestone_id] = (saved.get(milestone_id, []) + turns)[-MAX_TUTOR_TURNS:]
+    # The copy check (#133) needs every tutor text, not only the turns still on screen (Codex on PR 208).
+    shown = sess.setdefault("tutor_shown", {}).setdefault(milestone_id, [])
+    for turn in turns:
+        if turn.get("role") == "tutor":
+            shown += [t for t in (turn.get("text"), turn.get("feedback")) if t and t not in shown]
 
 
 def _keep_hints(sess: dict, milestone_id: str, tstate: TeacherState) -> list[str]:
@@ -1188,6 +1252,8 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
     if sess.get("kind") != "course":
         raise HTTPException(status_code=409, detail="only a course session has this tutor")
+    if _rebuilding(sess, req.milestone_id):  # before the replay: no old hint comes back either
+        raise HTTPException(status_code=409, detail="hints locked while you rebuild it alone")
     action_key = f"tutor:{req.action_id}"  # apart from Run's ids, which share the saved answers
     seen = _saved_answer(sess, action_key)
     if seen is not None:
@@ -1352,6 +1418,8 @@ def _submit_locked(session_id: str, req: SubmitRequest, timing: dict):
         raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
     if sess.get("kind") != "course":
         raise HTTPException(status_code=409, detail="only a course session can submit")
+    if _rebuilding(sess, req.milestone_id):  # before replays: a saved review may hold tutor text (Codex on PR 208)
+        raise HTTPException(status_code=409, detail="hints locked: you are rebuilding this milestone alone")
     action_key = f"submit:{req.action_id}"  # apart from Run's and the tutor's ids
     seen = _saved_answer(sess, action_key)
     if seen is not None:

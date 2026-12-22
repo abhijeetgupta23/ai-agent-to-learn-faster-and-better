@@ -870,3 +870,11 @@ def test_every_step_name_the_code_uses_belongs_to_a_part():
     from src.server import panel
     for name in panel._SPAN_PART:
         assert f'"{name}"' in code, name
+
+
+def test_every_learner_route_is_listed_on_the_panel():
+    """A new route a learner can post to must be named, or the panel never shows it."""
+    from src.harness import traces
+    posts = {path for path, methods in app_mod.app.openapi()["paths"].items()
+             if "post" in methods and path.startswith(("/agent/", "/courses/"))}
+    assert posts <= set(traces.ACTIONS)

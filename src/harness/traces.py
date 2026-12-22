@@ -27,6 +27,7 @@ ACTIONS = {
     "/agent/sessions/{session_id}/tutor": "Asked the tutor",
     "/agent/sessions/{session_id}/action": "Ran their code",
     "/agent/sessions/{session_id}/submit": "Submitted for review",
+    "/agent/sessions/{session_id}/rebuild": "Started or left a rebuild",
     "/agent/sessions/{session_id}/respond_stream": "Answered a lesson",
     "/agent/sessions/{session_id}/format": "Changed the format",
     "/agent/sessions/start_stream": "Started a map lesson",
