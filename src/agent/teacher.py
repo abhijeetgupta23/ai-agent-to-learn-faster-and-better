@@ -233,6 +233,8 @@ def teach_with_leak_check(
     saved hints or history.
     """
     hints, history = list(state.hints), list(state.history)
+    state.unscored = None
+    live: float | None = None  # the live check's result for the reply that goes out
     code = redact(code).text
     asked = message
     rung: int | None = None  # of the first leaking turn
@@ -242,11 +244,13 @@ def teach_with_leak_check(
             break
         passed = False
         try:
-            passed = not leak_check(_shown_text(turn), code, turn.rung, jev=jev).blocked
+            verdict = leak_check(_shown_text(turn), code, turn.rung, jev=jev)
+            passed = not verdict.blocked
         finally:
             if not passed:  # also on an error, so an unchecked hint is never saved
                 state.hints[:], state.history[:] = hints, history
         if passed:
+            live = verdict.p_yes
             break
         if rung is not None:  # the second leak
             events.record("leak_check", "fallback", "SafeHintSent", "two hints in a row were not shown")
@@ -262,4 +266,5 @@ def teach_with_leak_check(
         asked = f"{message}\n\n{_LEAK_RETRY}"
     if rung is not None:
         state.history[-2] = ("learner", redact(message).text)  # the retry note is not the learner's
+    state.unscored = (_shown_text(turn), code, turn.rung, turn.action.value, live)  # for #199
     return turn

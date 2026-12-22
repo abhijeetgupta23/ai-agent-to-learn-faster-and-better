@@ -58,6 +58,8 @@ _AGENT: contextvars.ContextVar = contextvars.ContextVar("agent_span", default=No
 # Set only while an agent span ends: (parent to show LangSmith, content).
 _ENDING: contextvars.ContextVar = contextvars.ContextVar("ending_span", default=None)
 _CURRENT: contextvars.ContextVar = contextvars.ContextVar("current_span", default=None)
+# (trace id, span id) of the last topmost agent span: it has often ended when it is asked for.
+_TOP: contextvars.ContextVar = contextvars.ContextVar("top_agent_span", default=("", 0))
 
 _lock = threading.RLock()
 _tracer = None
@@ -231,6 +233,7 @@ class _Span:
                 self._above = _AGENT.get()
                 if self._above is None:
                     attributes = {**attributes, "langsmith.is_root": True}
+                    _TOP.set((self.trace_id, self._span.get_span_context().span_id))
                 self._agent_token = _AGENT.set(self._span.get_span_context())
             self.set(**attributes)
         except Exception as e:
@@ -345,6 +348,13 @@ def current():
 def in_agent() -> bool:
     """True inside an agent loop."""
     return _AGENT.get() is not None
+
+
+def top_agent_span(trace_id: str) -> int | None:
+    """The id of this trace's topmost agent span, also after it ended; None when it has none.
+    Asked by trace id, so one request never gets another's."""
+    of, span_id = _TOP.get()
+    return span_id if trace_id and of == trace_id else None
 
 
 def transcript(turns: list[tuple[str, str]]) -> str:

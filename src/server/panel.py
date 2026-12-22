@@ -14,6 +14,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
+from src.agent import giveaway
 from src.harness import cost, events, traces
 from src.server import guards
 
@@ -31,7 +32,7 @@ _EVENT_PART = {
     "browser": "page", "request": "page", "input_check": "safety", "teacher_model": "teacher",
     "teacher_gate": "teacher", "leak_check": "giveaway", "sandbox": "run", "judge": "reviewer",
     "pressure_check": "reviewer", "session_store": "storage", "learner_history": "storage",
-    "teacher_tools": "teacher",
+    "teacher_tools": "teacher", "giveaway_score": "giveaway",
 }
 _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
     "jev_screen": "safety", "teacher": "teacher", "teacher_backup": "teacher", "orchestrator": "teacher",
@@ -47,7 +48,7 @@ _LABELS = {
     "pressure_check": "Pressure check", "judge_scorer": "Reviewer",
     "judge_stronger": "Stronger reviewer", "judge": "Reviewer", "session_store": "Saved work",
     "browser": "Learner's page", "request": "Request", "gateway": "Project code's model call",
-    "learner_history": "Saved work, past pieces", "teacher_tools": "Tutor's tools",
+    "giveaway_score": "Scoring the reply", "learner_history": "Saved work, past pieces", "teacher_tools": "Tutor's tools",
     "teacher_tool": "Tutor's tools", "tool": "Tutor asked for an unknown tool",
     "tool:latest_run": "Tutor looked at the latest Run",
     "tool:latest_code": "Tutor looked at the latest code",
@@ -67,6 +68,18 @@ def _iso(ns: int) -> str:
 
 def _ns(at: str) -> int:
     return int(datetime.fromisoformat(at).timestamp() * 1e9)
+
+
+# ---- gave away the answer (#199) ---------------------------------------------
+
+
+def _rate() -> dict:
+    """The last 7 days. A reply that could not be scored has no row, so is not counted."""
+    found = traces.TRACES.query("SELECT COUNT(*), SUM(score >= ?) FROM scores WHERE at >= ?",
+                                (giveaway.THRESHOLD, time.time_ns() - 7 * traces.DAY_NS))
+    scored, gave = found[0] if found else (0, 0)
+    return {"scored": scored, "gave_away": gave or 0,
+            "checked": giveaway.AGREEMENT is not None, "agreement": giveaway.AGREEMENT}
 
 
 # ---- overview ----------------------------------------------------------------
@@ -139,6 +152,7 @@ def overview() -> dict:
         "last_failure_at": events.EVENTS.last_failed_at(),
         "spend": {"today_usd": cost.DAILY.today_usd(), "cap_usd": guards.DAILY_USD_CAP},
         "parts": parts,
+        "giveaway": _rate(),
     }
 
 
@@ -160,6 +174,9 @@ def _rows(found: list[tuple], failed: set[str], fallback: set[str]) -> list[dict
     spent = dict(traces.TRACES.query(  # one query for the whole page of rows
         f"SELECT trace_id, SUM(cost_usd) FROM spans WHERE trace_id IN "
         f"({', '.join('?' * len(ids))}) GROUP BY trace_id", ids)) if ids else {}
+    gave = dict(traces.TRACES.query(
+        f"SELECT trace_id, score >= ? FROM scores WHERE trace_id IN "
+        f"({', '.join('?' * len(ids))})", (giveaway.THRESHOLD, *ids))) if ids else {}
     rows = []
     for trace_id, start, end, status, action in found:
         if trace_id in failed or status >= 500:
@@ -170,7 +187,8 @@ def _rows(found: list[tuple], failed: set[str], fallback: set[str]) -> list[dict
             result = "refused" if 400 <= status else "ok"
         rows.append({"trace_id": trace_id, "at": _iso(start), "action": traces.ACTIONS[action],
                      "result": result, "ms": (end - start) // 1_000_000,
-                     "cost_usd": round(spent.get(trace_id) or 0.0, 6)})
+                     "cost_usd": round(spent.get(trace_id) or 0.0, 6),
+                     "gave_away": bool(gave[trace_id]) if trace_id in gave else None})
     return rows
 
 
@@ -247,6 +265,9 @@ def request(trace_id: str) -> dict | None:
                            model=attrs.get("model"), cost_usd=attrs.get("cost_usd")))
     steps += [_step(e["step"], (_ns(e["at"]) - began) // 1_000_000, None, e["outcome"],
                     e["reason"], e["detail"]) for e in saved]
+    for step in steps:
+        if step["name"] == "giveaway_score":  # it runs after the reply: keep it on the request's time line
+            step["start_ms"] = min(step["start_ms"], got["ms"])
     steps.sort(key=lambda s: s["start_ms"])
 
     logfire, langsmith = _https("LOGFIRE_PROJECT_URL"), _https("LANGSMITH_PROJECT_URL")

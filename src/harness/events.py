@@ -57,8 +57,9 @@ def _ago(**delta) -> str:
     return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat(timespec="microseconds")
 
 
-# Fallbacks that did not weaken the reply: a page's report, and a wrong tool call (asked again).
-NOT_A_BACKUP = ("browser", "teacher_tool")
+# Fallbacks that did not weaken the reply: a page's report, and a wrong tool call (asked
+# again), and the scorer that runs after the reply.
+NOT_A_BACKUP = ("browser", "teacher_tool", "giveaway_score")
 
 
 class EventStore:

@@ -687,6 +687,7 @@ def test_the_real_exporters_get_the_same_split(outbox, tracing, monkeypatch):
 def _both_keys(monkeypatch, tracing):
     monkeypatch.setenv("LOGFIRE_TOKEN", "fake-token")
     monkeypatch.setenv("LANGSMITH_API_KEY", "fake-ls-key")
+    monkeypatch.setenv("LANGSMITH_ENDPOINT", "http://127.0.0.1:9")  # the scorer posts here (#199)
     tracing.setup()
 
 
