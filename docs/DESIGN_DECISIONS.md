@@ -246,3 +246,9 @@ How to use it:
 - replaces: none
 - affects: `src/llm.py` (`jev_client_and_model`, `ask_jev`), `README.md`
 - why: In plain words: typed messages are screened by Jev, the live site has no TypeSafe key, so every reply was blocked. `ask_jev` now picks the route from whichever key exists: `TYPESAFE_API_KEY` first (unchanged), else `OPENROUTER_API_KEY` against `https://openrouter.ai/api`, with `jev-latest` sent as `~typesafe/jev-latest` and `jev-<x>` as `typesafe/jev-<x>`. A blank key counts as not set. No new setting or switch. Jev text now passes through OpenRouter on that route. The live OpenRouter call is not covered by the offline tests, so it is checked by typing a reply on the site after deploy.
+
+## D-040 · The Tutor panel is a stacked list of turns with "I'm stuck" and an ask box
+- date: 2026-12-22 · status: active · source: owner (story #186, mockup `docs/issues/186/`)
+- replaces: the empty Tutor panel of D-038
+- affects: `docs/visual/index.html`
+- why: In plain words: the tutor now talks in the panel, newest last, and the learner's own lines get a chalk edge. Send is a light fill, not chalk as in the mockup, because `#start` stays the only chalk button (board-page rule). Turns are built as plain text (backticks become code), never HTML, and a turn's diagram is not drawn. After a reload, "After Run" and "stuck" labels are gone because saved turns don't record what asked for them.
