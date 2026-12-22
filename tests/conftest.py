@@ -9,3 +9,13 @@ import pytest
 def _local_runner_by_default(monkeypatch):
     monkeypatch.setenv("ADAPTIVE_LEARNING_RUNNER", "local")
     monkeypatch.delenv("FLY_APP_NAME", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _events_in_tmp(monkeypatch, tmp_path):
+    """Failure events (#196) go to tmp_path, never data/, and no test counts another's rows."""
+    try:
+        from src.harness import events
+    except ImportError:  # before #196 is built
+        return
+    monkeypatch.setattr(events, "EVENTS", events.EventStore(tmp_path / "events-default.sqlite"))

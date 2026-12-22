@@ -1,0 +1,220 @@
+"""
+Failure events (#196): every hidden failure is written down with its real reason and a trace id.
+
+One row per failure in `<store>/events.sqlite`, plus one JSON line on stdout. `/health` counts
+the `failed` rows the error log (src/server/errors.py) does not already have.
+
+Unlike the error log this keeps the error's message, because the real reason is the point. It is
+redacted, secret environment values are blanked, and it is cut short. A session id is only ever
+stored as a short hash.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import threading
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from src.harness.retry import ExternalCallError
+from src.redact import redact
+
+OUTCOMES = ("failed", "fallback")  # did not get what they asked for / got a weaker substitute
+KEEP_DAYS = 30
+MAX_DETAIL = 300
+_SECRET_NAMES = ("_KEY", "_TOKEN", "_SECRET")
+_COLUMNS = ("at", "trace_id", "session", "path", "step", "outcome", "reason", "detail", "ms")
+_SESSION_PATH = re.compile(r"^/agent/sessions/(?!start_stream(?:/|$))([^/]+)")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS events (
+    id       INTEGER PRIMARY KEY,
+    at       TEXT NOT NULL,
+    trace_id TEXT NOT NULL,
+    session  TEXT NOT NULL,
+    path     TEXT NOT NULL,
+    step     TEXT NOT NULL,
+    outcome  TEXT NOT NULL,
+    reason   TEXT NOT NULL,
+    detail   TEXT NOT NULL,
+    ms       INTEGER,
+    counted  INTEGER NOT NULL DEFAULT 0  -- 1: the error log has this request, so /health skips it
+)
+"""
+
+
+def _ago(**delta) -> str:
+    return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat(timespec="microseconds")
+
+
+class EventStore:
+    """One SQLite file, a connection per call. A database problem is swallowed: recording a
+    failure must never cause one."""
+
+    def __init__(self, path: str | os.PathLike) -> None:
+        self.path = Path(path)
+        self._lock = threading.Lock()
+
+    def _run(self, fn, default=None):
+        try:
+            with self._lock:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                conn = sqlite3.connect(self.path, timeout=5)
+                try:
+                    conn.execute("PRAGMA journal_mode=WAL")
+                    conn.execute(_SCHEMA)
+                    with conn:  # one transaction
+                        return fn(conn)
+                finally:
+                    conn.close()
+        except (sqlite3.Error, OSError):
+            return default
+
+    def add(self, row: dict) -> None:
+        values = [row.get(c) for c in _COLUMNS] + [int(bool(row.get("counted")))]
+
+        def write(c):
+            c.execute(f"INSERT INTO events ({', '.join(_COLUMNS)}, counted) "
+                      f"VALUES ({', '.join('?' * len(values))})", values)
+            c.execute("DELETE FROM events WHERE at < ?", (_ago(days=KEEP_DAYS),))
+
+        self._run(write)
+
+    def recent(self, limit: int = 100, outcome: str | None = None, trace_id: str | None = None) -> list[dict]:
+        """Newest first."""
+        wanted = {k: v for k, v in (("outcome", outcome), ("trace_id", trace_id)) if v is not None}
+        where = f"WHERE {' AND '.join(f'{k} = ?' for k in wanted)} " if wanted else ""
+        query = f"SELECT {', '.join(_COLUMNS)} FROM events {where}ORDER BY id DESC LIMIT ?"
+        found = self._run(lambda c: c.execute(query, (*wanted.values(), limit)).fetchall(), [])
+        return [dict(zip(_COLUMNS, r)) for r in found]
+
+    def count_failed_since(self, hours: float) -> int:
+        """`failed` rows the error log does not already have."""
+        return self._run(lambda c: c.execute(
+            "SELECT COUNT(*) FROM events WHERE outcome = 'failed' AND counted = 0 AND at >= ?",
+            (_ago(hours=hours),)).fetchone()[0], 0)
+
+    def mark_counted(self, trace_id: str) -> None:
+        self._run(lambda c: c.execute("UPDATE events SET counted = 1 WHERE trace_id = ?", (trace_id,)))
+
+
+def _default_path() -> Path:
+    return Path(os.environ.get("ADAPTIVE_LEARNING_STORE_DIR", "./data/store")) / "events.sqlite"
+
+
+EVENTS = EventStore(_default_path())
+
+
+# ---- the current request -----------------------------------------------------
+
+
+@dataclass
+class _Scope:
+    """Mutable on purpose: worker threads and stream steps run in copies of the context, and
+    what one of them notes here must be seen by the others."""
+
+    trace_id: str
+    path: str = ""
+    session: str = ""
+    failed: bool = False  # a `failed` row was recorded for this request
+    logged: bool = False  # the error log has this request
+
+
+_SCOPE: contextvars.ContextVar[_Scope | None] = contextvars.ContextVar("event_scope", default=None)
+
+
+@contextmanager
+def scope(trace_id: str | None = None, path: str = "", session_id: str = ""):
+    """Set the trace id (new when not given), path and session for everything inside."""
+    in_path = _SESSION_PATH.match(path)
+    if in_path:  # keep the session id out of the saved path
+        session_id = session_id or in_path.group(1)
+        path = "/agent/sessions/{id}" + path[in_path.end():]
+    session = hashlib.sha256(session_id.encode()).hexdigest()[:12] if session_id else ""
+    token = _SCOPE.set(_Scope(trace_id or uuid.uuid4().hex, path[:200], session))
+    try:
+        yield
+    finally:
+        _SCOPE.reset(token)
+
+
+def trace_id() -> str:
+    current = _SCOPE.get()
+    return current.trace_id if current else ""
+
+
+def failed_recorded() -> bool:
+    """True once this request has a `failed` row, so one failure does not give two."""
+    current = _SCOPE.get()
+    return bool(current and current.failed)
+
+
+def counted_by_error_log() -> None:
+    """The error log has this request: its events must not be counted again."""
+    current = _SCOPE.get()
+    if current:
+        current.logged = True
+        EVENTS.mark_counted(current.trace_id)
+
+
+# ---- recording ---------------------------------------------------------------
+
+
+def _clean(detail: str) -> str:
+    secrets = [v for k, v in os.environ.items() if v and k.endswith(_SECRET_NAMES)]
+    for value in sorted(secrets, key=len, reverse=True):
+        detail = detail.replace(value, "[key]")
+    return redact(detail).text[:MAX_DETAIL]  # cut last, so a half-cut secret can't slip through
+
+
+def record(step: str, outcome: str, reason: str, detail: str = "", ms: int | None = None) -> None:
+    """Write one JSON line to stdout and save one row."""
+    if outcome not in OUTCOMES:
+        raise ValueError(f"outcome must be one of {OUTCOMES}, not {outcome!r}")
+    current = _SCOPE.get() or _Scope("")
+    row = {
+        "at": _ago(), "trace_id": current.trace_id, "session": current.session, "path": current.path,
+        "step": step, "outcome": outcome, "reason": reason, "detail": _clean(detail), "ms": ms,
+    }
+    if outcome == "failed":
+        current.failed = True
+    print(json.dumps(row), flush=True)
+    EVENTS.add({**row, "counted": current.logged})
+
+
+def _root(exc: BaseException) -> BaseException:
+    """The real error under the wrappers."""
+    seen: set[int] = set()
+    while id(exc) not in seen:
+        seen.add(id(exc))
+        grouped = getattr(exc, "exceptions", None)  # an ExceptionGroup (no builtin on 3.10)
+        if isinstance(grouped, (tuple, list)) and grouped:
+            exc = grouped[0]
+        elif isinstance(exc, ExternalCallError) and exc.cause is not None:
+            exc = exc.cause
+        elif exc.__cause__ is not None:
+            exc = exc.__cause__
+        else:
+            break
+    return exc
+
+
+def failure(step: str, outcome: str, exc: BaseException) -> None:
+    """`record`, with the reason and detail taken from an exception."""
+    root = _root(exc)
+    if isinstance(root, ValidationError):  # its message quotes model output
+        detail = "; ".join(
+            f"{'.'.join(str(p) for p in err['loc'])}: {err['type']}" for err in root.errors())
+    else:
+        detail = str(root)
+    record(step, outcome, type(root).__name__, detail)
