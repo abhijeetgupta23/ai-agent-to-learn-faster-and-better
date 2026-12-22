@@ -80,7 +80,7 @@ How many times the owner had to step in to land a PR. Claude acts through the ow
 
 ## P-11 · Measure the memory placeholders
 
-The memory values are guesses: `EVIDENCE_DUE_DAYS` 14, `PATTERN_MIN_COUNT` 2, and the starting rung by prior level (none 2, seen 1, used 0). `record_pass` and `record_trap` also have no caller yet (no route runs the judge, no trap tags exist). Done when: real learner rows show the values hold (eval cases 4 and 5) and both hooks are wired.
+The memory values are guesses: `EVIDENCE_DUE_DAYS` 14, `PATTERN_MIN_COUNT` 2, and the starting rung by prior level (none 2, seen 1, used 0). `record_pass` is called by the course submit route (issue #189); `record_trap` still has no caller (no trap tags exist). Done when: real learner rows show the values hold (eval cases 4 and 5) and `record_trap` is wired.
 
 ## P-12 · Measure the eval-gate placeholders
 

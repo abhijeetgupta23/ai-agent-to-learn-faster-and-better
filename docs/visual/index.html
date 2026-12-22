@@ -453,10 +453,10 @@
     font: 15px/22px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
   .editor:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
   .run-row { display: flex; align-items: center; gap: 16px; margin: 16px 0; }
-  #run, #next-milestone { background: var(--board); color: var(--on-board); border: 0; border-radius: 0; padding: 0 28px;
+  #run, #next-milestone, #submit-milestone { background: var(--board); color: var(--on-board); border: 0; border-radius: 0; padding: 0 28px;
     min-height: 48px; font-size: 18px; font-weight: 700; cursor: pointer; }
-  #run:hover, #next-milestone:hover { background: var(--board-d); }
-  #run:disabled { opacity: .6; cursor: not-allowed; }
+  #run:hover, #next-milestone:hover, #submit-milestone:hover { background: var(--board-d); }
+  #run:disabled, #submit-milestone:disabled { opacity: .6; cursor: not-allowed; }
   #tests-count { font-weight: 700; }
   .prev-code { margin: 0 0 16px; background: var(--paper-2); padding: 10px 12px; }
   .prev-code summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
@@ -494,6 +494,15 @@
   .work-side :focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
   #next-milestone { margin-top: 16px; }
   #next-milestone[hidden] { display: none; }
+  #submit-box { background: var(--paper-2); padding: 16px; margin: 16px 0 0; max-width: 640px; }
+  #submit-box label { display: block; font-weight: 700; font-size: 17px; color: var(--ink-2); margin: 0 0 4px; }
+  #submit-help { font-size: 15px; color: var(--ink-2); margin: 0 0 8px; }
+  #submit-why { display: block; width: 100%; box-sizing: border-box; min-height: 96px; resize: vertical; margin: 0 0 16px;
+    border: 2px solid var(--ink-2); border-radius: 0; background: #fff; color: var(--ink); padding: 10px;
+    font: 16px/1.4 "Source Sans 3", system-ui, sans-serif; }
+  #submit-why:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  #submit-note { margin: 12px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+  #submit-note:empty { margin: 0; }
   @media (max-width: 900px) {
     .work { grid-template-columns: 1fr; }
     .brief { grid-template-columns: 1fr; }
@@ -722,6 +731,13 @@
       <span id="tests-count" aria-live="polite"></span>
     </div>
     <ul id="tests" aria-label="Tests"></ul>
+    <form id="submit-box" hidden="">
+      <label for="submit-why">Why did you build it this way?</label>
+      <p id="submit-help"></p>
+      <textarea id="submit-why" name="explanation" rows="4" maxlength="1500" autocomplete="off" aria-describedby="submit-help"></textarea>
+      <button type="submit" id="submit-milestone">Submit for review</button>
+      <p id="submit-note" role="status"></p>
+    </form>
     <button type="button" id="next-milestone" hidden=""></button>
   </div>
   <aside class="work-side" aria-label="Tutor">
@@ -2254,6 +2270,9 @@ function renderTutorText(t) { document.getElementById("tutor-text").textContent 
 const COURSE_KEY = "lf_course_session";
 const TUTOR_EMPTY = "Press Run, and the tutor will read your results.";
 let tutorTurns = {}, tutorPending = 0;
+// The server decides what has passed (the judge); the page only shows it.
+let passed = new Set(), submitBusy = false;
+const COURSE_DONE = "Course complete. Nice work.";
 let tutorGen = 0; // bumped with runGen: a reply for a left course or milestone is dropped
 function savedCourse() { try { return JSON.parse(localStorage.getItem(COURSE_KEY) || "null"); } catch (e) { return null; } }
 function rememberCourse() {
@@ -2300,7 +2319,60 @@ function drawTurns(milestoneId) {
     const asked = t.role !== "learner" && i > 0 && turns[i - 1].role === "learner";
     list.appendChild(turnItem(t, t.label || (asked ? "Your question" : "")));
   });
-  renderTutorText(turns.length ? "" : TUTOR_EMPTY);
+  renderTutorText(tutorIdleText(turns));
+}
+function isLastMilestone() { return msIndex >= courseView.milestones.length - 1; }
+function tutorIdleText(turns) {
+  if (isLastMilestone() && passed.has(courseView.milestones[msIndex].id)) return COURSE_DONE;
+  return turns.length ? "" : TUTOR_EMPTY;
+}
+function showNext() {
+  document.getElementById("next-milestone").hidden = isLastMilestone() || !passed.has(courseView.milestones[msIndex].id);
+}
+function setSubmitBusy(on) {
+  submitBusy = on;
+  const btn = document.getElementById("submit-milestone");
+  btn.disabled = on; btn.textContent = on ? "Reviewing\u2026" : "Submit for review";
+}
+async function submitWork() {
+  if (submitBusy || !courseView) return;
+  const box = document.getElementById("submit-why"), note = document.getElementById("submit-note");
+  if (!box.value.trim()) { note.textContent = "Write a line or two on why you built it this way."; box.focus(); return; }
+  const gen = runGen;
+  const milestoneId = courseView.milestones[msIndex].id;
+  setSubmitBusy(true);
+  note.textContent = "";
+  let why = "Couldn't reach the reviewer. Your note is kept; submit again.";
+  try {
+    const resp = await fetch(`/agent/sessions/${encodeURIComponent(courseSession)}/submit`, {
+      method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ action_id: randomId("submit"), milestone_id: milestoneId, explanation: box.value }),
+    });
+    const d = await resp.json().catch(() => ({}));
+    if (gen !== runGen) return; // the learner left this course or milestone
+    if (d.status === "session_budget_reached") why = "This session reached its budget cap. Choose \u201cchange topic\u201d to start a new one.";
+    else if (resp.status === 404) why = "This session has ended. Choose \u201cchange topic\u201d to start again.";
+    else if (resp.ok && d.passed === true) {
+      why = "";
+      passed.add(milestoneId);
+      document.getElementById("submit-box").hidden = true;
+      showNext();
+      if (isLastMilestone()) renderTutorText(COURSE_DONE);
+      else document.getElementById("next-milestone").focus();
+    } else if (resp.ok && d.passed === false) {
+      why = d.reason;
+      if (d.turn) {
+        const turn = { ...d.turn, role: "tutor", label: "After review" };
+        (tutorTurns[milestoneId] = tutorTurns[milestoneId] || []).push(turn);
+        document.getElementById("tutor-turns").appendChild(turnItem(turn, turn.label));
+        renderTutorText(tutorPending ? "Thinking\u2026" : "");
+      }
+    } else why = d.message || (typeof d.detail === "string" && d.detail) || why;
+  } catch (e) {
+    if (gen !== runGen) return;
+  }
+  setSubmitBusy(false);
+  note.textContent = why;
 }
 function setTutorBusy(n) {
   tutorPending = n;
@@ -2346,7 +2418,7 @@ async function askTutor(kind, label, text) {
     takeBack();
   }
   setTutorBusy(tutorPending - 1);
-  renderTutorText(tutorPending ? "Thinking\u2026" : why || (turns.length ? "" : TUTOR_EMPTY));
+  renderTutorText(tutorPending ? "Thinking\u2026" : why || tutorIdleText(turns));
 }
 function updateGutter() {
   const n = document.getElementById("code").value.split("\n").length;
@@ -2381,6 +2453,7 @@ function resetRun() {
   runGen++;
   tutorGen++;
   setTutorBusy(0);
+  setSubmitBusy(false);
   runBusy = false;
   const btn = document.getElementById("run");
   btn.disabled = false; btn.textContent = "Run";
@@ -2397,7 +2470,12 @@ function showMilestone(i) {
   updateGutter();
   showPrevCode(i);
   document.getElementById("tests-count").textContent = "";
-  document.getElementById("next-milestone").hidden = true;
+  showNext();
+  document.getElementById("submit-box").hidden = true;
+  document.getElementById("submit-why").value = "";
+  document.getElementById("submit-note").textContent = "";
+  document.getElementById("submit-help").textContent = "All tests pass. A reviewer reads your code and this note before "
+    + (isLastMilestone() ? "the course is complete." : "the next milestone opens.");
   setTests(m.test_names.map(n => ({ name: n, state: "idle" })));
   document.getElementById("tutor-ask").value = "";
   drawTurns(m.id);
@@ -2423,6 +2501,7 @@ async function restoreCourse(saved) {
     courseView = view;
     courseSession = saved.session_id;
     tutorTurns = sess.tutor_turns || {};
+    passed = new Set(sess.passed_milestones || []);
     const want = saved.milestone_id || sess.milestone_id;
     ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
     enterCourseScreen(Math.max(0, view.milestones.findIndex(m => m.id === want)));
@@ -2460,6 +2539,7 @@ async function openCourse(courseId) {
   doors.forEach(b => { b.disabled = false; });
   ["split", "feed"].forEach(id => { document.getElementById(id).hidden = true; });
   tutorTurns = {};
+  passed = new Set();
   enterCourseScreen(0);
 }
 function leaveCourse() {
@@ -2476,7 +2556,8 @@ async function runCode() {
   const m = courseView.milestones[msIndex];
   const countEl = document.getElementById("tests-count");
   countEl.textContent = "running";
-  document.getElementById("next-milestone").hidden = true;
+  document.getElementById("submit-box").hidden = true;
+  document.getElementById("submit-note").textContent = "";
   saveCode();
   const gen = runGen;
   try {
@@ -2503,8 +2584,7 @@ async function runCode() {
         : { name: n, state: runWide ? "idle" : "pass" });
       failed.forEach((msg, n) => { if (!m.test_names.includes(n)) rows.push({ name: n, state: "fail", msg }); });
       setTests(rows, runWide ? "Your code didn't load, so the tests below didn't run." : "");
-      const last = msIndex >= courseView.milestones.length - 1;
-      document.getElementById("next-milestone").hidden = !(d.tests_passed === d.tests_total && d.tests_total > 0 && !last);
+      document.getElementById("submit-box").hidden = !(d.tests_passed === d.tests_total && d.tests_total > 0 && !passed.has(m.id));
     }
     const score = d.tests_total == null ? "timed out" : `${d.tests_passed} of ${d.tests_total} passing`;
     askTutor("run", `After Run ${d.run_count} \u00b7 ${score}`); // not awaited: Run is free again at once
@@ -2522,6 +2602,7 @@ async function runCode() {
 document.getElementById("run").addEventListener("click", runCode);
 document.getElementById("next-milestone").textContent = NEXT_LABEL;
 document.getElementById("next-milestone").addEventListener("click", () => { if (courseView && msIndex + 1 < courseView.milestones.length) showMilestone(msIndex + 1); });
+document.getElementById("submit-box").addEventListener("submit", e => { e.preventDefault(); submitWork(); });
 document.getElementById("tutor-stuck").addEventListener("click", () => { if (!tutorPending) askTutor("stuck", "You said you're stuck"); });
 document.getElementById("tutor-form").addEventListener("submit", e => {
   e.preventDefault();
