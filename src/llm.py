@@ -587,10 +587,32 @@ def generate_chart_png(instruction: str, *, max_tokens: int = 4096) -> bytes | N
 
 # --- Jev: calibrated yes/no answers about a learner's code (issue #101) ---
 JEV_MODEL = "jev-latest"
+# OpenRouter serves Jev too; the SDK appends /v1/systemone to the base URL.
+JEV_OPENROUTER_BASE_URL = "https://openrouter.ai/api"
+JEV_OPENROUTER_MODEL = "~typesafe/jev-latest"
 
 
 class JevError(Exception):
     """Any failure talking to Jev (missing key, network, timeout, bad response)."""
+
+
+def jev_client_and_model(model: str):
+    """Pick the Jev route from whichever key exists: (client, model id to send).
+
+    TypeSafe key first, then the OpenRouter key. With neither, the SDK is built with
+    no arguments and raises its own missing-key error. A blank key counts as not set.
+    """
+    from typesafe_sdk import TypeSafeClient
+
+    openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if os.environ.get("TYPESAFE_API_KEY", "").strip() or not openrouter_key:
+        return TypeSafeClient(), model
+    if model == JEV_MODEL:
+        model = JEV_OPENROUTER_MODEL
+    elif model.startswith("jev-"):
+        model = f"typesafe/{model}"
+    client = TypeSafeClient(api_key=openrouter_key, base_url=JEV_OPENROUTER_BASE_URL)
+    return client, model
 
 
 def ask_jev(code: str, questions: list, *, model: str = JEV_MODEL) -> dict[str, float]:
@@ -599,8 +621,6 @@ def ask_jev(code: str, questions: list, *, model: str = JEV_MODEL) -> dict[str, 
     The SDK is imported here so importing src.llm never needs the key or network.
     """
     try:
-        from typesafe_sdk import TypeSafeClient
-
         qs: dict = {}
         for q in questions:
             spec: dict = {"type": "noul", "instructions": q.question}
@@ -612,11 +632,19 @@ def ask_jev(code: str, questions: list, *, model: str = JEV_MODEL) -> dict[str, 
             if criteria:
                 spec["criteria"] = criteria
             qs[q.id] = spec
-        client = TypeSafeClient()
+        client, model = jev_client_and_model(model)
         response = client.system_one(state={"code": code}, questions=qs, model=model)
         answers = {qid: response.nouls[qid].noul for qid in qs}
     except Exception as exc:  # SDK errors, timeouts, missing key, missing answers
-        raise JevError(f"Jev call failed: {type(exc).__name__}: {exc}") from exc
+        detail = f"{type(exc).__name__}: {exc}"
+        safe = detail
+        for name in ("TYPESAFE_API_KEY", "OPENROUTER_API_KEY"):
+            key = os.environ.get(name, "").strip()
+            if key:
+                safe = safe.replace(key, "[key]")
+        # A server error can quote the key back; then drop the cause too, so a
+        # logged traceback doesn't print it.
+        raise JevError(f"Jev call failed: {safe}") from (exc if safe == detail else None)
     # Count Jev spend like every other model call. Jev has no price in cost.PRICING
     # yet, so it is charged at the fallback price: over-counts, never under-counts.
     usage = getattr(response, "usage", None)
