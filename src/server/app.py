@@ -66,6 +66,7 @@ from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
 from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
 from src.tools import update_learner_model
+from src.server import admin
 from src.server.gateway import make_router as make_gateway_router
 from src.server.ops_check import make_router as make_ops_router
 from src.server import run_tokens
@@ -77,6 +78,7 @@ from src.server.guards import (
     budget_exhausted_response,
     client_ip,
     daily_budget_exhausted,
+    is_admin_path,
     rate_limited_response,
 )
 from src.schemas import (
@@ -137,6 +139,7 @@ app = FastAPI(title="Adaptive Learning Agent", version="0.1.0", lifespan=_lifesp
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set
 app.include_router(make_gateway_router())  # POST /gateway/v1/chat/completions, for Run boxes
 app.include_router(make_ops_router())  # GET /ops/llm-check, the uptime job's model check
+app.include_router(admin.make_router())  # /admin, the private panel (#198)
 
 
 @app.middleware("http")
@@ -148,20 +151,24 @@ async def log_server_errors(request: Request, call_next):
     scope is set before call_next, so the route, its threads and its streamed reply all see it."""
     with events.scope(request.scope.get(tracing.TRACE_ID_KEY), path=request.url.path):
         request.state.trace_id = events.trace_id()  # a client's X-Trace-Id is never read
+        panel = is_admin_path(request.url.path)  # its errors are not a learner's failures
         try:
             response = await call_next(request)
         except Exception as e:
             ERRORS.record(request.url.path, 500, type(e).__name__)
-            if request.url.path != OPS_CHECK_PATH:
+            if request.url.path != OPS_CHECK_PATH and not panel:
                 _record_failure(e)
             raise
         # The model check reports its own failures to the uptime job; logging them too would
         # turn one blip that passed on retry into a failed errors_6h check for six hours.
         if response.status_code >= 500 and request.url.path != OPS_CHECK_PATH:
             ERRORS.record(request.url.path, response.status_code, "http")
-            if not events.failed_recorded():  # a 5xx nobody explained
+            if not panel and not events.failed_recorded():  # a 5xx nobody explained
                 events.record("request", "failed", f"HTTP{response.status_code}")
         response.headers["X-Trace-Id"] = events.trace_id()
+        if panel:
+            for name, value in admin.HEADERS.items():
+                response.headers.setdefault(name, value)  # the page sets its own policy
         return response
 
 
@@ -171,8 +178,9 @@ app.add_middleware(tracing.RequestSpanMiddleware)  # added last: the outermost o
 @app.exception_handler(Exception)
 def unhandled_error_handler(request: Request, exc: Exception):
     """The plain 500 the server would send anyway, built here so it carries the trace id."""
-    return PlainTextResponse(
-        "Internal Server Error", status_code=500, headers={"X-Trace-Id": request.state.trace_id})
+    headers = admin.HEADERS if is_admin_path(request.url.path) else {}
+    return PlainTextResponse("Internal Server Error", status_code=500,
+                             headers={**headers, "X-Trace-Id": request.state.trace_id})
 
 
 def _record_failure(exc: BaseException) -> None:

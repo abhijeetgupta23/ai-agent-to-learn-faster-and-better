@@ -1,0 +1,256 @@
+"""
+What the private panel (#198) shows, built from the saved steps and the failure events.
+
+Three pure reads: the overview, the list of learner requests and one request. None of them
+returns learner text: only names, ids, times, counts, costs and the events' redacted reasons.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import uuid
+from datetime import datetime, timezone
+
+from src.harness import cost, events, traces
+from src.server import guards
+
+# The parts of the tutor, in the order they are drawn, with the name the top line uses.
+PARTS = {
+    "page": "learner's page",
+    "safety": "safety check",
+    "teacher": "teacher",
+    "giveaway": "giveaway check",
+    "run": "Run box",
+    "reviewer": "reviewer",
+    "storage": "saved work",
+}
+_EVENT_PART = {
+    "browser": "page", "request": "page", "input_check": "safety", "teacher_model": "teacher",
+    "teacher_gate": "teacher", "leak_check": "giveaway", "sandbox": "run", "judge": "reviewer",
+    "pressure_check": "reviewer", "session_store": "storage", "learner_history": "storage",
+    "teacher_tools": "teacher",
+}
+_SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
+    "jev_screen": "safety", "teacher": "teacher", "teacher_backup": "teacher", "orchestrator": "teacher",
+    "leak_check": "giveaway", "sandbox": "run", "jev_pressure": "reviewer",
+    "judge_scorer": "reviewer", "judge_stronger": "reviewer",
+}
+_WRAPPERS = ("tutor_turn", "lesson_build")  # they only hold other steps
+_LABELS = {
+    "jev_screen": "Safety check", "input_check": "Safety check", "teacher": "Teacher",
+    "teacher_backup": "Backup teacher", "teacher_model": "Teacher model",
+    "teacher_gate": "Teacher's reply checks", "orchestrator": "Lesson planner",
+    "leak_check": "Giveaway check", "sandbox": "Run box", "jev_pressure": "Pressure check",
+    "pressure_check": "Pressure check", "judge_scorer": "Reviewer",
+    "judge_stronger": "Stronger reviewer", "judge": "Reviewer", "session_store": "Saved work",
+    "browser": "Learner's page", "request": "Request", "gateway": "Project code's model call",
+    "learner_history": "Saved work, past pieces", "teacher_tools": "Tutor's tools",
+    "teacher_tool": "Tutor's tools", "tool": "Tutor asked for an unknown tool",
+    "tool:latest_run": "Tutor looked at the latest Run",
+    "tool:latest_code": "Tutor looked at the latest code",
+    "tool:learner_history": "Tutor looked at past work",
+    "tool:offer_review": "Tutor offered review",
+    "tool:open_next_milestone": "Tutor opened the next milestone",
+    "tool:ask_check_question": "Tutor asked a check question",
+    "tool:teach_next_step": "Tutor moved to the next lesson",
+}
+_TRACE_ID = re.compile(r"[0-9a-f]{32}")
+_CURSOR = re.compile(r"(\d{1,19})-([0-9a-f]{32})")
+
+
+def _iso(ns: int) -> str:
+    return datetime.fromtimestamp(ns / 1e9, timezone.utc).isoformat(timespec="microseconds")
+
+
+def _ns(at: str) -> int:
+    return int(datetime.fromisoformat(at).timestamp() * 1e9)
+
+
+# ---- overview ----------------------------------------------------------------
+
+
+def _headline(parts: list[dict], failed_requests: int, used: bool) -> str:
+    failing = [p for p in parts if p["state"] == "failing"]
+    if failing:
+        newest = max(failing, key=lambda p: p["last_at"])
+        return f"The tutor is failing at the {PARTS[newest['id']]}"
+    if failed_requests:
+        noun = "request" if failed_requests == 1 else "requests"
+        return f"The tutor is working, but {failed_requests} {noun} failed in the last 24 hours"
+    return "The tutor is working" if used else "Nobody has used the tutor in the last 24 hours"
+
+
+def overview() -> dict:
+    since = time.time_ns() - traces.DAY_NS
+    recent = events.EVENTS.since(_iso(since))  # oldest first
+    signals: dict[str, list[tuple[int, str]]] = {part: [] for part in PARTS}
+    broke: dict[str, set[str]] = {}  # trace id -> the parts that failed in it
+    failed_requests = set()
+    for n, event in enumerate(recent):
+        part = _EVENT_PART.get(event["step"])
+        if part:
+            signals[part].append((_ns(event["at"]), event["outcome"]))
+        if event["outcome"] == "failed":
+            failed_requests.add(event["trace_id"] or n)
+            broke.setdefault(event["trace_id"], set()).add(part)
+
+    marks = ", ".join("?" * len(_SPAN_PART))
+    for name, at in traces.TRACES.query(
+            f"SELECT name, MAX(end) FROM spans WHERE start >= ? AND outcome = 'ok' "
+            f"AND name IN ({marks}) GROUP BY name", (since, *_SPAN_PART)):
+        signals[_SPAN_PART[name]].append((at, "ok"))
+
+    asked = traces.TRACES.query(
+        "SELECT trace_id, end, status, action FROM spans WHERE action != '' AND start >= ? "
+        "ORDER BY start DESC", (since,))
+    failed_requests.update(trace_id for trace_id, _, status, _ in asked if status >= 500)
+    for part in ("page", "storage"):
+        # The newest request answered below 400 in which this part did not fail. A Run box's
+        # model call opens no page and no saved session, so it proves neither (Codex on PR 210).
+        good = next((end for trace_id, end, status, action in asked
+                     if 0 < status < 400 and action != guards.GATEWAY_PATH and part not in broke.get(trace_id, ())), None)
+        if good is not None:
+            signals[part].append((good, "ok"))
+
+    parts = []
+    for part, seen in signals.items():
+        seen.sort()
+        failed = sum(1 for _, s in seen if s == "failed")
+        fallback = sum(1 for _, s in seen if s == "fallback")
+        if not seen:
+            state = "quiet"
+        elif seen[-1][1] == "failed":
+            state = "failing"
+        else:
+            state = "recovered" if failed or fallback else "working"
+        parts.append({"id": part, "state": state, "failed": failed, "fallback": fallback,
+                      "last_at": _iso(seen[-1][0]) if seen else None})
+
+    used = bool(asked) or any(p["state"] != "quiet" for p in parts)
+    newest = next((e for e in reversed(recent) if e["outcome"] == "failed"), None)
+    detail = (f"Newest failure: {_label(newest['step'])}, {newest['reason']}." if newest
+              else "No failures in the last 24 hours.")
+    return {
+        "headline": _headline(parts, len(failed_requests), used),
+        "detail": detail,
+        "last_failure_at": events.EVENTS.last_failed_at(),
+        "spend": {"today_usd": cost.DAILY.today_usd(), "cap_usd": guards.DAILY_USD_CAP},
+        "parts": parts,
+    }
+
+
+# ---- requests ----------------------------------------------------------------
+
+_ROW = "SELECT trace_id, start, end, status, action FROM spans WHERE action != ''"
+
+
+def _outcomes() -> tuple[set[str], set[str]]:
+    """The trace ids with a `failed` event, and those with a `fallback` one."""
+    failed, fallback = set(), set()
+    for trace_id, outcome in events.EVENTS.trace_outcomes():
+        (failed if outcome == "failed" else fallback).add(trace_id)
+    return failed, fallback
+
+
+def _rows(found: list[tuple], failed: set[str], fallback: set[str]) -> list[dict]:
+    ids = [r[0] for r in found]
+    spent = dict(traces.TRACES.query(  # one query for the whole page of rows
+        f"SELECT trace_id, SUM(cost_usd) FROM spans WHERE trace_id IN "
+        f"({', '.join('?' * len(ids))}) GROUP BY trace_id", ids)) if ids else {}
+    rows = []
+    for trace_id, start, end, status, action in found:
+        if trace_id in failed or status >= 500:
+            result = "failed"
+        elif trace_id in fallback:
+            result = "fallback"
+        else:
+            result = "refused" if 400 <= status else "ok"
+        rows.append({"trace_id": trace_id, "at": _iso(start), "action": traces.ACTIONS[action],
+                     "result": result, "ms": (end - start) // 1_000_000,
+                     "cost_usd": round(spent.get(trace_id) or 0.0, 6)})
+    return rows
+
+
+def requests(result: str | None = None, before: str | None = None, limit: int = 30) -> dict:
+    """Newest first. `result` is None, "failed" or "fallback". ValueError: a bad `before`."""
+    failed, fallback = _outcomes()
+    sql, params = _ROW, []
+    if before:
+        cursor = _CURSOR.fullmatch(before)
+        if not cursor or int(cursor[1]) >= 2**63:  # more than SQLite can hold
+            raise ValueError("bad cursor")
+        sql += " AND (start, trace_id) < (?, ?)"
+        params += [int(cursor[1]), cursor[2]]
+    listed = "trace_id IN (SELECT value FROM json_each(?))"
+    if result == "failed":
+        sql += f" AND (status >= 500 OR {listed})"
+        params.append(json.dumps(list(failed)))
+    elif result == "fallback":
+        sql += f" AND status < 500 AND {listed}"
+        params.append(json.dumps(list(fallback - failed)))
+    found = traces.TRACES.query(f"{sql} ORDER BY start DESC, trace_id DESC LIMIT ?",
+                                (*params, limit + 1))
+    more, found = len(found) > limit, found[:limit]
+    return {"requests": _rows(found, failed, fallback),
+            "next": f"{found[-1][1]}-{found[-1][0]}" if more else None}
+
+
+# ---- one request -------------------------------------------------------------
+
+
+def _label(name: str) -> str:
+    if name.startswith("tool:") and name not in _LABELS:
+        return f"Lesson step: {name[5:].replace('_', ' ')}"
+    return _LABELS.get(name) or name.replace("_", " ").replace(":", ", ").capitalize()
+
+
+def _step(name, start_ms, ms, outcome, reason="", detail="", model=None, cost_usd=None) -> dict:
+    return {"name": name, "label": _label(name), "start_ms": max(0, start_ms), "ms": ms,
+            "outcome": outcome, "reason": reason, "detail": detail, "model": model,
+            "cost_usd": cost_usd}
+
+
+def _https(name: str) -> str | None:
+    url = os.environ.get(name, "").strip().rstrip("/")
+    return url if url.startswith("https://") else None
+
+
+def request(trace_id: str) -> dict | None:
+    """One learner request with its steps in time order, or None for an unknown id."""
+    if not _TRACE_ID.fullmatch(trace_id):
+        return None
+    found = traces.TRACES.query(f"{_ROW} AND trace_id = ?", (trace_id,))
+    if not found:
+        return None
+    began = found[0][1]
+    saved = list(reversed(events.EVENTS.recent(limit=200, trace_id=trace_id)))
+    failed = {trace_id} if any(e["outcome"] == "failed" for e in saved) else set()
+    fallback = {trace_id} if any(
+        e["outcome"] == "fallback" and e["step"] not in events.NOT_A_BACKUP for e in saved) else set()
+    got = _rows(found[:1], failed, fallback)[0]
+
+    steps, run_id = [], None
+    for span_id, name, start, end, action, attrs in traces.TRACES.query(
+            "SELECT span_id, name, start, end, action, attrs FROM spans WHERE trace_id = ? "
+            "ORDER BY start", (trace_id,)):
+        attrs = json.loads(attrs)
+        if run_id is None and attrs.get("langsmith.is_root"):  # the topmost agent span
+            run_id = uuid.UUID(hex=span_id.zfill(32))
+        if action or name in _WRAPPERS:
+            continue
+        steps.append(_step(name, (start - began) // 1_000_000, (end - start) // 1_000_000,
+                           attrs.get("outcome", ""),
+                           attrs.get("reason") or attrs.get("error_type", ""),
+                           model=attrs.get("model"), cost_usd=attrs.get("cost_usd")))
+    steps += [_step(e["step"], (_ns(e["at"]) - began) // 1_000_000, None, e["outcome"],
+                    e["reason"], e["detail"]) for e in saved]
+    steps.sort(key=lambda s: s["start_ms"])
+
+    logfire, langsmith = _https("LOGFIRE_PROJECT_URL"), _https("LANGSMITH_PROJECT_URL")
+    return {**got, "steps": steps, "links": {
+        "logfire": f"{logfire}?q=trace_id%3D%27{trace_id}%27" if logfire else None,
+        "langsmith": f"{langsmith}/r/{run_id}?poll=true" if langsmith and run_id else None,
+    }}

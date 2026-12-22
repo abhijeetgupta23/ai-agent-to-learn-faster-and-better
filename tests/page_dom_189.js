@@ -124,6 +124,7 @@ async function fetch(url, opts = {}) {
   const method = opts.method || "GET";
   const body = opts.body ? JSON.parse(opts.body) : null;
   calls.push({ url, method, body });
+  if (server.routes) return routed(url, method);
   let status = 200, data = null;
   if (/\/action$/.test(url)) { data = server.run; status = server.runStatus || 200; }  // #132
   else if (/\/tutor$/.test(url)) {
@@ -142,6 +143,16 @@ async function fetch(url, opts = {}) {
   return { ok: status < 300, status, headers: { get: () => null }, json: async () => data || {}, text: async () => JSON.stringify(data || {}) };
 }
 
+// server.routes (#198, the admin page): [method, path regex, status, data], first match wins.
+// The regex is matched against the path without its query; status 0 never answers.
+async function routed(url, method) {
+  const path = new URL(url, "http://localhost").pathname;
+  const hit = server.routes.find(r => r[0] === method && new RegExp(r[1]).test(path));
+  const status = hit ? hit[2] : 404, data = hit ? hit[3] : null;
+  if (status === 0) return new Promise(() => {});
+  return { ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => data || {}, text: async () => JSON.stringify(data || {}) };
+}
+
 const sandbox = {
   document, fetch, console: { log() {}, warn() {}, error() {}, info() {} },
   localStorage: { getItem: k => storage.has(k) ? storage.get(k) : null, setItem: (k, v) => storage.set(k, String(v)), removeItem: k => storage.delete(k) },
@@ -155,14 +166,23 @@ const sandbox = {
 };
 sandbox.window = sandbox.self = sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
+if (server.routes) {
+  sandbox.location = { search: "", pathname: "/admin", hash: "", href: "http://localhost/admin", origin: "http://localhost", reload() {}, assign() {}, replace() {} };
+}
 vm.runInContext(input.script, sandbox);
+if (server.routes) document.dispatchEvent(event("DOMContentLoaded"));
 
 const tick = () => new Promise(r => setTimeout(r, 20));
+// What a reader sees: text outside `hidden` and display:none elements.
+const seen = n => n.hidden || n.style.display === "none" || /^(SCRIPT|STYLE)$/.test(n.tagName) ? ""
+  : n.tagName === "#TEXT" ? n.data : n.kids.map(seen).join(" ");
+
 const page = {
-  calls, tick,
+  calls, tick, document, event,
   storage: () => Object.fromEntries(storage),
   // the text a learner can see under #id: hidden branches left out (#133)
   visible: id => {
+    if (id === undefined) return seen(document.body).replace(/\s+/g, " ").trim();
     const walk = n => n.hidden || n.style.display === "none" ? "" : n.tagName === "#TEXT" ? n.data : n.kids.map(walk).join("");
     return page.shown(id) ? walk(document.getElementById(id)) : "";
   },

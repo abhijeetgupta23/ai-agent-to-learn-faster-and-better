@@ -16,6 +16,7 @@ nothing hosting-specific.
     enforced by the endpoints via src/harness/cost.py.
   - Ops check gate — the 6-hourly "is the model alive" route (src/server/ops_check.py)
     has its own token, OPS_CHECK_TOKEN, and a call limit. Unset token ⇒ closed.
+  - /admin (src/server/admin.py) skips DEMO_TOKEN: it has its own token and sign-in.
 """
 
 from __future__ import annotations
@@ -51,6 +52,11 @@ _OPEN_EXACT = ("/",)
 
 def _is_open_path(path: str) -> bool:
     return path in _OPEN_EXACT or any(path.startswith(p) for p in _OPEN_PREFIXES)
+
+
+def is_admin_path(path: str) -> bool:
+    """The private panel (src/server/admin.py): it has its own sign-in and ignores DEMO_TOKEN."""
+    return path == "/admin" or path.startswith("/admin/")
 
 
 # --- ops check: the uptime job's "say hi to every production model" route ---
@@ -97,7 +103,9 @@ class DemoTokenMiddleware(BaseHTTPMiddleware):
     """Require X-Demo-Token on protected endpoints when DEMO_TOKEN is set."""
 
     async def dispatch(self, request: Request, call_next):
-        if not DEMO_TOKEN or _is_open_path(request.url.path) or request.url.path in (OPS_CHECK_PATH, GATEWAY_PATH):
+        path = request.url.path
+        if (not DEMO_TOKEN or _is_open_path(path) or is_admin_path(path)
+                or path in (OPS_CHECK_PATH, GATEWAY_PATH)):
             return await call_next(request)
         supplied = request.headers.get("x-demo-token") or request.query_params.get("token")
         if supplied != DEMO_TOKEN:

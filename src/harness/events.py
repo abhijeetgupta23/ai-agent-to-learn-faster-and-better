@@ -57,6 +57,10 @@ def _ago(**delta) -> str:
     return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat(timespec="microseconds")
 
 
+# Fallbacks that did not weaken the reply: a page's report, and a wrong tool call (asked again).
+NOT_A_BACKUP = ("browser", "teacher_tool")
+
+
 class EventStore:
     """One SQLite file, a connection per call. A database problem is swallowed: recording a
     failure must never cause one."""
@@ -97,6 +101,22 @@ class EventStore:
         query = f"SELECT {', '.join(_COLUMNS)} FROM events {where}ORDER BY id DESC LIMIT ?"
         found = self._run(lambda c: c.execute(query, (*wanted.values(), limit)).fetchall(), [])
         return [dict(zip(_COLUMNS, r)) for r in found]
+
+    def since(self, at: str) -> list[dict]:
+        """Rows from `at` (ISO time) on, oldest first."""
+        query = f"SELECT {', '.join(_COLUMNS)} FROM events WHERE at >= ? ORDER BY at, id"
+        found = self._run(lambda c: c.execute(query, (at,)).fetchall(), [])
+        return [dict(zip(_COLUMNS, r)) for r in found]
+
+    def trace_outcomes(self) -> list[tuple[str, str]]:
+        """Each (trace id, outcome) once, without fallbacks that are not a weaker reply."""
+        return self._run(lambda c: c.execute(
+            f"SELECT DISTINCT trace_id, outcome FROM events WHERE NOT (outcome = 'fallback' "
+            f"AND step IN ({', '.join('?' * len(NOT_A_BACKUP))}))", NOT_A_BACKUP).fetchall(), [])
+
+    def last_failed_at(self) -> str | None:
+        return self._run(lambda c: c.execute(
+            "SELECT MAX(at) FROM events WHERE outcome = 'failed'").fetchone()[0])
 
     def count_failed_since(self, hours: float) -> int:
         """`failed` rows the error log does not already have."""

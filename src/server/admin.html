@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1f4d3a">
+<link rel="icon" href="data:,">
+<title>Learn Faster: tutor health</title>
+<style>
+  @font-face { font-family: "Fraunces"; font-weight: 700; font-display: swap; src: url("/visual/fonts/fraunces-latin-700-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-weight: 400; font-display: swap; src: url("/visual/fonts/source-sans-3-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-weight: 600; font-display: swap; src: url("/visual/fonts/source-sans-3-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-weight: 700; font-display: swap; src: url("/visual/fonts/source-sans-3-latin-700-normal.woff2") format("woff2"); }
+  :root { color-scheme: light dark; --bg: light-dark(#f3f5f2, #10201a); --ink: light-dark(#1a2420, #f1f6f2);
+    --mut: light-dark(#4c5952, #b9d4c6); --sel: light-dark(#dfe9e2, #1f4031); --bar: light-dark(#3a7059, #6fae91);
+    --bad: light-dark(#a63a1c, #ffab8f); --warn: light-dark(#7a5a00, #f4d35e); --sheet: light-dark(#fff, #183026);
+    --ring: light-dark(#1f4d3a, #f4d35e); --board: #1f4d3a; }
+  * { box-sizing: border-box; min-width: 0; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); overflow-wrap: break-word;
+    font: 17px/1.45 "Source Sans 3", "Segoe UI", system-ui, sans-serif; }
+  h1, h2 { font-family: Fraunces, Georgia, serif; font-weight: 700; margin: 0; line-height: 1.12; text-wrap: balance; }
+  h1 { font-size: clamp(26px, 4vw, 42px); }
+  h2 { font-size: 25px; }
+  p { margin: 0; }
+  button, input { font: inherit; color: inherit; }
+  button, .go { min-height: 44px; min-width: 44px; border: 0; border-radius: 6px; cursor: pointer;
+    background: none; font-weight: 600; touch-action: manipulation;
+    -webkit-tap-highlight-color: rgba(53, 110, 85, .3); }
+  button:disabled { opacity: .6; cursor: default; }
+  :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+  .in { max-width: 1240px; margin: 0 auto; padding-inline: max(16px, min(3vw, 32px)); }
+  .board { background: var(--board); color: #f1f6f2; padding: 14px 0 18px; --ring: #f4d35e; }
+  .fill { background: var(--board); color: #f1f6f2; --ring: #f4d35e; border: 0; }
+  .skip { position: absolute; left: -999px; }
+  .skip:focus { left: 16px; top: 8px; z-index: 2; background: var(--sheet); color: var(--ink); padding: 10px 14px; }
+
+  #signin-view h1 { margin-bottom: 8px; }
+  #signin-view .in, #loading { max-width: 480px; margin: 0 auto; padding: 32px 16px; }
+  #signin-view .board .in { padding-block: 16px; }
+  #loading { font-weight: 600; }
+  label { display: block; font-weight: 600; margin-bottom: 8px; }
+  input { display: block; width: 100%; min-height: 48px; padding: 8px 12px; margin-bottom: 16px; font-size: 18px;
+    border: 1px solid var(--mut); border-radius: 6px; background: var(--sheet); }
+  #enter { min-height: 48px; padding: 0 28px; }
+  #problem { color: var(--bad); font-weight: 600; margin-top: 12px; }
+
+  .bar { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: #c3d6cc; font-size: 15px; }
+  .bar p { margin-right: auto; }
+  .bar button { padding: 0 14px; color: #f1f6f2; background: #2a5f48; }
+  .bar button:hover { background: #356e55; }
+  .head { display: flex; flex-wrap: wrap; gap: 18px 48px; justify-content: space-between; align-items: flex-end; margin-top: 12px; }
+  .words { flex: 1 1 320px; max-width: 760px; }
+  .words p { margin-top: 8px; color: #c3d6cc; }
+  .jar { display: flex; flex: none; gap: 12px; align-items: center; color: #c3d6cc; }
+  .jar b { color: #fff; display: block; font-size: 20px; }
+  #map { display: block; width: 100%; height: auto; margin-top: 12px; }
+  #map text { font-family: "Source Sans 3", system-ui, sans-serif; }
+  .icon, .path { transition: opacity .25s; }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; padding-block: 28px 56px; align-items: start; }
+  .filters { display: flex; gap: 6px; margin: 12px 0; flex-wrap: wrap; }
+  .filters button { padding: 0 14px; border-radius: 22px; }
+  .filters button:hover { background: var(--sel); }
+  .filters button[aria-pressed="true"] { background: var(--board); color: #fff; }
+  #list { list-style: none; margin: 0; padding: 0; }
+  #list button { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 2px 12px; width: 100%;
+    text-align: left; padding: 10px 12px; align-items: baseline; font-weight: 400; }
+  #list button:hover { background: var(--sel); }
+  #list button[aria-current="true"] { background: var(--sel); }
+  #list b { font-weight: 700; }
+  #list small { grid-column: 2 / 4; }
+  .time { grid-row: 1 / 3; font-variant-numeric: tabular-nums; font-size: 16px; }
+  small, .mut { color: var(--mut); font-size: 15px; }
+  .failed { color: var(--bad); font-weight: 700; }
+  .fallback, .refused { color: var(--warn); font-weight: 700; }
+  .ok { color: var(--mut); font-weight: 600; }
+  #older { margin-top: 8px; padding: 0 18px; background: var(--sel); }
+  #nothing { padding: 12px 0; }
+  .sheet { background: var(--sheet); padding: 24px max(16px, min(2.4vw, 30px)); scroll-margin-top: 8px; }
+  .sheet > p { margin-top: 6px; }
+  #steps { list-style: none; margin: 18px 0 0; padding: 0; }
+  #steps li { display: grid; grid-template-columns: 160px minmax(0, 1fr) 62px; gap: 0 14px; padding: 8px 0; align-items: center; }
+  #steps b { font-weight: 600; display: block; }
+  #steps small { display: block; font-size: 14px; }
+  .track { height: 14px; position: relative; }
+  .track i { position: absolute; top: 0; bottom: 0; background: var(--bar); border-radius: 3px; min-width: 4px; }
+  .track.bad i { background: var(--bad); }
+  .track.weak i { background: light-dark(#c9a227, #f4d35e); }
+  .track i.point { width: 14px; min-width: 14px; margin-left: -7px; transform: rotate(45deg) scale(.8); }
+  .why { grid-column: 2 / 4; margin-top: 4px; font-size: 16px; }
+  .raw { grid-column: 2 / 4; margin-top: 2px; font-size: 15px; color: var(--mut); overflow-wrap: anywhere; white-space: pre-wrap; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .links { display: flex; gap: 10px 14px; flex-wrap: wrap; margin-top: 20px; }
+  .go { display: inline-flex; align-items: center; padding: 0 18px; text-decoration: none; background: var(--sel); color: var(--ink); }
+  .go.fill { background: var(--board); color: #fff; }
+  .trace { margin-top: 16px; }
+  .trace > p:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
+  .trace code { font: inherit; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: all; }
+  .trace button { padding: 0 16px; background: var(--sel); }
+
+  @media (max-width: 860px) {
+    .cols { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+    #map { max-width: 460px; margin-inline: auto; }
+    #steps li { grid-template-columns: minmax(0, 1fr) 62px; }
+    .name { grid-column: 1; grid-row: 1; }
+    .num { grid-column: 2; grid-row: 1; }
+    .track { grid-column: 1 / 3; grid-row: 2; margin-top: 5px; }
+    .why, .raw { grid-column: 1 / 3; }
+    .links .go { flex: 1 1 100%; justify-content: center; text-align: center; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<p id="loading" role="status">Loading…</p>
+
+<main id="signin-view" hidden>
+  <div class="board"><div class="in"><h1>Tutor health</h1></div></div>
+  <div class="in">
+    <!-- post and no field name: without the script, the token still never reaches a URL. -->
+    <form id="signin" method="post" action="/admin/login">
+      <label for="token">Admin token</label>
+      <input id="token" type="password" autocomplete="current-password" aria-describedby="problem" required>
+      <button id="enter" class="fill" type="submit">Sign in</button>
+      <p id="problem" role="alert"></p>
+    </form>
+  </div>
+</main>
+
+<main id="panel" hidden>
+  <a class="skip" href="#requests">Skip to the requests</a>
+  <header class="board"><div class="in">
+    <div class="bar">
+      <p id="updated" role="status"></p>
+      <button id="refresh" type="button">Refresh</button>
+      <button id="signout" type="button">Sign out</button>
+    </div>
+    <div class="head">
+      <div class="words">
+        <h1 id="headline">Loading…</h1>
+        <p id="detail"></p>
+        <p id="lastfail"></p>
+      </div>
+      <div class="jar" id="spend" hidden>
+        <svg id="jar" width="46" height="56" viewBox="0 0 46 56" aria-hidden="true">
+          <path d="M8 12h30v36a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6z" fill="none" stroke="#f1f6f2" stroke-width="3"/>
+          <rect id="level" x="11" y="50" width="24" height="0" fill="#f4d35e"/>
+          <path d="M11 6h24" stroke="#f1f6f2" stroke-width="5"/>
+        </svg>
+        <div><b id="spent"></b><span id="cap"></span></div>
+      </div>
+    </div>
+    <svg id="map" role="img" aria-label="Map of the tutor's parts"></svg>
+  </div></header>
+
+  <div class="in cols" id="cols">
+    <section id="requests" aria-labelledby="listhead">
+      <h2 id="listhead">What learners did</h2>
+      <div class="filters" role="group" aria-label="Show">
+        <button type="button" id="f-all" aria-pressed="true">Everything</button>
+        <button type="button" id="f-failed" aria-pressed="false">Failed</button>
+        <button type="button" id="f-fallback" aria-pressed="false">Used a backup</button>
+      </div>
+      <p id="nothing" class="mut" role="status" hidden></p>
+      <ul id="list"></ul>
+      <button type="button" id="older" hidden>Show older</button>
+    </section>
+    <section class="sheet" id="one" aria-live="polite" hidden></section>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var byId = function (id) { return document.getElementById(id); };
+  var SVG = "http://www.w3.org/2000/svg";
+
+  var state = { signedIn: false, filter: "all", rows: [], next: null, older: false, open: null,
+    one: null, parts: [], listed: false, drawn: "", shownOne: "", loadedAt: null };
+  var rowNodes = new Map();
+  var turn = { overview: 0, list: 0, one: 0 };  // a late answer to an older question is dropped
+
+  // ---- words ----------------------------------------------------------------
+
+  function put(node, text) { if (node.textContent !== text) node.textContent = text; }
+
+  function make(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.setAttribute("class", cls);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function when(iso, alwaysDate) {
+    var d = new Date(iso);
+    if (isNaN(d)) return "";
+    var time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(d);
+    if (!alwaysDate && d.toDateString() === new Date().toDateString()) return time;
+    return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(d) + ", " + time;
+  }
+
+  function secs(ms) { return (ms / 1000).toFixed(1); }
+
+  function price(usd) {
+    if (!usd) return "no priced calls";
+    return usd < 0.001 ? "under $0.001" : "$" + usd.toFixed(3);
+  }
+
+  function dollars(usd) {
+    if (usd > 0 && usd < 0.01) return "under $0.01";
+    return "$" + (Number.isInteger(usd) ? String(usd) : usd.toFixed(2));
+  }
+
+  function times(n) { return n === 1 ? "once" : n + " times"; }
+
+  // ---- talking to the server --------------------------------------------------
+
+  async function ask(url) {
+    var r;
+    try { r = await fetch(url); } catch (e) { return { status: 0 }; }
+    if (r.status === 401) { if (state.signedIn || !byId("loading").hidden) signedOut(state.signedIn); return { status: 401 }; }
+    if (!r.ok) return { status: r.status };
+    try { return { status: r.status, data: await r.json() }; } catch (e) { return { status: -1 }; }
+  }
+
+  function whyNot(status) {
+    return status === 0 ? "Could not reach the server." : "The server answered with an error.";
+  }
+
+  // ---- which view -------------------------------------------------------------
+
+  function view(name) {
+    byId("loading").hidden = name !== "loading";
+    byId("signin-view").hidden = name !== "signin";
+    byId("panel").hidden = name !== "panel";
+  }
+
+  function signedOut(expired) {
+    state.signedIn = false;
+    turn.overview++; turn.list++; turn.one++;
+    state.rows = []; state.next = null; state.older = false; state.one = null;  // `open` stays, for after signing in
+    state.listed = false; state.loadedAt = null; state.drawn = ""; state.shownOne = "";
+    rowNodes.clear();
+    byId("list").replaceChildren();
+    byId("one").replaceChildren();
+    byId("one").hidden = true;
+    view("signin");
+    put(byId("problem"), expired ? "Your session ended. Sign in again." : "");
+  }
+
+  // ---- the top line -------------------------------------------------------------
+
+  function showOverview(got) {
+    var data = got.data;
+    state.signedIn = true;
+    view("panel");
+    if (!data) {
+      if (state.loadedAt) {
+        put(byId("updated"), "Could not refresh. Showing what was loaded at " + when(state.loadedAt) + ".");
+        return;
+      }
+      put(byId("headline"), "The panel did not load");
+      put(byId("detail"), whyNot(got.status) + " Press Refresh to try again.");
+      put(byId("lastfail"), "");
+      byId("spend").hidden = true;
+      byId("map").style.display = "none";
+      byId("cols").hidden = true;
+      return;
+    }
+    state.loadedAt = new Date().toISOString();
+    byId("map").style.display = "";
+    byId("cols").hidden = false;
+    put(byId("updated"), "Updated " + when(state.loadedAt));
+    put(byId("headline"), data.headline.replace(/(\d+) /g, "$1\u00a0"));  // keep a count with its noun
+    put(byId("detail"), data.detail);
+    put(byId("lastfail"), data.last_failure_at ? "Last failure: " + when(data.last_failure_at, true) + "." : "");
+    var spend = data.spend;
+    byId("spend").hidden = false;
+    put(byId("spent"), dollars(spend.today_usd) + " spent today");
+    put(byId("cap"), "of the " + dollars(spend.cap_usd) + " daily limit");
+    var share = spend.cap_usd > 0 ? Math.min(1, spend.today_usd / spend.cap_usd) : 0;
+    var height = share > 0 ? Math.max(3, Math.round(share * 36)) : 0;
+    byId("level").setAttribute("height", height);
+    byId("level").setAttribute("y", 52 - height);
+    state.parts = data.parts;
+    drawMap();
+  }
+
+  // ---- the map ------------------------------------------------------------------
+
+  var NAMES = { page: "Learner’s page", safety: "Safety check", teacher: "Teacher", giveaway: "Giveaway check",
+    run: "Run box", reviewer: "Reviewer", storage: "Saved work" };
+  var STEP_PART = { browser: "page", request: "page", jev_screen: "safety", input_check: "safety",
+    teacher: "teacher", teacher_backup: "teacher", orchestrator: "teacher", teacher_model: "teacher",
+    teacher_gate: "teacher", leak_check: "giveaway", sandbox: "run", jev_pressure: "reviewer",
+    pressure_check: "reviewer", judge_scorer: "reviewer", judge_stronger: "reviewer", judge: "reviewer",
+    session_store: "storage", learner_history: "storage", teacher_tools: "teacher", teacher_tool: "teacher",
+    tool: "teacher" };
+
+  var LIGHT = "#f1f6f2", DARK = "#1f4d3a", MID = "#b9d4c6", CHALK = "#f4d35e";
+  function p(d, attrs) { return ["path", Object.assign({ d: d }, attrs)]; }
+  function line(d, color, width) { return p(d, { fill: "none", stroke: color, "stroke-width": width }); }
+  var ICONS = {
+    page: [["rect", { x: -30, y: -24, width: 60, height: 42, rx: 3, fill: LIGHT }],
+      line("M-22-14h30M-22-5h40M-22 4h24", DARK, 4), line("M-12 26h24", LIGHT, 5)],
+    safety: [p("M0-32l27 10v18C27 14 15 25 0 31-15 25-27 14-27-4v-18z", { fill: LIGHT })],
+    teacher: [["circle", { r: 13, cy: -18, fill: LIGHT }], p("M-26 26c0-20 12-26 26-26s26 6 26 26z", { fill: LIGHT })],
+    giveaway: [["circle", { cx: -4, cy: -6, r: 20, fill: "none", stroke: LIGHT, "stroke-width": 7 }],
+      line("M11 9l17 18", LIGHT, 9)],
+    run: [p("M-30-20h60v44h-60z", { fill: MID }), p("M-30-20l10-10h60l-10 10M30 24l10-10v-44", { fill: "#8db5a1" }),
+      p("M-8-10v24L14 2z", { fill: DARK })],
+    reviewer: [p("M-24-28h48v58h-48z", { fill: LIGHT }), line("M-14-14l5 5 8-10M-14 4l5 5 8-10", "#1d7a45", 4),
+      line("M6-12h10M6 6h10", DARK, 4)],
+    storage: [p("M-26-18v38c0 6 12 10 26 10s26-4 26-10v-38", { fill: MID }),
+      ["ellipse", { cy: -18, rx: 26, ry: 10, fill: LIGHT }]]
+  };
+
+  // [from, to, path, word, word x, word y]
+  var WIDE = { box: "0 0 1100 300", size: 1, name: 19, word: 16, nameY: -44, wordY: 52,
+    at: { page: [100, 110], safety: [390, 110], teacher: [680, 110], giveaway: [970, 110],
+      run: [390, 240], reviewer: [680, 240], storage: [970, 240] },
+    edges: [["page", "teacher", "M100 46C190 2 590 2 680 46", "presses stuck", 500, 36],
+      ["page", "safety", "M145 105H342", "sends", 243, 93],
+      ["safety", "teacher", "M438 105H628", "passes", 533, 93],
+      ["teacher", "giveaway", "M732 105H922", "drafts", 827, 93],
+      ["page", "run", "M100 172C100 225 170 235 338 235", "runs code", 196, 260],
+      ["run", "reviewer", "M446 235H628", "results", 537, 223],
+      ["run", "teacher", "M430 205C470 170 520 150 632 128"],
+      ["reviewer", "storage", "M732 235H922", "passes", 827, 223],
+      ["teacher", "storage", "M750 126C850 145 800 205 922 225"]] };
+  var NARROW = { box: "0 0 360 428", size: 0.72, name: 15, word: 13.5, nameY: -40, wordY: 40,
+    at: { page: [60, 66], safety: [180, 66], teacher: [300, 66], run: [60, 214], reviewer: [180, 214],
+      giveaway: [300, 214], storage: [180, 362] },
+    edges: [["page", "safety", "M92 66H148"], ["safety", "teacher", "M212 66H268"],
+      ["teacher", "giveaway", "M300 130V158"], ["page", "run", "M60 130V158"],
+      ["run", "reviewer", "M92 214H148"], ["reviewer", "storage", "M180 278V306"]] };
+
+  function phone() { return window.matchMedia("(max-width: 860px)"); }
+
+  function svg(tag, attrs, text) {
+    var node = document.createElementNS(SVG, tag);
+    for (var key in attrs) node.setAttribute(key, attrs[key]);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // The words under a part, one entry a line on the phone. Counts cover the last 24 hours.
+  function partWords(part) {
+    if (part.state === "quiet") return ["not used in", "24 hours"];
+    if (part.state === "failing") return ["failing now"];
+    if (part.state === "working") return ["working"];
+    if (part.failed) return ["failed " + times(part.failed) + ",", "working again"];
+    if (part.fallback) return [part.id === "teacher" ? "used a backup" : "had trouble", times(part.fallback)];
+    return ["working again"];
+  }
+
+  // The parts the picked request went through; null when none is picked.
+  function path() {
+    var one = state.one;
+    if (!one || !one.steps) return null;
+    var lit = new Map([["page", false]]);
+    one.steps.forEach(function (step) {
+      var part = STEP_PART[step.name] || (step.name.indexOf("tool:") === 0 ? "teacher" : null);
+      if (part) lit.set(part, lit.get(part) || kind(step) === "bad");
+    });
+    return lit;
+  }
+
+  function drawMap() {
+    var lit = path();
+    var shape = phone().matches ? NARROW : WIDE;
+    var signature = JSON.stringify([shape.box, state.parts, lit && Array.from(lit)]);
+    if (signature === state.drawn) return;
+    state.drawn = signature;
+    var map = byId("map");
+    map.setAttribute("viewBox", shape.box);
+    var on = function (part) { return !lit || lit.has(part); };
+    var nodes = [], said = [];
+    shape.edges.forEach(function (edge) {
+      var from = edge[0], to = edge[1];
+      var hot = !!lit && on(from) && on(to) &&
+        !(from === "page" && to === "teacher" && (lit.has("safety") || lit.has("run")));
+      nodes.push(svg("path", { "class": "path", d: edge[2], fill: "none", stroke: hot ? CHALK : "#8db5a1",
+        "stroke-width": hot ? 5 : 3, opacity: hot ? 1 : lit ? 0.3 : 0.7 }));
+      if (edge[3]) nodes.push(svg("text", { x: edge[4], y: edge[5], "text-anchor": "middle", "font-size": 16,
+        fill: hot ? "#f1f6f2" : "#a9c4b6" }, edge[3]));
+    });
+    state.parts.forEach(function (part) {
+      var at = shape.at[part.id];
+      if (!at) return;
+      var group = svg("g", { transform: "translate(" + at[0] + " " + at[1] + ")" });
+      var icon = svg("g", { "class": "icon", transform: "scale(" + shape.size + ")", opacity: on(part.id) ? 1 : 0.35 });
+      ICONS[part.id].forEach(function (piece) { icon.appendChild(svg(piece[0], piece[1])); });
+      if (part.id === "safety") {
+        var broke = part.state === "failing" || (lit && lit.get("safety"));
+        icon.appendChild(svg("path", broke
+          ? { d: "M-10-10l20 20M10-10L-10 10", stroke: "#a63a1c", "stroke-width": 6 }
+          : { d: "M-11 0l8 8L11-9", stroke: "#1d7a45", "stroke-width": 6, fill: "none" }));
+      }
+      if (part.id === "teacher" && part.fallback) icon.appendChild(svg("path",
+        { d: "M45-20a12 12 0 1 1-6-10", fill: "none", stroke: CHALK, "stroke-width": 4 }));
+      group.appendChild(icon);
+      group.appendChild(svg("text", { y: shape.nameY, "text-anchor": "middle", "font-size": shape.name,
+        "font-weight": 700, fill: on(part.id) ? "#fff" : MID }, NAMES[part.id]));
+      var words = partWords(part);
+      var color = part.state === "failing" || (part.state === "recovered" && part.failed) ? "#ffab8f"
+        : part.state === "recovered" ? CHALK : "#c3d6cc";
+      (shape === WIDE ? [words.join(" ")] : words).forEach(function (text, i) {
+        group.appendChild(svg("text", { y: shape.wordY + i * 16, "text-anchor": "middle", "font-size": shape.word,
+          "font-weight": part.state === "working" || part.state === "quiet" ? 400 : 700, fill: color }, text));
+      });
+      said.push(NAMES[part.id] + " " + words.join(" "));
+      nodes.push(group);
+    });
+    map.replaceChildren.apply(map, nodes);
+    map.setAttribute("aria-label", "Map of the tutor's parts. " + said.join(". ") + ".");
+  }
+
+  // ---- the list -------------------------------------------------------------
+
+  var RESULT = { ok: "Fine", failed: "Failed", fallback: "Used a backup", refused: "Refused" };
+
+  function listUrl(before) {
+    var query = [];
+    if (state.filter !== "all") query.push("result=" + state.filter);
+    if (before) query.push("before=" + encodeURIComponent(before));
+    return "/admin/api/requests" + (query.length ? "?" + query.join("&") : "");
+  }
+
+  function rowNode(row) {
+    var item = make("li"), button = make("button");
+    button.setAttribute("type", "button");
+    button.setAttribute("data-id", row.trace_id);
+    var cells = { time: make("span", "time"), action: make("b"), result: make("span"), cost: make("small") };
+    button.append(cells.time, cells.action, cells.result, cells.cost);
+    button.addEventListener("click", function () { pick(row.trace_id, true); });
+    item.appendChild(button);
+    return { item: item, button: button, cells: cells };
+  }
+
+  // Rows are kept and edited in place, so a refresh moves neither the focus nor a selection.
+  function drawList() {
+    var list = byId("list"), wanted = new Set();
+    state.rows.forEach(function (row, i) {
+      wanted.add(row.trace_id);
+      var node = rowNodes.get(row.trace_id);
+      if (!node) { node = rowNode(row); rowNodes.set(row.trace_id, node); }
+      put(node.cells.time, when(row.at));
+      put(node.cells.action, row.action);
+      put(node.cells.result, RESULT[row.result] || row.result);
+      node.cells.result.setAttribute("class", row.result);
+      put(node.cells.cost, secs(row.ms) + " seconds, " + price(row.cost_usd));
+      node.button.setAttribute("aria-current", String(row.trace_id === state.open));
+      if (list.children[i] !== node.item) list.insertBefore(node.item, list.children[i] || null);
+    });
+    rowNodes.forEach(function (node, id) {
+      if (!wanted.has(id)) { node.item.remove(); rowNodes.delete(id); }
+    });
+    byId("older").hidden = !state.next;
+  }
+
+  function say(text) { put(byId("nothing"), text); byId("nothing").hidden = !text; }
+
+  async function loadList(before) {
+    var mine = ++turn.list;
+    var got = await ask(listUrl(before));
+    if (mine !== turn.list || got.status === 401) return;
+    if (!got.data) {
+      say(whyNot(got.status) + (state.listed ? " The list may be out of date." : " Press Refresh to try again."));
+      return;
+    }
+    var page = got.data.requests, have = new Set(state.rows.map(function (r) { return r.trace_id; }));
+    if (before) {
+      state.rows = state.rows.concat(page.filter(function (r) { return !have.has(r.trace_id); }));
+      state.next = got.data.next;
+      state.older = true;
+    } else if (state.older && page.some(function (r) { return have.has(r.trace_id); })) {
+      var fresh = new Set(page.map(function (r) { return r.trace_id; }));
+      state.rows = page.concat(state.rows.filter(function (r) { return !fresh.has(r.trace_id); }));
+    } else {
+      state.rows = page;
+      state.next = got.data.next;
+      state.older = false;
+    }
+    state.listed = true;
+    say(state.rows.length ? "" : state.filter === "failed" ? "No failed requests."
+      : state.filter === "fallback" ? "No requests used a backup."
+      : "No requests saved yet. When a learner does something, it shows here.");
+    drawList();
+    if (!state.open && state.rows.length) {
+      var first = state.rows.find(function (r) { return r.result === "failed"; }) || state.rows[0];
+      await pick(first.trace_id, false);
+    }
+  }
+
+  // ---- one request --------------------------------------------------------------
+
+  var SENTENCE = { ok: "The learner got a normal reply", failed: "This request failed",
+    fallback: "The learner got a reply, with a backup used on the way", refused: "The request was refused" };
+  var REJECTED = { rung: "it gave more help than this learner has unlocked",
+    try_first: "it helped before the learner had tried", tool: "it used a tool it was not allowed to",
+    shape: "it was not in the expected form" };
+
+  function kind(step) {
+    var o = step.outcome || "";
+    if (o === "failed" || o === "timeout" || o.indexOf("error") === 0) return "bad";
+    if (o === "fallback" || o === "rejected" || o === "refused") return "weak";
+    return "";
+  }
+
+  // A sentence for the reasons that come up often; the raw text is always shown beside it.
+  function plain(step) {
+    var text = step.outcome + " " + step.reason + " " + step.detail;
+    if (step.reason === "SafeHintSent") return "The hints gave away the fix, so they were not shown.";
+    if (step.reason === "AttemptsExhausted") return "Every try broke a teaching rule, so a stock reply was sent.";
+    if (step.outcome === "rejected") return "This try was rejected: " + (REJECTED[step.reason] || "it broke a teaching rule") + ".";
+    if (step.outcome === "refused") return "The rules did not allow this yet, so the tutor had to pick another move.";
+    if (step.name === "teacher_tool") return "The tutor filled in this request wrongly, so it was asked again.";
+    if (step.name === "teacher_tools") return "This model can’t look things up, so it was given everything at once.";
+    if (/rate.?limit|\b429\b/i.test(text)) return "The service is limiting how often we can ask it.";
+    if (/time.?out|timed out/i.test(text)) return "It took too long, so it was stopped.";
+    if (/api[_ -]?key|missing key|no key|authentication/i.test(text)) return "The key for this service is missing or was refused.";
+    return kind(step) === "bad" ? "This step failed." : "This step fell back to a weaker answer.";
+  }
+
+  function stepNode(step, total) {
+    var item = make("li"), name = make("div", "name"), bad = kind(step);
+    name.appendChild(make("b", "", step.label));
+    var extra = [step.model, step.cost_usd ? price(step.cost_usd) : ""].filter(Boolean).join(", ");
+    if (extra) name.appendChild(make("small", "", extra));
+    var track = make("span", "track " + bad), mark = make("i", step.ms === null ? "point" : "");
+    var left = Math.min(98, step.start_ms / total * 100);
+    mark.style.left = left + "%";
+    if (step.ms !== null) mark.style.width = Math.min(100 - left, step.ms / total * 100) + "%";
+    track.setAttribute("aria-hidden", "true");
+    track.appendChild(mark);
+    item.append(name, track, make("span", "num", step.ms === null ? "" : secs(step.ms) + " s"));
+    if (bad) {
+      item.appendChild(make("p", "why " + (bad === "bad" ? "failed" : "fallback"), plain(step)));
+      var raw = [step.reason || step.outcome, step.detail].filter(Boolean).join(": ");
+      item.appendChild(make("p", "raw", raw));
+    }
+    return item;
+  }
+
+  function outLink(url, text, cls) {
+    var a = make("a", cls, text);
+    a.setAttribute("href", url);
+    a.setAttribute("target", "_blank");
+    a.setAttribute("rel", "noopener noreferrer");
+    return a;
+  }
+
+  function copier(id) {
+    var button = make("button", "", "Copy");
+    button.setAttribute("type", "button");
+    button.setAttribute("aria-label", "Copy the trace number");
+    button.addEventListener("click", function () {
+      var done = function (word) { put(button, word); };
+      if (!navigator.clipboard) return done("Select it to copy");
+      navigator.clipboard.writeText(id).then(function () { done("Copied"); }, function () { done("Select it to copy"); });
+    });
+    return button;
+  }
+
+  function drawOne() {
+    var one = state.one, sheet = byId("one");
+    var signature = one ? JSON.stringify(one) : "";
+    if (signature === state.shownOne) return;
+    state.shownOne = signature;
+    sheet.hidden = !one;
+    if (!one) return sheet.replaceChildren();
+    if (!one.steps) {  // still loading, or it did not load
+      sheet.replaceChildren(make("p", "mut", one.note));
+      return;
+    }
+    var at = when(one.at);
+    var title = make("h2", "", one.action + (at.indexOf(",") > 0 ? " on " : " at ") + at);
+    var verdict = make("p", "mut");
+    verdict.append(make("span", one.result, SENTENCE[one.result] || one.result),
+      ", after " + secs(one.ms) + " seconds. Cost: " + price(one.cost_usd) + ".");
+    var steps = make("ol");
+    steps.setAttribute("id", "steps");
+    var total = one.steps.reduce(function (most, s) { return Math.max(most, s.start_ms + (s.ms || 0)); }, Math.max(1, one.ms));
+    one.steps.forEach(function (step) { steps.appendChild(stepNode(step, total)); });
+    var nodes = [title, verdict, steps];
+    if (!one.steps.length) nodes.push(make("p", "mut", "No steps were saved for this request."));
+    var links = make("div", "links"), missing = [];
+    var given = one.links || {};
+    if (given.logfire) links.appendChild(outLink(given.logfire, "See the whole trace in Logfire", "go fill"));
+    else missing.push("The Logfire link is not set up.");
+    if (given.langsmith) links.appendChild(outLink(given.langsmith, "Read the teacher's tries in LangSmith", "go"));
+    else missing.push("There is no LangSmith link: it is not set up, or the teacher took no part.");
+    nodes.push(links);
+    if (missing.length) {
+      var box = make("div", "trace"), number = make("p", "", "Trace number ");
+      number.append(make("code", "", one.trace_id), copier(one.trace_id));
+      box.append(make("p", "mut", missing.join(" ")), number);
+      nodes.push(box);
+    }
+    sheet.replaceChildren.apply(sheet, nodes);
+  }
+
+  async function loadOne(id) {
+    var mine = ++turn.one;
+    var got = await ask("/admin/api/requests/" + encodeURIComponent(id));
+    if (mine !== turn.one || got.status === 401 || id !== state.open) return;
+    if (got.data) state.one = got.data;
+    else if (!state.one || !state.one.steps) {
+      state.one = { note: got.status === 404 ? "This request is no longer saved."
+        : whyNot(got.status) + " Press Refresh to try again." };
+    }
+    drawOne();
+    drawMap();
+  }
+
+  function pick(id, byHand) {
+    if (state.open !== id) {
+      state.open = id;
+      state.one = { note: "Loading…" };
+      drawOne();
+      drawList();
+    }
+    remember();
+    var loaded = loadOne(id);
+    if (byHand && phone().matches) byId("one").scrollIntoView({ block: "start" });
+    return loaded;
+  }
+
+  // ---- the address bar ------------------------------------------------------
+
+  function remember() {
+    var query = [];
+    if (state.filter !== "all") query.push("show=" + state.filter);
+    if (state.open) query.push("open=" + state.open);
+    history.replaceState(null, "", location.pathname + (query.length ? "?" + query.join("&") : ""));
+  }
+
+  function recall() {
+    var query = new URLSearchParams(location.search);
+    var show = query.get("show"), open = query.get("open");
+    if (show === "failed" || show === "fallback") state.filter = show;
+    if (/^[0-9a-f]{32}$/.test(open || "")) state.open = open;
+    pressed();
+  }
+
+  function pressed() {
+    ["all", "failed", "fallback"].forEach(function (name) {
+      byId("f-" + name).setAttribute("aria-pressed", String(state.filter === name));
+    });
+  }
+
+  // ---- loading ----------------------------------------------------------------
+
+  async function refresh() {
+    var mine = ++turn.overview;
+    var got = await ask("/admin/api/overview");
+    if (mine !== turn.overview || got.status === 401) return;
+    showOverview(got);
+    if (!got.data) return;
+    var had = state.open;  // a newly picked one is fetched by the list itself
+    await loadList(null);
+    if (had && state.open === had) await loadOne(had);
+  }
+
+  ["all", "failed", "fallback"].forEach(function (name) {
+    byId("f-" + name).addEventListener("click", function () {
+      state.filter = name;
+      state.rows = []; state.next = null; state.older = false; state.listed = false;
+      state.open = null; state.one = null; turn.one++;
+      pressed();
+      remember();
+      say("Loading…");
+      drawList();
+      drawOne();
+      drawMap();
+      loadList(null);
+    });
+  });
+  byId("older").addEventListener("click", function () { if (state.next) loadList(state.next); });
+  byId("refresh").addEventListener("click", function () {
+    put(byId("updated"), "Refreshing…");
+    refresh();
+  });
+  byId("signout").addEventListener("click", function () {
+    fetch("/admin/logout", { method: "POST" }).then(function (r) {
+      if (r.ok) signedOut(false);
+      else put(byId("updated"), "Sign out did not work. Try again.");
+    }).catch(function () { put(byId("updated"), "Could not reach the server. You are still signed in."); });
+  });
+
+  byId("signin").addEventListener("submit", function (event) {
+    event.preventDefault();
+    put(byId("problem"), "");
+    byId("enter").disabled = true;
+    var failed = function (text) { put(byId("problem"), text); byId("token").focus(); };
+    fetch("/admin/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: byId("token").value })
+    }).then(function (r) {
+      if (r.status === 204) {
+        byId("token").value = "";
+        state.signedIn = true;
+        view("loading");
+        return refresh();
+      }
+      failed(r.status === 429 ? "Too many tries. Wait a minute, then try again."
+        : r.status === 401 ? "That token did not work. Check it and try again."
+        : "Sign in did not work because of a server error. Try again.");
+    }).catch(function () {
+      failed("Could not reach the server. Try again.");
+    }).then(function () { byId("enter").disabled = false; });
+  });
+
+  phone().addEventListener("change", drawMap);
+  setInterval(function () {
+    if (state.signedIn && document.visibilityState === "visible") refresh();
+  }, 30000);
+
+  recall();
+  refresh();
+})();
+</script>
+</body>
+</html>

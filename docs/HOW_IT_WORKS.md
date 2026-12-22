@@ -444,6 +444,27 @@ Lesson building is the other agent loop (`lesson_build`: each model and tool cal
 
 ---
 
+## Private panel (/admin)
+
+**In plain words:** one page only the owner can open says whether the tutor is working, shows which part broke, and walks through any learner request step by step.
+
+```
+steps (traces.sqlite) ┐
+failures (events.sqlite) ├─► panel.py ─► /admin/api/* (signed in) ─► admin.html
+today's spend ┘
+```
+
+| On the page | What it shows |
+|---|---|
+| Top | one sentence, the last failure with its date, today's spend against the cap |
+| Map | each part with a word for its last 24 hours; picking a request lights the parts it went through |
+| List | what learners did, newest first; filter to failed or backup; "Show older" |
+| One request | each step with its time; a broken one with a plain sentence and the raw reason; links to Logfire and LangSmith, or the trace number to copy |
+
+Set `ADMIN_TOKEN` to turn it on. It refreshes every 30 seconds while the tab is visible. No learner text or code is on it. Code: `src/server/admin.py`, `src/server/panel.py`, `src/server/admin.html`.
+
+---
+
 ## Saved sessions
 
 **In plain words:** every lesson is saved to a small database file on the disk the site keeps between restarts, so a refresh, a restart or a return days later picks up the same piece, help rung, hints and runs.
