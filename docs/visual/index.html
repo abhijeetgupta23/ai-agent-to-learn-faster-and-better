@@ -474,10 +474,11 @@
     white-space: pre-wrap; overflow-wrap: anywhere; }
   #tests li.note { color: var(--ink-2); }
   /* run chart and guess (#131): the learner's own Runs as chalk bars on the board */
-  .guess { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0 0; }
+  .guess { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; }
   .guess[hidden] { display: none; }
   .guess p { margin: 0; font-size: 16px; flex: 0 1 auto; }
   .guess-btns { display: flex; gap: 8px; }
+  @media (max-width: 600px) { .guess p { flex: 1 1 0; min-width: 100px; } } /* phone: question beside the buttons */
   .guess button { min-height: 44px; min-width: 56px; padding: 0 16px; background: #fff; color: var(--ink); border: 2px solid var(--board); border-radius: 0; font-size: 15px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
   .guess button:hover:not(:disabled) { background: var(--tint); }
   .guess button:disabled { cursor: default; }
@@ -791,8 +792,6 @@
       <button type="button" id="run">Run</button>
       <span id="tests-count" aria-live="polite"></span>
     </div>
-    <div class="run-chart empty" id="run-chart" aria-live="polite"></div>
-    <ul id="tests" aria-label="Tests"></ul>
     <div class="guess" id="guess" role="group" aria-labelledby="guess-ask" hidden="">
       <p id="guess-ask">Before you look: will more tests pass than last time?</p>
       <div class="guess-btns">
@@ -801,6 +800,8 @@
         <button type="button" data-guess="down" aria-pressed="false">Down</button>
       </div>
     </div>
+    <div class="run-chart empty" id="run-chart" aria-live="polite"></div>
+    <ul id="tests" aria-label="Tests"></ul>
     <p id="built-alone" role="status" hidden=""></p>
     <p id="rebuild-copy" role="status" hidden="">Parts match the tutor’s hints word for word. Write it your own way and run again.</p>
     <form id="submit-box" hidden="">
@@ -2743,6 +2744,7 @@ function showGuess(on) {
 // The guess travels in the Run request, so the request waits for it, but never longer than GUESS_WAIT_MS.
 function waitForGuess() {
   showGuess(true);
+  document.getElementById("guess").scrollIntoView?.({ block: "nearest" }); // Run can sit at the screen's bottom edge
   return new Promise(resolve => {
     const done = guess => {
       clearTimeout(timer);
