@@ -680,7 +680,6 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                         graph = store.get_graph_by_source_hash(entry["source_hash"])
                         break
             if graph is None:
-                events.record("request", "failed", "GraphNotFound")
                 yield _sse_event(
                     "error", {"message": f"No graph for domain {req.domain_id!r}."}
                 )
@@ -1294,7 +1293,6 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 # Load again under the lock: another request may have saved since the check above.
                 sess = STORE.get(session_id)  # StoreUnavailable lands in the except below
                 if sess is None:
-                    events.record("request", "failed", "SessionNotFound")
                     yield _sse_event("error", {"message": "Agent session not found", "type": "NotFound"})
                     return
                 again = _saved_answer(sess, req.action_id)
