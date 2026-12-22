@@ -6,6 +6,7 @@ faked; all file state is in tmp_path.
 
 import itertools
 import json
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,6 +25,8 @@ from src.llm import JevError
 from src.memory.evidence import EvidenceStore
 from src.schemas import JudgeRubric, RubricScore, TestFailure
 from src.server.session_store import MemorySessionStore
+
+_GIVEAWAY_THREAD = "giveaway_score"  # src.agent.giveaway.STEP, the background scorer's thread name
 
 COURSE = "support_bot"
 MS1, MS2 = "order_status_tool", "refund_tool"
@@ -76,6 +79,8 @@ class _Jev:
         if self.down:
             raise JevError("jev down")
         ids = {q.id for q in questions}
+        if "gives_fix" in ids and threading.current_thread().name == _GIVEAWAY_THREAD:
+            return {"gives_fix": 0.0}  # #199's background scorer: never uses up a test's answers (#219)
         if "gives_fix" in ids:
             self.leak_states.append(state)
             return {"gives_fix": self.leak.pop(0) if self.leak else 0.0}
