@@ -60,7 +60,8 @@ You may call your tools before replying; a tool result starting "refused:" tells
 another move. Your last message must still be the JSON object."""
 _KIND_PROMPTS = {
     "course": "Look the Run and the code up with your tools instead of guessing. The learner can "
-    "submit for review only after you call offer_review, so call it once every test passes.",
+    "submit for review only after you call offer_review, so call it once every test passes. "
+    "After a Run, show their progress with draw_run_chart.",
     "lesson": "Use your tools to check understanding and to move on.",
 }
 
@@ -244,7 +245,10 @@ def teach_with_leak_check(
             break
         passed = False
         try:
-            verdict = leak_check(_shown_text(turn), code, turn.rung, jev=jev)
+            shown = _shown_text(turn)
+            if tools is not None and tools.chart:  # the learner reads the caption too (#131)
+                shown = f"{shown} {tools.chart['caption']}".strip()
+            verdict = leak_check(shown, code, turn.rung, jev=jev)
             passed = not verdict.blocked
         finally:
             if not passed:  # also on an error, so an unchecked hint is never saved

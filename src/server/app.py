@@ -432,6 +432,7 @@ class ActionRequest(BaseModel):
     milestone_id: str
     code: str = Field(max_length=MAX_CODE_CHARS)
     action_id: str | None = Field(default=None, max_length=MAX_ACTION_ID)  # a repeat changes nothing
+    guess: Literal["up", "same", "down"] | None = None  # will more tests pass than last time? (#131)
 
 
 class RespondRequest(BaseModel):
@@ -1094,7 +1095,10 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
         "tests_passed": tests_passed,
         "tests_total": tests_total,
         "run_count": entry["count"],
+        "guess_right": None,
     }
+    if sess.get("kind") == "course":
+        answer["guess_right"] = _keep_run(sess, course, milestone, result, req.guess)
     first_time = False
     if _rebuilding(sess, milestone.id):
         copied = _copies_tutor(sess, milestone, req.code)
@@ -1111,6 +1115,32 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
     if first_time:
         sess["teacher_state"].record_built_alone()
     return answer
+
+
+MAX_RUN_HISTORY = 50  # Runs kept per milestone, newest last
+
+
+def _keep_run(sess: dict, course: LoadedCourse, milestone, result, guess: str | None) -> bool | None:
+    """Save this Run for the chart (#131); True or False when the guess can be marked."""
+    passed, total = _test_counts(result)
+    if total is None:  # timed out or nothing ran: nothing passed, out of the milestone's tests
+        view = next(m for m in course.public_view()["milestones"] if m["id"] == milestone.id)
+        total = len(view["test_names"])
+    history = sess.setdefault("run_history", {}).setdefault(milestone.id, [])
+    previous = history[-1] if history else None
+    history.append({
+        "n": previous["n"] + 1 if previous else 1,
+        "passed": passed,
+        "total": total,
+        "help_used": _help_entry(sess, milestone.id)["used"],
+        "timeout": any(f.test == "(timeout)" for f in result.failures),
+        "guess": guess,
+    })
+    del history[:-MAX_RUN_HISTORY]
+    if guess is None or previous is None:
+        return None
+    change = passed - previous["passed"]
+    return {"up": change > 0, "same": change == 0, "down": change < 0}[guess]
 
 
 def _sandbox_run(session_id: str, sess: dict, course: LoadedCourse, milestone, code: str):
@@ -1224,7 +1254,9 @@ def get_session(session_id: str):
                 "rebuild": sess.get("rebuild") or {},
                 "disputes": {tid: _dispute_view(d)["dispute"]
                              for tid, d in (sess.get("disputes") or {}).items()},
-                "built_alone": sess.get("built_alone") or []}
+                "built_alone": sess.get("built_alone") or [],
+                "run_history": sess.get("run_history") or {},
+                "charts": sess.get("charts") or {}}
     return {
         "piece": ts.piece_id if ts is not None else "",
         "rung": ts.rung_allowed if ts is not None else 0,
@@ -1452,6 +1484,10 @@ def _tutor_locked(session_id: str, req: TutorRequest, timing: dict):
     _keep_offers(sess, milestone.id, tools.effects + (["offer_review"] if tools.fallback else []))
     answer = {**shown, "effects": list(tools.effects), "fallback": tools.fallback,
               "help": _help_view(sess, course), "cost": _cost_summary(sess["cost_usd"])}
+    if tools.chart:
+        sess.setdefault("charts", {})[milestone.id] = answer["chart"] = tools.chart
+        # The copy check (#133) reads every tutor text, the caption too.
+        sess["tutor_shown"][milestone.id].append(tools.chart["caption"])
     _remember_action(sess, action_key, answer)
     try:
         _save_session(session_id, sess)  # first, so a store problem records no help
