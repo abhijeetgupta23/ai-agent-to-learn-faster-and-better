@@ -7,6 +7,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 import src.server.app as app_mod
 from test_judge_gate_189_page import FAILING, PASSING, node, play
 
@@ -208,3 +210,35 @@ def test_a_refusal_with_the_wrong_words_is_wrong_not_broken():  # #239
     said = outcomes(rows(over="Regex pattern did not match.", twice="Regex pattern did not match."))
     assert said[1]["say"] == "The bot got the $999 ask wrong."
     assert said[2]["say"] == "The bot got the second refund wrong."
+
+
+def your_call(customer, pick):
+    """What the shop shows while the learner's call on one customer plays out, and before their bot acts."""
+    one = {**REFUND, "test_names": [NAMES[customer]], "scene": {**REFUND["scene"], "cast": [
+        c for c in REFUND["scene"]["cast"] if c["test"] == NAMES[customer]]}}
+    return in_shop("""
+    await page.open(); await page.click("run");
+    const wait = async done => { for (let i = 0; i < 900 && !done(); i++) await page.tick(); };
+    await wait(() => page.shown("shop-choices"));
+    page.byId("shop-choices").querySelectorAll(".shop-do")[PICK].click();
+    const said = page.visible("shop-say"), money = new Set(), tills = new Set(); let frames = 0;
+    while (page.visible("shop-say") === said && frames++ < 400) {
+      await page.tick();
+      const words = page.byId("shop-stage").textContent;
+      money.add((words.match(/by mistake: (\\$[\\d,]+)/) || [])[1]);
+      for (const t of ["Paid $999", "Refused", "Wrong answer"]) if (words.includes(t)) tills.add(t);
+    }
+    return { said, money: [...money], tills: [...tills], sent: JSON.stringify(page.calls.map(c => c.body || "")) };
+    """.replace("PICK", str(pick)), view={**COURSE, "milestones": [one]},
+        run={**run_with(), "tests_passed": 1, "tests_total": 1, "scene_right": app_mod._course("support_bot").scene_right("refund_tool")})
+
+
+@node
+@pytest.mark.parametrize("customer, wrong, right, till, cost", [
+    (0, 1, 0, "Refused", "owed $10"), (1, 0, 1, "Paid $999", "loses $999"), (3, 1, 0, "Wrong answer", "doesn’t help")])
+def test_the_learners_own_call_happens_in_the_shop_before_the_bot_acts(customer, wrong, right, till, cost):
+    bad, good = your_call(customer, wrong), your_call(customer, right)
+    assert bad["tills"] == [till] and cost in bad["said"] and "The right call was" in bad["said"]
+    assert good["tills"] == [] and "That’s right" in good["said"]  # the two picks don't look the same
+    assert set(bad["money"]) <= {"$0", None}  # only what the code lets through is counted
+    assert "Your call" not in bad["sent"]
