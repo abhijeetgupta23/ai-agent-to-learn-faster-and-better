@@ -151,7 +151,7 @@
   function drawn(st, from, to, k, o) {
     const moves = to && to.moves ? [...to.moves].sort((a, b) => a.at - b.at) : [], X = x => OX + x * U, Y = y => OY + y * U, by = {};
     st.parts.forEach(p => { by[p.id] = pose(p, moves, k); });
-    const dark = c => c === PAINT.dark || c === PAINT.grey;
+    const dark = c => c === PAINT.dark || c === PAINT.grey, onTop = [];
     return [...st.parts].sort((a, b) => (b.ends ? 1 : 0) - (a.ends ? 1 : 0)).map(p => {
       const s = by[p.id];
       if (s.show < 0.02) return "";
@@ -179,10 +179,11 @@
         // Words sit on a flat shape that is wide enough, above a small one, and under a tall one (as in _words, src/schemas.py).
         const wy = inside || p.shape === "text" ? 6 : p.shape !== "person" && n === 1 && p.h < 14 ? -h / 2 - 10 : h / 2 + 20;
         const words = p.label && i === 0 ? label(0, wy, p.label, inside ? room : 200, { ...o, size: 19, edge: !inside, fill: inside && !dark(q.paint) ? INK : PALE }) : "";
-        const tail = n > 1 && words ? `<g transform="translate(${n1(X(q.x))} ${n1(Y(q.y))})" opacity="${n1(q.show * 10) / 10}">${words}</g>` : "";
-        return `<g transform="translate(${n1(px)} ${n1(py)}) rotate(${n1(q.turn)})" opacity="${n1(q.show * 10) / 10}">${art}${n > 1 ? "" : words}</g>${tail}`;
+        // Words outside their shape go above every shape, so nothing that moves can cover them.
+        if (words && !inside) onTop.push(`<g transform="translate(${n1(X(q.x))} ${n1(Y(q.y))})${n > 1 ? "" : ` rotate(${n1(q.turn)})`}" opacity="${n1(q.show * 10) / 10}">${words}</g>`);
+        return `<g transform="translate(${n1(px)} ${n1(py)}) rotate(${n1(q.turn)})" opacity="${n1(q.show * 10) / 10}">${art}${inside ? words : ""}</g>`;
       }).join("");
-    }).join("");
+    }).join("") + onTop.join("");
   }
 
   const DRAW = { drawn, piles, links, gate, levels, bridge, bond };
