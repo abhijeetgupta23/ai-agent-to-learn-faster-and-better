@@ -47,7 +47,7 @@ AGENT_MODEL = os.environ.get("ADAPTIVE_LEARNING_AGENT_MODEL", DEFAULT_MODEL)
 MAX_TOOL_CALLS_PER_TURN = int(os.environ.get("ADAPTIVE_LEARNING_AGENT_MAX_TOOLS", "6"))
 
 # Once the lesson is out, how long the turn stays open for a game that isn't ready.
-PLAY_WAIT_SECONDS = 20
+PLAY_WAIT_SECONDS = 45
 
 AGENT_SYSTEM = """\
 You are an autonomous adaptive-tutor agent. Goal: move this learner toward
@@ -232,19 +232,22 @@ def _execute_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict]
 
 
 def _start_play(step, concept, learner, source: str | None, state: dict, emit) -> Callable[[float], None]:
-    """Write the lesson's game in a thread and emit it when it's ready. No game is never an error.
+    """Write the lesson's game in a thread and emit it when it's ready. No game is never an error,
+    but a `no_play` event says why, so a live check can tell a slow game from a refused one.
 
     Returns `finish(wait)`: call it once before the turn closes. A game still being written then is given
     up, and the session is charged the most it can still cost, because its real bill comes too late.
     """
-    stop = threading.Event()
+    stop, why = threading.Event(), []
 
     def work():
         _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream
-        play = write_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop)
+        play = write_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why)
         if play is not None and not stop.is_set():
             state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
             emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json")})
+        elif play is None and not stop.is_set():
+            emit("no_play", {"step_number": step.step_number, "why": why})
 
     thread = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
     thread.start()
@@ -255,6 +258,7 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
             stop.set()
             cost.reserve(play_tool.PLAY_MODEL, play_tool.WORST_USAGE)
             log.warning("no game for this lesson: not ready %s s after it", wait)
+            emit("no_play", {"step_number": step.step_number, "why": [*why, f"not ready {wait} s after the lesson"]})
 
     return finish
 

@@ -74,11 +74,12 @@
       const col = i % 3, row = Math.floor(i / 3), x = 730 + col * 30, y = 320 - row * 28, fall = hurt * (row > 0 || col === 0 ? 1 : 0.35), fy = lerp(y, i % 2 ? 388 : 320, fall);
       out += `<g transform="translate(${n1(x + fall * (i * 17 % 50 - 34))} ${n1(fy)}) rotate(${n1(fall * (i * 47 % 120 - 60))})">${rect(-13, -13, 26, 26, "#E8B35A")}</g>`;
     }
-    out += label(760, 240, st.store, 130, o);
+    const bad = i => to.slice(0, i).filter((v, j) => v && st.items[j].harmful).length; // harmful ones through before this one: they stack
+    out += label(760, 240 - 30 * Math.max(0, bad(n) - 1) * hurt, st.store, 130, o);
     st.items.forEach((it, i) => {
       const q = part(k, i * each, i * each + 0.36), home = gx - 58 - (n - 1 - i) * 4, x0 = L + 44 + (n - 1 - i) * 0, y0 = 306 - (n - 1 - i) * 50;
       let x, y, turn = 0;
-      if (to[i]) { x = lerp(x0, it.harmful ? 724 : 628, q); y = lerp(y0, 306, Math.min(1, q * 3)) - (it.harmful ? 0 : 44 * to.slice(0, i).filter((v, j) => v && !st.items[j].harmful).length * q); }
+      if (to[i]) { x = lerp(x0, it.harmful ? 724 : 628, q); y = lerp(y0, 306, Math.min(1, q * 3)) - (it.harmful ? 44 * bad(i) * q : 44 * to.slice(0, i).filter((v, j) => v && !st.items[j].harmful).length * q); }
       else { const hit = Math.sin(Math.PI * q); x = lerp(x0, home, hit); y = lerp(y0, 306, hit); turn = -14 * hit; if (q >= 1) { x = x0; y = y0; turn = -8; } }
       out += `<g transform="translate(${n1(x)} ${n1(y)}) rotate(${n1(turn)})">${rect(-46, -20, 92, 40, PALE)}${label(0, 7, it.name, 84, { ...o, size: 18, fill: INK })}</g>`;
     });
