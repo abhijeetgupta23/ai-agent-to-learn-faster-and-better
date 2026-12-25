@@ -181,7 +181,7 @@ def write_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
     why = [] if why is None else why
     user = brief(step, concept, learner, source_context)
     if plan is not None:
-        user += f"\nThe plan for this game. Follow it, and make each picture show exactly what it says:\n{plan.model_dump_json(indent=1)}\n"
+        user += f"\nThe plan for this game. Follow it, use the stage it names for each beat, and make each picture show exactly what it says:\n{plan.model_dump_json(indent=1)}\n"
     if seen:
         user += (f"The learner's last game moved like this: {'; '.join(seen)}. If this lesson's idea "
                  "is a different kind of change, it must move differently.\n")
