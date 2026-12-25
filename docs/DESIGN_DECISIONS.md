@@ -396,3 +396,9 @@ How to use it:
 - replaces: nothing; extends D-058
 - affects: `src/tools/play_review.py`, `src/tools/play.py`, `src/schemas.py`, `src/agent/autonomous.py`
 - why: In plain words: code can see that two words overlap, but not that "one letter at a time" shows three big blocks. So the game is planned first: the idea, the real thing, the usual mistake, and what must be seen after each choice. Then a model that didn't write it reads each picture with the words beside it, and the writer gets one round of fixes. We chose another model over asking the writer to think again, because a review of the research (arXiv 2406.01297) found that models rarely correct themselves without outside feedback. A picture that would teach something false is not shown if it can't be fixed. A plan or review that fails never costs the lesson its game.
+
+## D-065 · Two writers draw each game, and the first good one is shown
+- date: 2026-12-26 · status: active · source: ninth live run of the games, story #262
+- replaces: nothing; extends D-064
+- affects: `src/tools/play_review.py`, `src/schemas.py`, `src/tools/play.py`
+- why: In plain words: about half of single tries are refused by our own checks, and trying again makes the learner wait. The writer model is cheap, so two write at once and the first game that passes is used. The other starts nothing new. The reviewer now writes down what each picture shows before it judges, because it had let "7 single letters" through as one long bar.

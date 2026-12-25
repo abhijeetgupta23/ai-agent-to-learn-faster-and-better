@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,8 @@ FALSE = {"beat": 1, "problem": "Three blocks are shown for 15 letters.", "fix": 
 @pytest.fixture
 def make(monkeypatch):
     """Runs make_play with a scripted answer, or error, for each step. Returns the game, the steps and the reasons."""
-    def go(stop=None, doing=None, **answers):
+    def go(stop=None, doing=None, writers=1, **answers):
+        monkeypatch.setattr(play_review, "WRITERS", writers)
         steps, why = [], []
         script = {"plan:play": PLAN, "generate:play": GAME, "review:play": {"problems": []},
                   "generate:play_fixed": {**GAME, "title": "You fixed it"}, **{k.replace("__", ":"): v for k, v in answers.items()}}
@@ -40,6 +42,8 @@ def make(monkeypatch):
                 answer = answer()
             if isinstance(answer, Exception):
                 raise answer
+            if schema is PlayReview:
+                answer = {"seen": [], **answer}
             return schema.model_validate(answer)
         monkeypatch.setattr(play_review, "complete_json", fake)
         monkeypatch.setattr(play_tool, "complete_json", fake)
@@ -109,6 +113,51 @@ def test_a_repeated_fall_or_crash_is_caught_in_the_plan(stage):
         PlayPlan.model_validate({**PLAN, "beats": beats})
 
 
+def test_one_refused_writer_does_not_cost_the_lesson_its_game(make):
+    """Ninth live run: psychology and persuasion got no game, each after two refused tries in a row."""
+    turns = iter([ValueError("refused"), GAME])
+    lock = threading.Lock()
+
+    def answer():
+        with lock:
+            return next(turns)
+    game, steps, why = make(writers=2, generate__play=answer, generate__play_simple=ValueError("refused again"))
+    assert game.title == GAME["title"] and why == []
+    assert labels(steps).count("generate:play") == 2
+
+
+def test_the_other_writer_starts_nothing_new_once_a_game_is_good(make):
+    first, may_fail = threading.Event(), threading.Event()
+    lock, turns = threading.Lock(), iter(["slow", "quick"])
+
+    def answer():
+        with lock:
+            turn = next(turns)
+        if turn == "quick":
+            return GAME
+        first.set()
+        may_fail.wait(5)
+        return ValueError("refused late")
+    game, steps, _ = make(writers=2, generate__play=answer)
+    may_fail.set()
+    time.sleep(0.2)
+    assert game is not None and first.is_set()
+    assert "generate:play_simple" not in labels(steps)
+
+
+def test_no_writer_succeeding_keeps_every_reason(make):
+    game, _, why = make(writers=2, generate__play=ValueError("look the same"), generate__play_simple=ValueError("too long"))
+    assert game is None
+    assert sorted(why) == ["refused: look the same"] * 2 + ["refused: too long"] * 2
+
+
+def test_the_reviewer_writes_down_what_it_sees_before_it_judges():
+    """Ninth live run: "7 single letters" was one long bar, and the reviewer let it through."""
+    assert list(PlayReview.model_fields) == ["seen", "problems"]  # a model fills them in this order
+    with pytest.raises(ValueError):
+        PlayReview.model_validate({"problems": []})
+
+
 def test_a_problem_in_a_scene_that_does_not_exist_is_ignored(make):
     _, steps, _ = make(review__play={"problems": [{**FALSE, "beat": 3}]})
     assert "generate:play_fixed" not in labels(steps)
@@ -136,7 +185,9 @@ def test_a_lesson_that_already_failed_pays_for_no_plan(make):
 
 def test_a_late_game_is_charged_for_the_step_it_is_in(make):
     """The reviewer costs far more than the writer, so a late game must not always pay for a review."""
-    assert play_review.worst_cost(play_review.WRITING) == (play_tool.PLAY_MODEL, play_tool.WORST_USAGE)
+    model, usage = play_review.worst_cost(play_review.WRITING)
+    assert model == play_tool.PLAY_MODEL
+    assert usage == {kind: play_review.WRITERS * n for kind, n in play_tool.WORST_USAGE.items()}  # every writer may still run
     model, usage = play_review.worst_cost(play_review.REVIEWING)
     assert model == llm.JUDGE_MODEL
     assert cost.usd_for(usage, model) > cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)

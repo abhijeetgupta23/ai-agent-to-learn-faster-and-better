@@ -455,7 +455,8 @@ def test_a_failed_lesson_still_reports_its_own_error(teach):
 
 def test_a_game_that_outlives_its_turn_is_charged_to_the_session_and_given_up(teach, monkeypatch):
     monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.05)
-    worst = cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)
+    model, usage = play_review.worst_cost(play_review.WRITING)
+    worst = cost.usd_for(usage, model)
     with cost.meter() as meter:
         events = teach(play_wait=0.4)
         charged = meter.total_usd  # what the session is told when its turn closes
