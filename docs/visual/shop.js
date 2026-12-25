@@ -1,4 +1,4 @@
-// "You run the shop" (#232, #233, D-054, D-055): a milestone's hidden tests as customers.
+// "You run the shop" (#232, #233, D-054, D-057): a milestone's hidden tests as customers.
 // It only reads what a Run already returned. Nothing here is sent anywhere, and the page works without it.
 (function (root, factory) {
   if (typeof module !== "undefined") module.exports = factory(require("./shop-art.js"));

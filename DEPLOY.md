@@ -46,6 +46,12 @@ full annotated list.
 | `LANGSMITH_API_KEY` | no | Sends the two agent loops (teacher and lesson building) to LangSmith, with redacted prompts and replies. Unset or blank: nothing is sent. |
 | `LANGSMITH_ENDPOINT` | no (default `https://api.smith.langchain.com`) | Only for another LangSmith region. |
 
+### Key check
+
+Before each deploy the job lists the secret names on Fly and stops if a required one is missing
+(`scripts/check_secrets.py`). A missing optional one is a warning. Code that reads a new secret
+must add its name to that file, or a test fails.
+
 ### Traces
 
 Set the keys with `fly secrets set LOGFIRE_TOKEN=... LANGSMITH_API_KEY=...`. Do not set
