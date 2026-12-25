@@ -1289,7 +1289,17 @@ class PlayProblem(_Strict):
     misleads: bool  # a learner would come away with something false
 
 
+class PictureSeen(_Strict):
+    """What one picture shows, written down before it is judged."""
+
+    beat: int = Field(ge=1, le=3)
+    choice: _line(60)
+    picture_shows: _line(300)
+    words_say: _line(300)
+
+
 class PlayReview(_Strict):
+    seen: list[PictureSeen] = Field(max_length=9)
     problems: list[PlayProblem] = Field(max_length=6)
 
 

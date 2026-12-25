@@ -7,9 +7,12 @@ beside it, and what it finds goes back to the writer once.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
+import queue
 import threading
+from contextlib import contextmanager
 
 import src.tools.play as play_tool
 from src.harness.retry import refusal
@@ -30,6 +33,7 @@ from src.schemas import (
 
 log = logging.getLogger(__name__)
 
+WRITERS = 2
 REVIEW_TOKENS = 8000  # its thinking counts toward this
 REVIEW_EFFORT = "low"  # the learner is waiting: it compares pictures with words, it solves nothing
 # The most a review can cost, a call and its repair.
@@ -67,6 +71,12 @@ How the page draws the ready-made stages: piles puts that many things in each pl
 lines for higher numbers. gate has items waiting; 1 went through and 0 was stopped, and a harmful item that
 went through wrecks the store. levels are bars from 0 to 10. bridge has steps, 1 laid and 0 missing, and the
 learner falls at a missing one. bond is how near the other person stands, 1 close to 5 gone, and their mood.
+
+First fill `seen`, one entry for each choice in each scene, before you judge anything:
+- picture_shows: what is really on the picture after that choice, from the data alone. Count the separate things: one
+  long box is ONE thing, however long it is; "repeated in 2 rows of 5" is ten. Say which parts moved or changed.
+- words_say: what the choice and the words beside it claim is there: which things, and how many.
+Then compare the two, entry by entry. "7 letters" next to one long bar is a problem.
 
 Report a problem only when one of these is true:
 - A picture does not show what the words beside it say: the wrong number of things, a size or direction
@@ -128,12 +138,29 @@ def shown(play: Play) -> str:
     return "\n\n".join([*out, f"Ending: {play.ending}"])
 
 
-WRITING, REVIEWING = "writing", "reviewing"
+class Running:
+    """The paid steps still open, each with its model and the most it can use.
 
+    When a turn closes, the session pays for what is open: those calls end later, on a bill nobody reads.
+    """
 
-def worst_cost(step: str) -> tuple[str, dict]:
-    """The model a step calls and the most it can use: what a session pays when its turn closes in the middle of it."""
-    return (JUDGE_MODEL, WORST_REVIEW) if step == REVIEWING else (play_tool.PLAY_MODEL, play_tool.WORST_USAGE)
+    def __init__(self):
+        self._lock, self._open = threading.Lock(), {}
+
+    @contextmanager
+    def step(self, model: str, most: dict):
+        key = object()
+        with self._lock:
+            self._open[key] = (model, most)
+        try:
+            yield
+        finally:
+            with self._lock:
+                del self._open[key]
+
+    def open(self) -> list[tuple[str, dict]]:
+        with self._lock:
+            return list(self._open.values())
 
 
 def _reason(e: Exception) -> str:
@@ -159,6 +186,46 @@ def review_play(about: str, play: Play) -> list[PlayProblem]:
                          model=JUDGE_MODEL, max_tokens=REVIEW_TOKENS, effort=REVIEW_EFFORT).problems
 
 
+class _Either:
+    """Set as soon as one of these events is."""
+
+    def __init__(self, *events: threading.Event):
+        self.events = events
+
+    def is_set(self) -> bool:
+        return any(e.is_set() for e in self.events)
+
+
+def write_first(stop: threading.Event, why: list[str], running: Running, step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
+                source_context: str | None, seen: tuple[str, ...], plan: PlayPlan | None) -> Play | None:
+    """Several writers on the same game at once; the first good one wins and the others start nothing new.
+
+    About half of single tries are refused by our own checks. A writer is cheap and the learner is waiting,
+    so they run side by side and not one after the other.
+    """
+    won, done = threading.Event(), queue.SimpleQueue()
+
+    def write():
+        reasons: list[str] = []
+        play = None
+        try:
+            with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
+                play = play_tool.write_play(step, concept, learner, source_context, seen, _Either(stop, won), reasons, plan)
+        finally:
+            done.put((play, reasons))
+
+    for _ in range(WRITERS):
+        threading.Thread(target=contextvars.copy_context().run, args=(write,), daemon=True).start()
+    for _ in range(WRITERS):
+        play, reasons = done.get()
+        if play is not None:
+            won.set()
+            why[:] = reasons
+            return play
+        why += reasons
+    return None
+
+
 def fix_play(about: str, play: Play, problems: list[PlayProblem]) -> Play:
     """The same game with the reviewer's problems put right. It passes the same code checks."""
     found = "\n".join(f"- scene {p.beat}: {p.problem} Fix: {p.fix}" for p in problems)
@@ -172,33 +239,34 @@ def fix_play(about: str, play: Play, problems: list[PlayProblem]) -> Play:
 def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
               source_context: str | None = None, seen: tuple[str, ...] = (),
               stop: threading.Event | None = None, why: list[str] | None = None,
-              doing: list[str] | None = None) -> Play | None:
+              running: Running | None = None) -> Play | None:
     """The game for this lesson, planned and reviewed, or None. No new step starts once `stop` is set.
 
     A plan or a review that can't be made never costs the lesson its game. A picture that would teach
-    something false does, if it can't be put right. `doing` ends with the step that is running.
+    something false does, if it can't be put right. `running` holds the paid steps still open.
     """
-    stop, why, doing = stop or threading.Event(), [] if why is None else why, [] if doing is None else doing
+    stop, why, running = stop or threading.Event(), [] if why is None else why, running or Running()
     if stop.is_set():
         return None
     about = play_tool.brief(step, concept, learner, source_context)
-    plan = plan_play(about)
-    play = play_tool.write_play(step, concept, learner, source_context, seen, stop, why, plan)
+    with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
+        plan = plan_play(about)
+    play = write_first(stop, why, running, step, concept, learner, source_context, seen, plan)
     if play is None or stop.is_set():
         return play
-    doing.append(REVIEWING)
     try:
-        problems = [p for p in review_play(about, play) if p.beat <= len(play.beats)]
+        with running.step(JUDGE_MODEL, WORST_REVIEW):
+            problems = [p for p in review_play(about, play) if p.beat <= len(play.beats)]
     except Exception as e:
         log.warning("this game was not reviewed: %s: %s", type(e).__name__, str(e)[-300:])
         why.append(f"not reviewed: {_reason(e)}")
         return play
     if not problems or stop.is_set():
         return play
-    doing.append(WRITING)
     found = " | ".join(f"scene {p.beat}{' (misleads)' if p.misleads else ''}: {p.problem}" for p in problems)[:600]
     try:
-        play = fix_play(about, play, problems)
+        with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
+            play = fix_play(about, play, problems)
     except Exception as e:
         log.warning("the review could not be acted on: %s: %s", type(e).__name__, str(e)[-300:])
         why.append(f"reviewed, not fixed ({_reason(e)}): {found}")

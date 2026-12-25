@@ -396,7 +396,8 @@ def test_the_reason_for_a_missing_scene_is_logged(monkeypatch, caplog):
 def teach(monkeypatch):
     def go(play_wait=0.0, lesson_wait=0.0, play=ML, lesson_error=None, write=None):
         def slow(*a, **kw):
-            time.sleep(play_wait)
+            with a[-1].step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
+                time.sleep(play_wait)
             cost.record("claude-haiku-5-5", {"input_tokens": 1_000_000})
             if not play:
                 a[-2].append("refused: too long")
@@ -462,6 +463,27 @@ def test_a_game_that_outlives_its_turn_is_charged_to_the_session_and_given_up(te
     assert charged == pytest.approx(worst) and worst > 0
     time.sleep(0.5)
     assert [t for t, _ in events] == ["artifact", "no_play"]  # and it never turns up in a closed turn
+
+
+def test_the_writer_that_lost_is_paid_for_when_the_turn_closes(teach):
+    """Codex, PR 265: the game was on the page, so nobody counted the second writer still at work."""
+    let_go = threading.Event()
+
+    def write(*a):
+        def lose():
+            with a[-1].step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
+                started.set()
+                let_go.wait(5)
+        started = threading.Event()
+        threading.Thread(target=lose, daemon=True).start()
+        started.wait(5)
+        return Play.model_validate(ML)
+    with cost.meter() as meter:
+        events = teach(write=write)
+        charged = meter.total_usd
+    let_go.set()
+    assert "play" in [t for t, _ in events]
+    assert charged == pytest.approx(cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL))
 
 
 def test_a_failed_lesson_does_not_wait_for_its_game_but_still_pays_for_it(teach):
