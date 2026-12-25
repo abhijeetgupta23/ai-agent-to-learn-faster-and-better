@@ -948,17 +948,38 @@ def _reshaped(p: DrawnPart, q: DrawnPart) -> float:
                for this, other in ((one, two), (two, one)) for a in this)
 
 
-def _drawn_change(a: dict[str, DrawnPart], b: dict[str, DrawnPart]) -> float:
-    """How different two pictures look with words and colours hidden. 1 is easy to see."""
+def _joined(p: DrawnPart, parts: dict[str, DrawnPart]) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """Where a line or an arrow is drawn, from edge to edge, or None when there is no room for it (as in play-stages.js)."""
+    a, b = (parts[end] for end in p.ends)
+    far = math.hypot(b.x - a.x, b.y - a.y) or 1
+    dx, dy = (b.x - a.x) / far, (b.y - a.y) / far
+
+    def cut(q: DrawnPart) -> float:
+        return q.w / 2 if q.shape == "circle" else min(q.w / 2 / max(abs(dx), 0.01), q.h / 2 / max(abs(dy), 0.01))
+
+    ca, cb = cut(a), cut(b) + (p.thick * 0.6 + 1 if p.shape == "arrow" else 0)
+    if far < ca + cb or p.thick < 0.05 or p.show < 0.02:
+        return None
+    return (a.x + dx * ca, a.y + dy * ca), (b.x - dx * cb, b.y - dy * cb)
+
+
+def _drawn_change(a: dict[str, DrawnPart], b: dict[str, DrawnPart], only: str | None = None) -> float:
+    """How different two pictures look with words and colours hidden, or `only` one part of them. 1 is easy to see."""
     total = 0.0
     for name, p in a.items():
         q = b[name]
+        if only not in (None, name):
+            continue
         if p.shape == "text" or max(p.show, q.show) < 0.2:
             continue
-        if p.ends is None:
-            total += (abs(p.x - q.x) + abs(p.y - q.y)) / 10 + _reshaped(p, q) / 5
+        if p.ends is not None:
+            one, two = _joined(p, a), _joined(q, b)
+            if one is None or two is None:  # drawn in one picture and not in the other, or in neither
+                total += max(p.show if one else 0, q.show if two else 0) * (1 + 3 * (p.thick if one else q.thick) / 10)
+                continue
+            total += max(map(math.dist, one, two)) / 10 + 3 * abs(p.thick - q.thick) / 10
         else:
-            total += 3 * abs(p.thick - q.thick) / 10
+            total += (abs(p.x - q.x) + abs(p.y - q.y)) / 10 + _reshaped(p, q) / 5
         total += abs(p.show - q.show) + (p.mood != q.mood and p.shape == "person")
     return total
 
@@ -1141,7 +1162,7 @@ class PlayBeat(_Strict):
             for text, other in ends:
                 if _drawn_change(end, other) < 1.5:
                     raise ValueError(f"{o.text!r} and {text!r} look the same once words and colours are hidden")
-                if _drawn_change({effect: end[effect]}, other) < 1:
+                if _drawn_change(end, other, only=effect) < 1:
                     raise ValueError(f"{effect} ends the same after {o.text!r} and {text!r}: the choice must show on it")
             ends.append((o.text, end))
         return self
