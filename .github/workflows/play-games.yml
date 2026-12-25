@@ -1,0 +1,51 @@
+name: Play the games
+
+# Plays the games the agent writes for lessons (#242, #246) on the live site, at desktop and phone
+# sizes, and says what broke, how long the game took and what the lesson cost (scripts/play_games.mjs).
+# By hand only: each topic starts one real lesson, which costs a few cents and counts towards the
+# site's limit of new lessons per hour, so at most 4 topics at a time. "saved:<name>" plays an example
+# from evals/golden/scenes for free. It gates nothing: a failed run is a list of things to look at.
+on:
+  workflow_dispatch:
+    inputs:
+      topics:
+        description: "Topics from the home page (ai, psychology, mathematics, ...) or saved:training, separated by spaces"
+        required: true
+        default: "saved:training saved:feedback saved:attention"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-games
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install a browser
+        run: |
+          pip install --quiet "pydantic>=2"
+          npm install --no-save --no-audit --no-fund playwright@1.66.0
+          npx playwright install --with-deps chromium
+      - name: Play
+        env:
+          TOPICS: ${{ inputs.topics }}   # never pasted into the script itself
+        run: |
+          set -f
+          real=$(printf '%s\n' $TOPICS | grep -vc '^saved:' || true)
+          if [ "$real" -gt 4 ]; then echo "::error::At most 4 real topics at a time; got $real."; exit 1; fi
+          node scripts/play_games.mjs https://adaptive-learning-2.fly.dev $TOPICS
+      - name: Attach the screenshots and the games
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: played-games
+          path: played-games/
+          if-no-files-found: ignore
