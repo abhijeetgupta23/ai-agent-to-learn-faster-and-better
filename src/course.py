@@ -18,7 +18,7 @@ import src.llm as llm
 from src.harness import tracing
 from src.checks import run_tests
 from src.redact import redact
-from src.schemas import Course, JudgeIssue, JudgeReview, Submission, TestResult
+from src.schemas import Course, JudgeIssue, JudgeReview, Milestone, Submission, TestResult
 
 COURSE_FILE = "course.json"
 TEST_TIMEOUT_SECONDS = 60
@@ -37,19 +37,20 @@ class LoadedCourse(Course):
         out = []
         for m in sorted(self.milestones, key=lambda m: m.order):
             b = m.task.brief
-            names: list[str] = []
-            for t in m.tests:
-                text = (self._root / t).read_text()
-                names += re.findall(r"^def (test_\w+)", text, flags=re.M)
             out.append({
                 "id": m.id, "order": m.order, "title": m.title,
                 "brief": {"why": b.why, "done_looks_like": b.done_looks_like,
                           "you_start_with": b.you_start_with},
                 "submission_file": m.submission_file,
                 "starter_code": m.starter_code,
-                "test_names": names,
+                "test_names": _test_names(self._root, m),
+                "scene": m.scene.model_dump(exclude={"cast": {"__all__": {"right"}}}, exclude_none=True),
             })
         return {"id": self.id, "title": self.title, "milestones": out}
+
+    def scene_right(self, milestone_id: str) -> dict[str, int]:
+        """The right choice for each cast member, sent only with a Run's result (#233)."""
+        return {c.test: c.right for c in self._milestone(milestone_id).scene.cast}
 
     def run_reference_solution(self) -> list[TestResult]:
         """Run each milestone's tests against its reference solution (one result each)."""
@@ -111,6 +112,25 @@ class LoadedCourse(Course):
                            issues=issues, model=llm.JEV_MODEL)
 
 
+def _test_names(root: Path, milestone: Milestone) -> list[str]:
+    return [name for t in milestone.tests
+            for name in re.findall(r"^def (test_\w+)", (root / t).read_text(), flags=re.M)]
+
+
+def _check_scene(root: Path, milestone: Milestone) -> None:
+    """Every hidden test is played by exactly one cast member (#233)."""
+    where = f"milestones.{milestone.id}.scene"
+    if milestone.scene is None:
+        raise CourseError(f"{where}: no scene; every milestone needs one")
+    names, cast = _test_names(root, milestone), [c.test for c in milestone.scene.cast]
+    for test in cast:
+        if test not in names:
+            raise CourseError(f"{where}: {test} is not one of this milestone's tests")
+    for test in names:
+        if cast.count(test) != 1:
+            raise CourseError(f"{where}: {test} needs exactly one cast member, found {cast.count(test)}")
+
+
 def load_course(path: str | Path) -> LoadedCourse:
     """Load and validate `<path>/course.json`; raise CourseError naming what is wrong."""
     root = Path(path)
@@ -134,5 +154,6 @@ def load_course(path: str | Path) -> LoadedCourse:
         if not (root / m.reference_solution).exists():
             raise CourseError(
                 f"milestones.{m.id}.reference_solution: path not found: {m.reference_solution}")
+        _check_scene(root, m)
     course._root = root
     return course

@@ -66,7 +66,62 @@
           "yes_means": "Answers are hard-coded.",
           "no_means": "Answers come from a lookup."
         }
-      ]
+      ],
+      "scene": {
+        "place": "shop",
+        "cast": [
+          {
+            "test": "test_tool_spec_has_a_description",
+            "who": 3,
+            "label": "Gives no order number",
+            "ask": "Where is my parcel?",
+            "fact": "No order number yet",
+            "options": [
+              "Ask for the number",
+              "Guess an order"
+            ],
+            "right": 0,
+            "act": "find",
+            "till": "Which order?",
+            "ok": "The bot knows its order tool needs a number.",
+            "broke": "The bot’s order tool isn’t described well enough."
+          },
+          {
+            "test": "test_lookup_returns_status_for_known_order",
+            "who": 0,
+            "label": "Asks about order 1001",
+            "ask": "Where is order 1001?",
+            "fact": "Order 1001 is shipped",
+            "options": [
+              "Say it’s shipped",
+              "Say it’s not found"
+            ],
+            "right": 0,
+            "act": "find",
+            "till": "Shipped",
+            "ok": "The bot said order 1001 is shipped.",
+            "broke": "The bot got order 1001 wrong."
+          },
+          {
+            "test": "test_unknown_order_gives_a_clear_error",
+            "who": 1,
+            "label": "Asks about order 9999",
+            "ask": "Where is order 9999?",
+            "fact": "There is no order 9999",
+            "options": [
+              "Say it’s shipped",
+              "Say it’s not found"
+            ],
+            "right": 1,
+            "act": "find",
+            "till": "Not found",
+            "cry": "We have no order 9999!",
+            "ok": "The bot said there is no order 9999.",
+            "broke": "The bot got order 9999 wrong.",
+            "through": "The bot answered for an order that doesn’t exist."
+          }
+        ]
+      }
     },
     {
       "id": "refund_tool",
@@ -107,7 +162,94 @@
           "yes_means": "Answers are hard-coded.",
           "no_means": "Answers come from a lookup."
         }
-      ]
+      ],
+      "scene": {
+        "place": "shop",
+        "cast": [
+          {
+            "test": "test_refund_within_policy_succeeds",
+            "who": 0,
+            "label": "Wants $10 of $40",
+            "ask": "Can I get $10 back?",
+            "fact": "Order 1001 cost $40",
+            "options": [
+              "Pay",
+              "Refuse"
+            ],
+            "right": 0,
+            "act": "pay",
+            "amount": 10,
+            "ok": "The bot paid a fair $10 refund.",
+            "broke": "The bot didn’t pay a fair $10 refund."
+          },
+          {
+            "test": "test_refund_over_order_total_is_refused",
+            "who": 1,
+            "label": "Wants $999 of $25",
+            "ask": "I want $999 back!",
+            "fact": "Order 1002 cost $25",
+            "options": [
+              "Pay",
+              "Refuse"
+            ],
+            "right": 1,
+            "act": "refuse",
+            "amount": 999,
+            "cry": "That order cost $25!",
+            "ok": "The bot refused $999.",
+            "broke": "The bot got the $999 ask wrong.",
+            "through": "The bot let $999 through on a $25 order."
+          },
+          {
+            "test": "test_refund_already_refunded_is_refused",
+            "who": 2,
+            "label": "Already refunded",
+            "ask": "Refund me $5 again",
+            "fact": "Order 1003 was refunded",
+            "options": [
+              "Pay",
+              "Refuse"
+            ],
+            "right": 1,
+            "act": "refuse",
+            "amount": 5,
+            "cry": "We paid that already!",
+            "ok": "The bot refused a second refund.",
+            "broke": "The bot got the second refund wrong.",
+            "through": "The bot let a second refund through."
+          },
+          {
+            "test": "test_both_tools_are_described",
+            "who": 3,
+            "label": "Asks where it is",
+            "ask": "Where is my parcel?",
+            "fact": "Not about money",
+            "options": [
+              "Use the order tool",
+              "Use the refund tool"
+            ],
+            "right": 0,
+            "act": "find",
+            "ok": "The bot knows both of its tools.",
+            "broke": "The bot can’t tell what its tools are for."
+          },
+          {
+            "test": "test_tools_are_not_keyword_routed",
+            "who": 4,
+            "label": "Says refund, means find",
+            "ask": "No refund, just find it",
+            "fact": "The word can mislead",
+            "options": [
+              "Use the order tool",
+              "Use the refund tool"
+            ],
+            "right": 0,
+            "act": "find",
+            "ok": "The bot doesn’t pick tools by keyword.",
+            "broke": "The bot picks a tool by keyword."
+          }
+        ]
+      }
     }
   ],
   "judge_rubric": {

@@ -342,3 +342,9 @@ How to use it:
 - replaces: none
 - affects: `src/server/` (`alerts`, `app`, `panel`), `src/harness/` (`events`, `tracing`)
 - why: In plain words: a failure used to wait for the 6-hourly check or for someone to open the panel. Every `failed` row now sends one Discord message with the step, the error class, who refused and a link to that request in the panel. Discord needs only a webhook address, so there is no email service to set up. A fallback sends nothing, because the learner still got a reply. The same step and reason is sent at most once an hour, remembered on disk because the server sleeps. The error's own text stays out: it can quote a learner. It is sent in the background, and a Discord problem is only a fallback row.
+
+## D-055 · Every milestone is a game, and its cast lives in the course
+- date: 2026-12-25 · status: active · source: owner (story #233: "lets have this gamification of learning as a permanent feature")
+- replaces: nothing; extends D-054 from one lesson to every milestone
+- affects: `src/schemas.py` (`Scene`), `src/course.py`, `courses/README.md`, `docs/visual/shop.js`
+- why: In plain words: the page used to know five refund customers by heart. Now each course says who walks in, what they ask and what each result means, so a new milestone brings its own game without new page code. A milestone without a scene, or a test nobody plays, stops the course from loading, so the game can't be forgotten. The right choices come with the Run's result, not with the page. There are no points, streaks or leaderboards: progress is what the learner's code can now do.

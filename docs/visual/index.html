@@ -3051,7 +3051,7 @@ function showMilestone(i) {
   showGuess(false);
   guessLine = "";
   drawRunChart();
-  shop("show", m.test_names);
+  shop("show", m);
   rememberCourse();
 }
 // Everything but hiding the lesson panes, shared by a new course and a reopened one.
@@ -3280,7 +3280,7 @@ async function runCode() {
         : { name: n, state: runWide ? "idle" : "pass" });
       failed.forEach((msg, n) => { if (!m.test_names.includes(n)) rows.push({ name: n, state: "fail", msg }); });
       setTests(rows, runWide ? "Your code didn't load, so the tests below didn't run." : "");
-      shop("result", rows, { notLoaded: runWide });
+      shop("result", rows, { notLoaded: runWide, right: d.scene_right });
       passing[m.id] = d.tests_passed === d.tests_total && d.tests_total > 0;
       showSubmit();
     }

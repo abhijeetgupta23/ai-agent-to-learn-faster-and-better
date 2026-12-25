@@ -23,9 +23,26 @@ Real courses live in the private repo. This repo holds only the sample `support_
 | `milestones[].starter_code` | Optional. The code the editor opens with: the stub data the brief promises, never a solution |
 | `milestones[].submission_file` | The file name her code is saved as inside the throwaway test folder (e.g. `support_agent.py`) |
 | `milestones[].method_questions[]` | At least one per milestone: `id`, `question`, `wrong_answer` (`yes` or `no`); optional `yes_means`, `no_means` |
+| `milestones[].scene` | Required. The milestone's game: `place` (`shop`) and `cast[]`, one member per test (see below) |
 | `milestones[].task` | `id`, `milestone` (same as the milestone id), `skill_ids[]`, `brief {why, done_looks_like, you_start_with}` |
 | `judge_rubric` | `criteria[]` (at least one) |
 | `walkthrough_questions` | Lists of questions for each kind: `explain`, `change`, `fix` (all three required) |
+
+### scene.cast[]
+
+Each hidden test is one customer. The page plays them after a Run.
+
+| Field | Meaning |
+|---|---|
+| `test` | The test this customer stands for |
+| `who` | Which drawn person, 0 to 4 |
+| `label`, `ask`, `fact` | Name on the card, what they say, and the one fact the learner needs to decide |
+| `options`, `right` | Two things the bot could do, and which is right. `right` stays on the server until a Run |
+| `act` | What a right bot does: `pay`, `refuse` or `find` |
+| `amount` | Dollars. Required for `pay` and `refuse` |
+| `ok`, `broke` | A plain sentence for a pass and for a failure |
+| `through` | Optional. Used only when the test reports the code did not refuse (`DID NOT RAISE`). Not allowed on `pay` |
+| `cry`, `till` | Optional. What the owner says when it goes through, and the till's words when the bot is right |
 
 `tests` and `reference_solution` are paths relative to the course folder. Unknown fields are rejected.
 
@@ -38,6 +55,7 @@ Real courses live in the private repo. This repo holds only the sample `support_
 | `task.milestone` equals the milestone id; every `skill_ids` entry exists | the milestone |
 | Milestone `order` runs 1..n with no gaps | `order` |
 | Every walkthrough kind has questions | the kind |
+| Every milestone has a `scene`, and each test has exactly one cast member | `milestones.<id>.scene` |
 | Every tests file and reference path exists | `milestones.<id>.tests` or `.reference_solution` |
 
 All failures raise `CourseError` with a message naming the field.

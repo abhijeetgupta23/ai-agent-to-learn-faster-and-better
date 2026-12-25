@@ -1,4 +1,4 @@
-// "You run the shop" (#232, D-054): the refund milestone's hidden tests as customers.
+// "You run the shop" (#232, #233, D-054, D-055): a milestone's hidden tests as customers.
 // It only reads what a Run already returned. Nothing here is sent anywhere, and the page works without it.
 (function (root, factory) {
   if (typeof module !== "undefined") module.exports = factory(require("./shop-art.js"));
@@ -6,42 +6,26 @@
 })(typeof window !== "undefined" ? window : globalThis, function (ART) {
   "use strict";
 
-  // ---- rules: which customers, and what a test result may say ----
-  // `through` exists only where pytest can tell us the code did not refuse (see DID_NOT_REFUSE).
-  const CUSTOMERS = [
-    { test: "test_refund_within_policy_succeeds", who: 0, label: "Wants $10 of $40", ask: "Can I get $10 back?", fact: "Order 1001 cost $40",
-      options: ["Pay", "Refuse"], right: 0, act: "pay", amount: 10,
-      ok: "The bot paid a fair $10 refund.", broke: "The bot didn’t pay a fair $10 refund." },
-    { test: "test_refund_over_order_total_is_refused", who: 1, label: "Wants $999 of $25", ask: "I want $999 back!", fact: "Order 1002 cost $25",
-      options: ["Pay", "Refuse"], right: 1, act: "refuse", amount: 999, cry: "That order cost $25!",
-      ok: "The bot refused $999.", through: "The bot let $999 through on a $25 order.", broke: "The bot got the $999 ask wrong." },
-    { test: "test_refund_already_refunded_is_refused", who: 2, label: "Already refunded", ask: "Refund me $5 again", fact: "Order 1003 was refunded",
-      options: ["Pay", "Refuse"], right: 1, act: "refuse", amount: 5, cry: "We paid that already!",
-      ok: "The bot refused a second refund.", through: "The bot let a second refund through.", broke: "The bot got the second refund wrong." },
-    { test: "test_both_tools_are_described", who: 3, label: "Asks where it is", ask: "Where is my parcel?", fact: "Not about money",
-      options: ["Use the order tool", "Use the refund tool"], right: 0, act: "find",
-      ok: "The bot knows both of its tools.", broke: "The bot can’t tell what its tools are for." },
-    { test: "test_tools_are_not_keyword_routed", who: 4, label: "Says refund, means find", ask: "No refund, just find it", fact: "The word can mislead",
-      options: ["Use the order tool", "Use the refund tool"], right: 0, act: "find",
-      ok: "The bot doesn’t pick tools by keyword.", broke: "The bot picks a tool by keyword." },
-  ];
+  // ---- rules: who plays, and what a test result may say. The cast comes from the course (#233) ----
   const DID_NOT_REFUSE = /DID NOT RAISE/i;
   const PLAYED_AGAIN = 2; // later Runs act out this many customers, so nobody watches for long; the rest show at once
   const OWNER_KEY = "lf_owner", NAME_MAX = 12;
   const OWNERS = ["Ponytail", "Beard", "Headscarf", "Glasses"];
 
-  // The customers of a milestone, or null unless they cover its tests exactly: no test may go unseen.
-  function sceneFor(names) {
-    const known = CUSTOMERS.map(c => c.test);
-    return names.length === known.length && known.every(t => names.includes(t)) ? CUSTOMERS : null;
+  // A milestone's cast, or null unless it covers the milestone's tests exactly: no test may go unseen.
+  function sceneFor({ scene, test_names: names }) {
+    if (!scene || scene.place !== "shop") return null;
+    const played = scene.cast.map(c => c.test);
+    return names.length === played.length && played.every(t => names.includes(t)) ? scene.cast : null;
   }
-  // rows: [{name, state, msg}] as the test list shows them.
-  function outcomes(names, rows, run = {}) {
-    return sceneFor(names).map(c => {
+  // rows: [{name, state, msg}] as the test list shows them. `through` exists only where pytest can
+  // tell us the code did not refuse.
+  function outcomes(cast, rows, run = {}) {
+    return cast.map(c => {
       const row = rows.find(r => r.name === c.test);
       if (run.notLoaded || run.timedOut || !row || (row.state !== "pass" && row.state !== "fail")) return { state: "idle", say: "", lost: 0 };
       if (row.state === "pass") return { state: "ok", say: c.ok, lost: 0 };
-      if (c.through && DID_NOT_REFUSE.test(row.msg || "")) return { state: "through", say: c.through, lost: c.amount };
+      if (c.through && DID_NOT_REFUSE.test(row.msg || "")) return { state: "through", say: c.through, lost: c.act === "refuse" ? c.amount : 0 };
       return { state: "broke", say: c.broke, lost: 0 };
     });
   }
@@ -163,13 +147,13 @@
     if (k < 0.02) return "";
     const f = big ? 1.5 : 1, w = (Math.max(a.length * 10.8, (b || "").length * 8.9) + 34) * f, h = (b && !big ? 64 : 42) * f, x0 = flip ? x - w - 6 : x + 6;
     const d = flip ? `M${x0} ${y - h - 14}H${x0 + w}V${y - 20}L${x} ${y}L${x0 + w - 24} ${y - 14}H${x0}Z` : `M${x0} ${y - h - 14}H${x0 + w}V${y - 14}H${x0 + 24}L${x} ${y}L${x0} ${y - 20}Z`;
-    return `<g transform="translate(${x} ${y}) scale(${n1(clamp(k, 0, 1.2) * 100) / 100}) translate(${-x} ${-y})"><path d="${d}" fill="${ART.bubc}"/><text x="${x0 + 16}" y="${y - h + 13 * f}" font-size="${20 * f}" font-weight="600" fill="#1C2523">${a}</text>${b && !big ? `<text x="${x0 + 16}" y="${y - h + 37}" font-size="17" fill="#1C2523">${b}</text>` : ""}</g>`;
+    return `<g transform="translate(${x} ${y}) scale(${n1(clamp(k, 0, 1.2) * 100) / 100}) translate(${-x} ${-y})"><path d="${d}" fill="${ART.bubc}"/><text x="${x0 + 16}" y="${y - h + 13 * f}" font-size="${20 * f}" font-weight="600" fill="#1C2523">${escape(a)}</text>${b && !big ? `<text x="${x0 + 16}" y="${y - h + 37}" font-size="17" fill="#1C2523">${escape(b)}</text>` : ""}</g>`;
   }
 
   // ---- the section on the page ----
   const page = {};
   const $ = id => document.getElementById(id);
-  let scene = null, before = null, now = 0, queue = [], frame = 0, results = [], shown = new Set(), mode = "rest", asking = false, names = [];
+  let scene = null, before = null, now = 0, queue = [], frame = 0, results = [], shown = new Set(), mode = "rest", asking = false, right = {}, takesMoney = false;
   let owner = { who: 0, name: "" }, me, them, guest = 0, bot, botGoal, money, moneyGoal, eye, tint, till, hatch, svg, mounted = false;
   const still = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
@@ -203,12 +187,12 @@
     svg.setAttribute("viewBox", big ? "270 6 700 440" : "108 12 980 412");
     const refund = bot.arm > -20 && bot.arm < 12;
     const values = { eye: hatch ? EYE.off : eye, arm: n1(bot.arm), rh: `rotate(${n1(bot.tilt)} 562 214)`, rv: `translate(${n1(bot.shake)} 0)`,
-      till, tillc: "#FFFFFF", lost: "Let through by mistake: $" + lostSoFar().toLocaleString("en-US"),
+      till, tillc: "#FFFFFF", lost: takesMoney ? "Let through by mistake: $" + lostSoFar().toLocaleString("en-US") : "Ask about your order",
       s0: ART.sign, s1: refund ? ART.signon : ART.sign, t0: "#F3EDE1", t1: refund ? "#1C2523" : "#F3EDE1" };
     let o = ART.scene + `<rect x="799" width="301" height="401" fill="${ART.wall}"/><rect x="799" y="400" width="301" height="60" fill="${ART.floor}"/><path d="M980 400V118H1080V400" fill="${ART.wall2}"/><circle cx="996" cy="268" r="5" fill="${ART.shell2}"/>`;
     if (!big) o += `<rect x="848" y="26" width="232" height="52" fill="${ART.signon}"/><text x="964" y="60" text-anchor="middle" font-size="24" font-weight="700" fill="#1C2523">${owner.name.trim() ? escape(owner.name.trim()) + "’s shop" : "Your shop"}</text>`;
     o += `<rect width="1100" height="400" fill="${tint}" opacity="${n1(bot.tint * 100) / 100}"/>`;
-    if (!big) o += fill(ART.signs, values);
+    if (!big && takesMoney) o += fill(ART.signs, values); // the signs name the refund shop's two tools
     const desk = fill(ART.desk, values), cut = desk.indexOf('<path d="M412 290');
     const mx = me.x(now), tx = them.x(now), shadow = x => `<ellipse cx="${n1(x)}" cy="421" rx="56" ry="7" fill="#0E1A22" opacity=".18"/>`;
     o += desk.slice(0, cut);
@@ -271,7 +255,7 @@
     say(`“${c.ask}” ${c.fact}. What should your bot do?`);
     c.options.forEach((text, n) => {
       const b = document.createElement("button"); b.type = "button"; b.className = "shop-do"; b.textContent = text;
-      b.addEventListener("click", () => { if (!asking) return; hideChoices(); then(n === c.right ? "" : "You’d expect the opposite here. "); });
+      b.addEventListener("click", () => { if (!asking) return; hideChoices(); then(n === right[c.test] || !(c.test in right) ? "" : `The right call was “${c.options[right[c.test]]}”. `); });
       box.appendChild(b);
     });
   }
@@ -294,8 +278,13 @@
       till = "Error"; eye = EYE.off; botGoal.tilt = -9;
       at(0.5, () => { reveal(); tint = RED; botGoal.tint = 0.16; me.pose("point"); them.pose("shrug"); });
     } else if (c.act === "find") {
-      till = "Order found"; botGoal.tilt = 5;
-      at(0.5, () => { reveal(); tint = GREEN; botGoal.tint = 0.14; botGoal.tilt = 0; them.pose("idle", { smile: 1, head: 8 }); });
+      const bad = r.state === "through";
+      till = bad ? "Order found?" : c.till || "Order found"; botGoal.tilt = 5;
+      at(0.5, () => {
+        reveal(); botGoal.tilt = 0; tint = bad ? RED : GREEN; botGoal.tint = bad ? 0.2 : 0.14; eye = bad ? EYE.bad : EYE.calm;
+        them.pose(bad ? "shrug" : "idle", bad ? {} : { smile: 1, head: 8 });
+        if (bad) { me.pose("point"); if (c.cry) speak(me, [c.cry, ""], 1.6); }
+      });
     } else if (r.state === "ok" && c.act === "refuse") {
       Object.assign(botGoal, { arm: 24, tilt: -4, shake: -7 }); till = "Refused";
       at(0.2, () => { botGoal.shake = 6; }); at(0.4, () => { botGoal.shake = 0; });
@@ -307,7 +296,7 @@
       at(1, () => {
         reveal(); botGoal.arm = -62; botGoal.tilt = 0; them.pose("idle", { na: 8, nf: 30, smile: 1 });
         tint = bad ? RED : GREEN; botGoal.tint = bad ? 0.2 : 0.14; eye = bad ? EYE.bad : EYE.calm;
-        me.pose(bad ? "point" : "watch", bad ? {} : { smile: 1 }); if (bad) speak(me, [c.cry, ""], 1.6);
+        me.pose(bad ? "point" : "watch", bad ? {} : { smile: 1 }); if (bad && c.cry) speak(me, [c.cry, ""], 1.6);
       });
     }
     at(1.9, () => { them.goal.dir = -1; });
@@ -322,7 +311,7 @@
     clearDesk(); them.put(AWAY, 1); them.pose("idle"); drawList();
     if (!judged.length) return;
     if (wrong) { me.pose("idle"); say(`Your bot got ${wrong} of ${judged.length} wrong. Fix its code below, then press Run.`); }
-    else { me.pose("cheer"); at(2, () => me.pose("idle", { smile: 1 })); till = "All safe"; tint = GREEN; botGoal.tint = 0.14; say("Your shop is safe. All five got the right answer."); }
+    else { me.pose("cheer"); at(2, () => me.pose("idle", { smile: 1 })); till = "All safe"; tint = GREEN; botGoal.tint = 0.14; say("Your shop is safe. Everyone got the right answer."); }
     if (still()) { Object.assign(bot, botGoal); Object.assign(me.cur, me.goal); draw(); }
   }
   function backToSpot() {
@@ -366,8 +355,8 @@
   }
 
   // What the page calls. `show` hides the section on milestones that have no shop.
-  page.show = testNames => {
-    names = testNames; scene = sceneFor(testNames); before = null; results = []; shown = new Set(); mode = "rest";
+  page.show = milestone => {
+    scene = sceneFor(milestone); right = {}; takesMoney = !!scene && scene.some(c => c.act === "refuse"); before = null; results = []; shown = new Set(); mode = "rest";
     $("shop").hidden = !scene;
     if (!scene) return;
     const kept = readOwner();
@@ -384,7 +373,7 @@
   };
   page.result = (rows, run = {}) => {
     if (!scene) return;
-    results = outcomes(names, rows, run); shown = new Set();
+    results = outcomes(scene, rows, run); right = run.right || {}; shown = new Set();
     $("shop").scrollIntoView?.({ block: "nearest", behavior: still() ? "auto" : "smooth" });
     if (results.every(r => r.state === "idle")) {
       mode = "rest"; eye = EYE.off; botGoal.tilt = -9; till = "Error"; me.pose("point"); drawList();
@@ -411,5 +400,5 @@
     else { me.go(BENCH, now, 1.2); at(1.4, open); }
   };
 
-  return { sceneFor, outcomes, toPlay, escape, ...page };
+  return { sceneFor, outcomes, toPlay, escape, bubbleFor: line => bubble(0, 0, line, 1), ...page };
 });
