@@ -366,3 +366,9 @@ How to use it:
 - replaces: nothing; extends D-054 and D-057
 - affects: `docs/visual/shop.js`
 - why: In plain words: on the first Run you say Pay or Refuse, and the shop used to play the same scene either way, with only the words changing. Now your call is acted out first: a wrong Pay hands over the money, a wrong Refuse sends someone away unpaid, and any other wrong answer leaves them without help. Then the desk resets and the bot does what your code says. The sign "Let through by mistake" still counts only the code. A right call is a short nod, so only mistakes take longer to watch (about three seconds). The stage's shape now follows its framing, because narrow desktop windows were cutting off heads and speech bubbles.
+
+## D-061 · A game may arrive 45 seconds after its lesson, and a missing one says why
+- date: 2026-12-25 · status: active · source: first live run of the games, story #250
+- replaces: the 20-second wait in the lesson turn
+- affects: `src/agent/autonomous.py`, `src/tools/play.py`, `docs/visual/play.js`, `docs/visual/play-stages.js`
+- why: In plain words: in the first live run, games took 96 to 120 seconds to write and lessons 79 to 133, so the quickest lesson got no game. Reading a lesson takes longer than 45 seconds, so a game that arrives a little late is still useful. When none comes, the reason travels with the lesson, so nobody has to guess whether it was slow or refused. The model is also told what each drawn person looks like and writes names or "they", because it had called a bearded person "she".

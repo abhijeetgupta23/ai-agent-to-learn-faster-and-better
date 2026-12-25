@@ -1,0 +1,115 @@
+{
+ "title": "You check a proof before it goes out",
+ "role": "You are helping Priya check a claim before she writes it up for class.",
+ "place": "classroom",
+ "beats": [
+  {
+   "who": 0,
+   "name": "Priya",
+   "says": "Three pairs worked, so it must always be true, right?",
+   "situation": "Priya is writing up a claim: adding two odd numbers always gives an even number. She checked 3+5, 7+9 and 1+11, and all three came out even.",
+   "stage": {
+    "kind": "bridge",
+    "steps": [
+     "Odd is 2k+1",
+     "Add the forms",
+     "Factor out 2",
+     "So it is even"
+    ]
+   },
+   "options": [
+    {
+     "text": "Accept it, three pairs worked",
+     "right": false,
+     "after": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "happens": "Three pairs only cover three cases. Odd numbers never run out, so nothing about the rest is shown. The chain has no links at all."
+    },
+    {
+     "text": "Try a hundred more pairs",
+     "right": false,
+     "after": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "happens": "A hundred pairs still only cover the pairs you picked. Only the first link, what odd means, is in place. The rest of the chain is missing."
+    },
+    {
+     "text": "Write the steps from what odd means",
+     "right": true,
+     "after": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "happens": "Each link follows from the one before, starting from what odd means. Every odd number is covered, so nothing has to be taken on trust."
+    }
+   ]
+  },
+  {
+   "who": 0,
+   "name": "Priya",
+   "says": "My lines look fine, but I'm unsure about two of them.",
+   "situation": "Priya's proof has three lines. Line 1 uses what odd means. Line 2 assumes the claim is already true. Line 3 says it fits the three pairs she tried.",
+   "stage": {
+    "kind": "gate",
+    "gate": "Proof check",
+    "store": "Her proof",
+    "items": [
+     {
+      "name": "Definition",
+      "harmful": false
+     },
+     {
+      "name": "Assumes claim",
+      "harmful": true
+     },
+     {
+      "name": "Three pairs",
+      "harmful": true
+     }
+    ]
+   },
+   "options": [
+    {
+     "text": "Let all three lines through",
+     "right": false,
+     "after": [
+      1,
+      1,
+      1
+     ],
+     "happens": "Line 2 assumes the very claim being proved, and line 3 only fits examples. Harmful lines got through and the proof is wrecked."
+    },
+    {
+     "text": "Stop the two bad lines",
+     "right": true,
+     "after": [
+      1,
+      0,
+      0
+     ],
+     "happens": "Line 1 follows from what odd means, so it can stay. Lines 2 and 3 can't be used: one assumes the claim, the other only fits examples."
+    },
+    {
+     "text": "Stop only the claim line",
+     "right": false,
+     "after": [
+      1,
+      0,
+      1
+     ],
+     "happens": "Line 3 still gets through. Fitting three pairs is not a proof, so the chain is still broken."
+    }
+   ]
+  }
+ ],
+ "ending": "A proof is a chain of steps from agreed starting points, and every single step must be valid. A few good examples can suggest a claim is true, but they cannot prove it."
+}

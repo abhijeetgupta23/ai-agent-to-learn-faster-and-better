@@ -6,6 +6,7 @@ Offline: the model is faked. `docs/visual/play.js` runs in Node for its rules.
 import copy
 import contextlib
 import json
+import re
 import subprocess
 import threading
 import time
@@ -374,8 +375,10 @@ def test_the_reason_for_a_missing_scene_is_logged(monkeypatch, caplog):
     def fail(*a, **kw):
         raise RuntimeError("model down")
     monkeypatch.setattr(play_tool, "complete_json", fail)
+    why = []
     with caplog.at_level("WARNING"):
-        assert play_tool.write_play(STEP, CONCEPT, LEARNER) is None
+        assert play_tool.write_play(STEP, CONCEPT, LEARNER, why=why) is None
+    assert why == ["failed: RuntimeError"]
     assert "RuntimeError" in caplog.text
 
 
@@ -386,6 +389,8 @@ def teach(monkeypatch):
         def write(*a, **kw):
             time.sleep(play_wait)
             cost.record("claude-haiku-5-5", {"input_tokens": 1_000_000})
+            if not play:
+                a[-1].append("refused: too long")
             return Play.model_validate(play) if play else None
 
         def lesson(*a, **kw):
@@ -414,11 +419,18 @@ def test_a_slow_game_never_holds_the_lesson_back(teach):
 
 def test_a_game_that_never_comes_does_not_hold_the_turn_open(teach, monkeypatch):
     monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.05)
-    assert [t for t, _ in teach(play_wait=0.5)] == ["artifact"]
+    assert [t for t, _ in teach(play_wait=0.5)] == ["artifact", "no_play"]
 
 
-def test_no_game_means_a_lesson_without_one(teach):
-    assert [t for t, _ in teach(play=None)] == ["artifact"]
+def test_no_game_means_a_lesson_without_one_and_a_reason_why(teach):
+    events = teach(play=None, lesson_wait=0.1)
+    assert [t for t, _ in events] == ["no_play", "artifact"]
+    assert events[0][1] == {"step_number": 1, "why": ["refused: too long"]}
+
+
+def test_a_late_game_says_it_was_late(teach, monkeypatch):
+    monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.05)
+    assert teach(play_wait=0.5)[-1][1]["why"] == ["not ready 0.05 s after the lesson"]
 
 
 def test_the_games_cost_counts_in_the_session(teach):
@@ -440,7 +452,7 @@ def test_a_game_that_outlives_its_turn_is_charged_to_the_session_and_given_up(te
         charged = meter.total_usd  # what the session is told when its turn closes
     assert charged == pytest.approx(worst) and worst > 0
     time.sleep(0.5)
-    assert [t for t, _ in events] == ["artifact"]  # and it never turns up in a closed turn
+    assert [t for t, _ in events] == ["artifact", "no_play"]  # and it never turns up in a closed turn
 
 
 def test_a_failed_lesson_does_not_wait_for_its_game_but_still_pays_for_it(teach):
@@ -610,3 +622,19 @@ def test_a_turn_that_fails_still_counts_what_it_spent(monkeypatch, tmp_path):
     assert "event: error" in client.post("/agent/sessions/s1/respond_stream", json={"correct": False}).text
     spent = cost.usd_for({"input_tokens": 1_000_000}, "claude-haiku-5-5")
     assert server.STORE["s1"]["cost_usd"] == pytest.approx(before + spent)
+
+
+# ---- found by the first live games (#250) ----
+@pytest.mark.parametrize("through", [[1, 1, 0], [1, 1, 1]])
+def test_harmful_things_that_get_through_never_cover_each_other(through):
+    names = ["Alpha", "Beta", "Gamma"]
+    stage = {"kind": "gate", "gate": "Check", "store": "Store", "items": [{"name": n, "harmful": True} for n in names]}
+    drawn = play_js(f"Stages.draw({json.dumps(stage)}, [false, false, false], {json.dumps(through)}, 1)")
+    spots = {n: tuple(map(float, re.search(rf'translate\(([-\d.]+) ([-\d.]+)\)[^<]*<rect[^>]*/><text[^>]*>{n}<', drawn.replace("\\n", "")).groups()))
+             for n, t in zip(names, through) if t}
+    ys = sorted(y for _, y in spots.values())
+    assert all(b - a >= 40 for a, b in zip(ys, ys[1:]))
+
+
+def test_the_agent_knows_what_each_drawn_person_looks_like():
+    assert "black beard" in play_tool.PLAY_SYSTEM and "never he or she" in play_tool.PLAY_SYSTEM

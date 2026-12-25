@@ -45,11 +45,12 @@ async function writtenFor(browser, topic, problems) {
     if (!(await page.evaluate((t) => DOMAINS.some((d) => d.id === t), topic))) throw new Error(`no topic called ${topic} on the home page`);
     // The page hands every event of the lesson to dispatch(); listen there.
     await page.evaluate(() => {
-      window.seen = { play: null, playAt: 0, lessonAt: 0, cost: null, error: "" };
+      window.seen = { play: null, playAt: 0, lessonAt: 0, cost: null, error: "", why: "" };
       const t0 = Date.now(), before = window.dispatch;
       window.dispatch = (event, p) => {
         if (event === "play" && !seen.play) { seen.play = p.play; seen.playAt = Date.now() - t0; }
-        if (event === "error") seen.error = String(p.message || p.detail || "no reason given").slice(0, 200); // after a game, this changes nothing else on the page
+        if (event === "error") seen.error = `${p.type || "Error"}: ${p.message || p.detail || "no reason given"}`.slice(0, 200); // after a game, this changes nothing else on the page
+        if (event === "no_play") seen.why = (p.why || []).join("; ").slice(0, 900);
         if (p && p.cost) seen.cost = p.cost.session_usd;
         if (event === "artifact" && !seen.lessonAt) seen.lessonAt = Date.now() - t0;
         return before(event, p);
@@ -155,7 +156,7 @@ await Promise.all(topics.map(async (topic, i) => {
     if (play) {
       await writeFile(`${OUT}/${name}.json`, JSON.stringify(play, null, 1));
       await Promise.all(SIZES.map((size) => playAt(browser, size, name, play, problems)));
-    } else problems.push("no game came with the lesson");
+    } else problems.push(`no game came with the lesson: ${seen.why || "no reason given"}`);
   } catch (e) { problems.push(e.message.split("\n")[0]); }
   rows.push({ topic, play, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
 }));
