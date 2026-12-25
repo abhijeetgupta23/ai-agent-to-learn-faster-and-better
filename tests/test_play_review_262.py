@@ -110,6 +110,14 @@ def test_no_new_step_starts_once_the_lesson_stopped_waiting(make, ends_in, last)
     assert labels(steps)[-1] == last
 
 
+def test_a_lesson_that_already_failed_pays_for_no_plan(make):
+    """Codex, PR 263: the plan was still bought when the lesson had failed before the game began."""
+    stop = threading.Event()
+    stop.set()
+    game, steps, _ = make(stop=stop)
+    assert game is None and steps == []
+
+
 def test_a_late_game_is_charged_for_its_dearest_step():
     model, usage = play_review.worst_step()
     assert cost.usd_for(usage, model) == max(cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL),

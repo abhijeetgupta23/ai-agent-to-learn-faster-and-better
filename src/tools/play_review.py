@@ -161,6 +161,8 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
     something false does, if it can't be put right.
     """
     stop, why = stop or threading.Event(), [] if why is None else why
+    if stop.is_set():
+        return None
     about = play_tool.brief(step, concept, learner, source_context)
     plan = plan_play(about)
     play = play_tool.write_play(step, concept, learner, source_context, seen, stop, why, plan)
