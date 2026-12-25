@@ -385,8 +385,8 @@ def test_the_reason_for_a_missing_scene_is_logged(monkeypatch, caplog):
 # ---- beside the lesson ----
 @pytest.fixture
 def teach(monkeypatch):
-    def go(play_wait=0.0, lesson_wait=0.0, play=ML, lesson_error=None):
-        def write(*a, **kw):
+    def go(play_wait=0.0, lesson_wait=0.0, play=ML, lesson_error=None, write=None):
+        def slow(*a, **kw):
             time.sleep(play_wait)
             cost.record("claude-haiku-5-5", {"input_tokens": 1_000_000})
             if not play:
@@ -398,7 +398,7 @@ def teach(monkeypatch):
             if lesson_error:
                 raise lesson_error
             return ReadingArtifact(title="T", body="B", key_takeaways=[])
-        monkeypatch.setattr(autonomous, "write_play", write)
+        monkeypatch.setattr(autonomous, "write_play", write or slow)
         monkeypatch.setattr(autonomous, "generate_artifact", lesson)
         monkeypatch.setattr("src.tools.charts.chart_data_url", lambda *a, **k: None)
         events, state = [], {"learner": LEARNER, "graph": GRAPH}
@@ -638,3 +638,19 @@ def test_harmful_things_that_get_through_never_cover_each_other(through):
 
 def test_the_agent_knows_what_each_drawn_person_looks_like():
     assert "black beard" in play_tool.PLAY_SYSTEM and "never he or she" in play_tool.PLAY_SYSTEM
+
+
+# ---- scenes that differ (#252) ----
+@pytest.mark.parametrize("stage, wrong, right", [(BRIDGE, [1, 0, 0], [1, 1, 1]), (GATE, [1, 1], [0, 1])], ids=["bridge", "gate"])
+def test_a_game_never_shows_the_same_fall_or_crash_twice(stage, wrong, right):
+    with pytest.raises(ValueError, match="use it once"):
+        Play.model_validate(broken(lambda s: s.update(beats=[beat(stage, wrong, right), beat(stage, wrong, right)])))
+    Play.model_validate(broken(lambda s: s["beats"].__setitem__(1, beat(stage, wrong, right))))
+
+
+def test_a_game_that_took_a_second_try_says_why_the_first_was_refused(teach):
+    def write(*a):
+        a[-1].append("refused: two labels touch")
+        return Play.model_validate(ML)
+    events = teach(write=write)
+    assert next(p for t, p in events if t == "play")["refused"] == ["refused: two labels touch"]

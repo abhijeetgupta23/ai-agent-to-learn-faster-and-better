@@ -1194,6 +1194,10 @@ class Play(_Strict):
             shown = " | ".join(_bare(t) for t in (self.title, self.role, beat.says, beat.situation))
             if right in shown:
                 raise ValueError(f"the text before the choice gives away the right option {right!r}")
+        kinds = [beat.stage.kind for beat in self.beats]
+        for kind in ("bridge", "gate"):  # the same fall or the same crash twice is one scene with new words
+            if kinds.count(kind) > 1:
+                raise ValueError(f"{kind} is used {kinds.count(kind)} times: use it once, and show the other beat another way")
         looks: dict[str, int] = {}
         for beat in self.beats:  # someone who comes back looks the same
             beat.who = looks.setdefault(_bare(beat.name), beat.who)

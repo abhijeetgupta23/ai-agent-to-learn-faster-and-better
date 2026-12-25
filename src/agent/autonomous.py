@@ -245,7 +245,8 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
         play = write_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why)
         if play is not None and not stop.is_set():
             state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
-            emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json")})
+            emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"),
+                          **({"refused": why} if why else {})})
         elif play is None and not stop.is_set():
             emit("no_play", {"step_number": step.step_number, "why": why})
 
