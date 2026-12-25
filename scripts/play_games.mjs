@@ -48,7 +48,7 @@ async function writtenFor(browser, topic, problems) {
       window.seen = { play: null, playAt: 0, lessonAt: 0, cost: null, error: "", why: "" };
       const t0 = Date.now(), before = window.dispatch;
       window.dispatch = (event, p) => {
-        if (event === "play" && !seen.play) { seen.play = p.play; seen.playAt = Date.now() - t0; }
+        if (event === "play" && !seen.play) { seen.play = p.play; seen.why = (p.refused || []).join("; ").slice(0, 900); seen.playAt = Date.now() - t0; }
         if (event === "error") seen.error = `${p.type || "Error"}: ${p.message || p.detail || "no reason given"}`.slice(0, 200); // after a game, this changes nothing else on the page
         if (event === "no_play") seen.why = (p.why || []).join("; ").slice(0, 900);
         if (p && p.cost) seen.cost = p.cost.session_usd;
@@ -158,7 +158,7 @@ await Promise.all(topics.map(async (topic, i) => {
       await Promise.all(SIZES.map((size) => playAt(browser, size, name, play, problems)));
     } else problems.push(`no game came with the lesson: ${seen.why || "no reason given"}`);
   } catch (e) { problems.push(e.message.split("\n")[0]); }
-  rows.push({ topic, play, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
+  rows.push({ topic, play, why: seen.why || "", problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
 }));
 await browser.close();
 
@@ -168,6 +168,7 @@ const table = ["| Topic | Game | Stages | Game after | Lesson after | Lesson cos
   ...rows.map((r) => `| ${r.topic} | ${r.play ? r.play.title : "none"} | ${r.play ? r.play.beats.map((b) => b.stage.kind).join(", ") : "–"} | ${or(r.game)} | ${or(r.lesson)} | ${or(r.cost, "$")} | ${r.problems.length} |`)].join("\n");
 for (const r of rows) {
   if (r.play && !r.topic.startsWith("saved:")) console.log(`GAME ${r.topic} ${JSON.stringify(r.play)}`);
+  if (r.play && r.why) console.log(`NOTE ${r.topic}: this game was a second try: ${r.why}`);
   r.problems.forEach((p) => console.log(`PROBLEM ${r.topic}: ${p}`));
 }
 console.log("\n" + table);

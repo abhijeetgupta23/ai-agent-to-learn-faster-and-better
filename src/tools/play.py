@@ -38,8 +38,9 @@ says which part matches which.
 The decision must move the thing the lesson is about. With every word hidden, someone watching should
 still see what the choice caused. So first decide what kind of change the lesson is about: does something
 build up, drain, get blocked, leak, spread, split, mix, drift away, get pushed out, settle? Then choose
-the stage whose movement IS that change. Draw your own picture (drawn) when the idea has a shape of its
-own; use a ready-made stage when one already moves exactly that way.
+the stage whose movement IS that change. When the lesson's own thing can be put on paper (a text cut into
+pieces, a table, a graph, code, a sum, a timeline), at least one beat draws that thing (drawn). Use a
+ready-made stage when one already moves exactly that way.
 
 Ready-made stages:
 - piles: things move between places. Mixing, sorting, splitting, sharing out.
@@ -52,8 +53,8 @@ Ready-made stages:
   for each item. A harmful one that gets through wrecks the store. No start.
 - levels: amounts rise and fall. Trade-offs, scores, budgets, energy.
   names (2 or 3), start and after: a number 0 to 10 for each.
-- bridge: steps the learner walks over in order, falling where one is missing. Procedures, order,
-  prerequisites. steps (3 or 4, first one first), after: 1 laid or 0 missing for each step. The right
+- bridge: steps the learner walks over in order, falling where one is missing. Only for a job someone really
+  carries out step by step in one order; never for reasons, a proof, a sum or an argument. steps (3 or 4, first one first), after: 1 laid or 0 missing for each step. The right
   option lays all of them. No start.
 - bond: how close the other person stands and how. Feedback, negotiation, trust, listening.
   start and after: {"distance": 1 close to 5 walked away, "mood": open, happy, thinking, closed, angry
@@ -117,7 +118,8 @@ Write:
     game, write their name or "they", never he or she.
   - says: at most 8 words, in their own voice.
   - situation: one sentence with the facts needed to decide. Never say which choice is right.
-  - stage: as above. Names on it are 1 or 2 short words.
+  - stage: as above. Names on it are 1 or 2 short words, and they are this story's own words. At most one
+    bridge and one gate in a game.
   - options: 2 or 3 things the learner could do, at most 6 words each and about the same length.
     Exactly one is right. The others are what a sensible person who hasn't learned this yet would do,
     never silly.
