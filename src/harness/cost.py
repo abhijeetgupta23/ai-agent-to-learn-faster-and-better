@@ -114,6 +114,15 @@ def use_meter(m: CostMeter):
         _active_meters.reset(token)
 
 
+def reserve(model: str, usage: dict) -> None:
+    """Charge the running session, not the day, for a call that will finish after the turn has closed.
+
+    Its real cost still reaches the daily total through `record` when it ends.
+    """
+    for m in _active_meters.get():
+        m.add(usd_for(usage, model))
+
+
 @contextmanager
 def meter():
     """Accumulate the cost of LLM calls made inside this block."""

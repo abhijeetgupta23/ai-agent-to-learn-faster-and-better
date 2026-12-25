@@ -333,6 +333,53 @@ def test_a_failed_lesson_still_reports_its_own_error(teach):
         teach(lesson_error=RuntimeError("lesson"))
 
 
+def test_a_game_that_outlives_its_turn_is_charged_to_the_session_and_given_up(teach, monkeypatch):
+    monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.05)
+    worst = cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)
+    with cost.meter() as meter:
+        events = teach(play_wait=0.4)
+        charged = meter.total_usd  # what the session is told when its turn closes
+    assert charged == pytest.approx(worst) and worst > 0
+    time.sleep(0.5)
+    assert [t for t, _ in events] == ["artifact"]  # and it never turns up in a closed turn
+
+
+def test_a_failed_lesson_does_not_wait_for_its_game_but_still_pays_for_it(teach):
+    started = time.monotonic()
+    with cost.meter() as meter, pytest.raises(RuntimeError):
+        teach(play_wait=1.0, lesson_error=RuntimeError("lesson"))
+    assert time.monotonic() - started < 0.8
+    assert meter.total_usd > 0
+
+
+def test_a_given_up_game_starts_no_new_paid_try(monkeypatch):
+    stop, calls = threading.Event(), []
+
+    def fake(system, user, schema, **kw):
+        calls.append(kw["label"])
+        stop.set()
+        raise ValueError("refused")
+    monkeypatch.setattr(play_tool, "complete_json", fake)
+    assert play_tool.write_play(STEP, CONCEPT, LEARNER, stop=stop) is None
+    assert calls == ["generate:play"]
+
+
+def test_the_next_lessons_game_reaches_the_page_before_its_lesson(monkeypatch):
+    from src.server import app as server
+    written = threading.Event()
+
+    def tool(name, args, state, emit):
+        emit("play", {"step_number": 2})
+        assert written.wait(5), "the game waited for the lesson"
+        emit("artifact", {"step": {}, "artifact": {}})
+    monkeypatch.setattr(server, "_execute_tool", tool)
+    monkeypatch.setattr(server, "_save_lesson_context", lambda *a: None)
+    stream = server._advance_events({}, STEP, cost.CostMeter())
+    assert "event: play" in next(stream)
+    written.set()
+    assert "event: artifact" in next(stream)
+
+
 def test_the_meter_counts_every_call_from_two_threads():
     meter = cost.CostMeter()
     threads = [threading.Thread(target=lambda: [meter.add(1.0) for _ in range(20_000)]) for _ in range(4)]
@@ -434,3 +481,25 @@ def test_the_blind_check_never_shows_the_judge_the_answer(monkeypatch, scene):
         for o in b.options:
             assert all(o.happens not in p for p in prompts)
         assert b.stage.kind != "drawn" or all(b.stage.idea not in p for p in prompts)
+
+
+# ---- a failed turn (Codex, PR 243) ----
+def test_a_turn_that_fails_still_counts_what_it_spent(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    import src.server.app as server
+    from src.server.session_store import MemorySessionStore
+    from test_saved_sessions_139 import _session
+
+    def boom(*a, **k):
+        cost.record("claude-haiku-5-5", {"input_tokens": 1_000_000})
+        raise RuntimeError("model down")
+    monkeypatch.setattr(cost, "DAILY", cost.DailySpend(tmp_path / "d.json"))
+    monkeypatch.setattr(server, "STORE", MemorySessionStore())
+    monkeypatch.setattr(server, "run_teacher_turn", boom)
+    server.STORE["s1"] = _session()
+    before = server.STORE["s1"].get("cost_usd", 0.0)
+    client = TestClient(server.app, raise_server_exceptions=False)
+    assert "event: error" in client.post("/agent/sessions/s1/respond_stream", json={"correct": False}).text
+    spent = cost.usd_for({"input_tokens": 1_000_000}, "claude-haiku-5-5")
+    assert server.STORE["s1"]["cost_usd"] == pytest.approx(before + spent)

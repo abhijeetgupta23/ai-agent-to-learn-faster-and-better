@@ -640,15 +640,15 @@ def _advance_events(state: dict, step, meter: cost.CostMeter):
     Which lesson comes next is never the model's choice: it is the next step of the plan
     the kickoff made.
     """
-    events: list[tuple[str, dict]] = []
     args = {"concept_id": step.concept_id, "modality": step.modality.value,
             "objective": step.objective, "pedagogy_principle": step.pedagogy_principle}
+    # Sent as they happen: the game is ready before the lesson, and is played while the lesson is written (#242).
     yield from _thinking_events(
-        "agent", lambda: _execute_tool("teach", args, state, lambda t, p: events.append((t, p))), meter
+        "agent",
+        lambda emit: _execute_tool("teach", args, state,
+                                   lambda t, p: (_save_lesson_context(state, t, p), emit(t, p))),
+        meter, live=True,
     )
-    for t, p in events:
-        _save_lesson_context(state, t, p)
-        yield _sse_event(t, p)
 
 
 def _teacher_context(state: dict) -> str:
@@ -663,7 +663,7 @@ def _sse_event(event_type: str, data: dict) -> str:
     return f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
 
 
-def _thinking_events(phase: str, fn: Callable[[], Any], meter: cost.CostMeter):
+def _thinking_events(phase: str, fn: Callable[..., Any], meter: cost.CostMeter, live: bool = False):
     """
     Run an LLM-backed phase in a worker thread, streaming its progress as SSE
     events; the phase's return value comes back via `yield from`.
@@ -674,18 +674,20 @@ def _thinking_events(phase: str, fn: Callable[[], Any], meter: cost.CostMeter):
         writes its (JSON) answer — reasoning summaries go quiet during that
         stretch, and without this the UI sits frozen for tens of seconds.
 
+    With `live`, fn is given an `emit(type, data)` whose events are sent on at once.
+
     The session's cost meter is adopted explicitly inside the thread — the
     generator's own context can't be relied on (each next() runs in a fresh
     context copy).
     """
-    q: queue.Queue[tuple[str, str] | None] = queue.Queue()
+    q: queue.Queue[tuple[str, Any] | None] = queue.Queue()
     out: dict[str, Any] = {}
     ctx = contextvars.copy_context()
 
     def worker():
         try:
             with cost.use_meter(meter), thinking_sink(lambda kind, delta: q.put((kind, delta))):
-                out["value"] = fn()
+                out["value"] = fn(lambda t, p: q.put(("event", (t, p)))) if live else fn()
         except BaseException as e:  # re-raised on the generator side
             out["error"] = e
         finally:
@@ -701,6 +703,8 @@ def _thinking_events(phase: str, fn: Callable[[], Any], meter: cost.CostMeter):
         kind, delta = item
         if kind == "thinking":
             yield _sse_event("thinking", {"phase": phase, "delta": delta})
+        elif kind == "event":
+            yield _sse_event(*delta)
         else:  # "text" — throttle to one progress event per ~120 chars
             chars += len(delta)
             if chars - last_progress >= 120:
@@ -2196,7 +2200,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         )
 
     def turn_events():
-        meter = cost.CostMeter()
+        meter, before = cost.CostMeter(), sess.get("cost_usd", 0.0)
         try:
             if sess.get("cost_usd", 0.0) >= PER_SESSION_USD_CAP:
                 timing["outcome"] = "budget"
@@ -2274,10 +2278,12 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             ERRORS.record(stream_path, 503, "StoreUnavailable")
             yield _sse_event("error", {"message": SAVING_DOWN, "type": "StoreUnavailable"})
         except ExternalCallError as e:
+            sess["cost_usd"] = max(sess.get("cost_usd", 0.0), before + meter.total_usd)  # a failed turn was still paid for
             _record_failure(e)
             ERRORS.record(stream_path, 502, type(e).__name__)
             yield _sse_event("error", {**e.to_payload(), "message": TUTOR_BUSY})
         except Exception as e:
+            sess["cost_usd"] = max(sess.get("cost_usd", 0.0), before + meter.total_usd)  # a failed turn was still paid for
             _record_failure(e)
             ERRORS.record(stream_path, 500, type(e).__name__)
             yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
