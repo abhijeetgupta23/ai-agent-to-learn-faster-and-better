@@ -18,7 +18,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const [url, ...topics] = process.argv.slice(2);
 if (!url || !topics.length) { console.error("usage: play_games.mjs <site> <topic or saved:name> ..."); process.exit(2); }
 const BASE = url.replace(/\/$/, ""), OUT = process.env.PLAY_OUT || "played-games";
-const GAME_MS = 240_000, LESSON_MS = 420_000, STEP_MS = 20_000;
+const LESSON_MS = 420_000, STEP_MS = 20_000;
 const SIZES = [{ name: "desktop", width: 1280, height: 900 }, { name: "phone", width: 390, height: 844 }];
 
 // A saved game, filled in and checked by the same form the server uses (src/schemas.py), so it needs Python and pydantic.
@@ -45,28 +45,31 @@ async function writtenFor(browser, topic, problems) {
     if (!(await page.evaluate((t) => DOMAINS.some((d) => d.id === t), topic))) throw new Error(`no topic called ${topic} on the home page`);
     // The page hands every event of the lesson to dispatch(); listen there.
     await page.evaluate(() => {
-      window.seen = { play: null, playAt: 0, lessonAt: 0, cost: null, done: false };
+      window.seen = { play: null, playAt: 0, lessonAt: 0, cost: null, error: "" };
       const t0 = Date.now(), before = window.dispatch;
       window.dispatch = (event, p) => {
         if (event === "play" && !seen.play) { seen.play = p.play; seen.playAt = Date.now() - t0; }
+        if (event === "error") seen.error = String(p.message || p.detail || "no reason given").slice(0, 200); // after a game, this changes nothing else on the page
         if (p && p.cost) seen.cost = p.cost.session_usd;
-        const out = before(event, p);
-        if (!seen.lessonAt && document.querySelector("#feed .lesson")) seen.lessonAt = Date.now() - t0;
-        return out;
+        if (event === "artifact" && !seen.lessonAt) seen.lessonAt = Date.now() - t0;
+        return before(event, p);
       };
     });
     await page.evaluate((t) => { document.getElementById("domain").value = t; startSession(); }, topic);
-    const failed = () => page.evaluate(() => /^error/.test(document.getElementById("status").textContent) ? document.querySelector("#feed .note-line.err")?.textContent.trim().slice(0, 200) || "no reason given" : "");
     const t0 = Date.now();
     let seen = null;
     while (Date.now() - t0 < LESSON_MS) {
-      seen = await page.evaluate(() => window.seen);
-      if (seen.cost !== null) break; // the turn is over
-      const why = await failed();
-      if (why) throw new Error(`the lesson failed: ${why}`);
-      if (!seen.play && Date.now() - t0 > GAME_MS && seen.lessonAt) break;
+      seen = await page.evaluate(() => {
+        const refused = /^error/.test(document.getElementById("status").textContent); // the request itself failed
+        return { ...window.seen, error: window.seen.error || (refused ? document.querySelector("#feed .note-line.err")?.textContent.trim().slice(0, 200) || "no reason given" : "") };
+      });
+      if (seen.cost !== null || seen.error) break; // the turn is over
       await page.waitForTimeout(1000);
     }
+    // A game is still played when its lesson failed, but the run is never called clean.
+    if (seen.error) problems.push(`the lesson failed: ${seen.error}`);
+    else if (seen.cost === null) problems.push(`the lesson did not finish in ${LESSON_MS / 60_000} minutes`);
+    else if (!seen.lessonAt) problems.push("the turn ended without a lesson on the page");
     await page.screenshot({ path: `${OUT}/${topic}-lesson.png`, fullPage: true });
     return seen;
   } finally { await page.context().close(); }

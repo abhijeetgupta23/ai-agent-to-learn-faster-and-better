@@ -2,8 +2,10 @@ name: Play the games
 
 # Plays the games the agent writes for lessons (#242, #246) on the live site, at desktop and phone
 # sizes, and says what broke, how long the game took and what the lesson cost (scripts/play_games.mjs).
-# By hand only: each topic starts one real lesson, which costs a few cents and counts towards the
-# site's limit of new lessons per hour, so at most 4 topics at a time. "saved:<name>" plays an example
+# A live check started by a person, like the "live evals (manual)" job in ci.yml, and not a test:
+# nothing else can start it, and pytest never calls a model. Each topic starts one real lesson, which
+# costs a few cents and counts towards the site's limit of new lessons per hour, so at most 4 topics
+# at a time. "saved:<name>" plays an example
 # from evals/golden/scenes for free. It gates nothing: a failed run is a list of things to look at.
 on:
   workflow_dispatch:
