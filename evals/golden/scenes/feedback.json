@@ -1,0 +1,77 @@
+{
+ "title": "You lead the team",
+ "role": "Sam’s reports have been late. You have ten minutes with Sam today.",
+ "place": "office",
+ "beats": [
+  {
+   "who": 1,
+   "name": "Sam",
+   "says": "You wanted to talk?",
+   "situation": "Sam’s last three reports came in two days late.",
+   "stage": {
+    "kind": "bond",
+    "start": {
+     "distance": 3,
+     "mood": "open"
+    }
+   },
+   "options": [
+    {
+     "text": "“You’re not reliable.”",
+     "right": false,
+     "happens": "Sam hears a verdict on who they are. They back away and close up.",
+     "after": {
+      "distance": 5,
+      "mood": "closed"
+     }
+    },
+    {
+     "text": "“Three reports came late.”",
+     "right": true,
+     "happens": "It’s something you can both check, so Sam comes closer to look at it with you.",
+     "after": {
+      "distance": 2,
+      "mood": "thinking"
+     }
+    }
+   ]
+  },
+  {
+   "who": 1,
+   "name": "Sam",
+   "says": "Okay. What happens now?",
+   "situation": "Sam agrees the reports were late. The data reaches Sam a day after the report is due.",
+   "stage": {
+    "kind": "bridge",
+    "steps": [
+     "Find cause",
+     "Fix cause",
+     "On time"
+    ]
+   },
+   "options": [
+    {
+     "text": "“Just try harder.”",
+     "right": false,
+     "happens": "You skipped the cause. The data still arrives late, so the next report does too.",
+     "after": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "text": "“What got in the way?”",
+     "right": true,
+     "happens": "Sam tells you about the data. You move its date, and the next report is on time.",
+     "after": [
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  }
+ ],
+ "ending": "Say what happened, not what the person is. Then find the cause together."
+}

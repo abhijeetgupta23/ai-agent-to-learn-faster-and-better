@@ -1,0 +1,104 @@
+{
+ "title": "You prepare the data",
+ "role": "A model will learn from your data. The test rows are there to check it honestly.",
+ "place": "workshop",
+ "beats": [
+  {
+   "who": 3,
+   "name": "Ines",
+   "says": "Can you scale these rows?",
+   "situation": "Scaling learns the average of the rows it sees. Eight rows are for training, four are for the test.",
+   "stage": {
+    "kind": "piles",
+    "places": [
+     "Scaler learns",
+     "Set aside"
+    ],
+    "things": [
+     "Training rows",
+     "Test rows"
+    ],
+    "start": [
+     [
+      0,
+      0
+     ],
+     [
+      8,
+      4
+     ]
+    ]
+   },
+   "options": [
+    {
+     "text": "Scale all of them together",
+     "right": false,
+     "happens": "The test rows went in too. The scaler has now seen the rows that were meant to be a surprise.",
+     "after": [
+      [
+       8,
+       4
+      ],
+      [
+       0,
+       0
+      ]
+     ]
+    },
+    {
+     "text": "Keep the test rows apart",
+     "right": true,
+     "happens": "Only training rows went in. The test rows stay unseen, so the check stays honest.",
+     "after": [
+      [
+       8,
+       0
+      ],
+      [
+       0,
+       4
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "who": 0,
+   "name": "Raj",
+   "says": "Which score do I report?",
+   "situation": "The first model learned from everything. The second never saw the test rows.",
+   "stage": {
+    "kind": "levels",
+    "names": [
+     "Test score",
+     "With customers"
+    ],
+    "start": [
+     5,
+     5
+    ]
+   },
+   "options": [
+    {
+     "text": "The first: it scores higher",
+     "right": false,
+     "happens": "It looked great on the test and fell with real customers. It had already seen the answers.",
+     "after": [
+      10,
+      3
+     ]
+    },
+    {
+     "text": "The second: it’s honest",
+     "right": true,
+     "happens": "The test score and the real result land at the same height. You can plan on it.",
+     "after": [
+      7,
+      7
+     ]
+    }
+   ]
+  }
+ ],
+ "ending": "Split first. Anything that learns from data, even a scaler, learns from the training rows only."
+}

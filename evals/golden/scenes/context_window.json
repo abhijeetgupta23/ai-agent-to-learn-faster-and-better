@@ -1,0 +1,254 @@
+{
+ "title": "You work with an AI chat",
+ "role": "The AI can only read what fits in one window of text. Your rule is in there: “never delete tests”.",
+ "place": "workshop",
+ "beats": [
+  {
+   "who": 4,
+   "name": "Lena",
+   "says": "Here’s the log. It’s huge.",
+   "situation": "The bug is in ten lines of the log. The whole log is as long as the window.",
+   "stage": {
+    "kind": "drawn",
+    "idea": "When the learner pastes the whole log, their rule is pushed out, because the window only holds so much.",
+    "effect": "rule",
+    "parts": [
+     {
+      "id": "window",
+      "shape": "box",
+      "x": 62,
+      "y": 30,
+      "w": 62,
+      "h": 36,
+      "color": "dark"
+     },
+     {
+      "id": "sees",
+      "shape": "text",
+      "x": 62,
+      "y": 8,
+      "label": "What the AI sees"
+     },
+     {
+      "id": "rule",
+      "shape": "card",
+      "x": 46,
+      "y": 22,
+      "w": 26,
+      "h": 12,
+      "color": "yellow",
+      "label": "Your rule"
+     },
+     {
+      "id": "log",
+      "shape": "box",
+      "x": 14,
+      "y": 30,
+      "w": 22,
+      "h": 28,
+      "cols": 1,
+      "rows": 5,
+      "color": "pale",
+      "label": "The log"
+     }
+    ]
+   },
+   "options": [
+    {
+     "text": "Paste the whole log",
+     "right": false,
+     "happens": "The log fills the window and your rule is pushed out. The AI can’t follow a rule it can’t see.",
+     "after": {
+      "moves": [
+       {
+        "part": "log",
+        "at": 0,
+        "lasts": 0.5,
+        "x": 62,
+        "y": 28,
+        "w": 58,
+        "h": 28
+       },
+       {
+        "part": "rule",
+        "at": 0.3,
+        "lasts": 0.4,
+        "x": 106,
+        "y": 54,
+        "turn": 50,
+        "ease": "fall"
+       },
+       {
+        "part": "rule",
+        "at": 0.6,
+        "lasts": 0.25,
+        "show": 0
+       }
+      ]
+     }
+    },
+    {
+     "text": "Paste only the ten lines",
+     "right": true,
+     "happens": "The lines fit beside your rule, so the AI sees both when it answers.",
+     "after": {
+      "moves": [
+       {
+        "part": "log",
+        "at": 0,
+        "lasts": 0.5,
+        "x": 76,
+        "y": 30,
+        "w": 28,
+        "h": 16
+       },
+       {
+        "part": "rule",
+        "at": 0.5,
+        "lasts": 0.3,
+        "x": 46,
+        "y": 30
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "who": 4,
+   "name": "Lena",
+   "says": "Fixed! Twenty more to go.",
+   "situation": "Your rule and the ten lines are still in the window. Every new message goes into the same window.",
+   "stage": {
+    "kind": "drawn",
+    "idea": "When the learner just carries on, the rule drops out, because new messages push out the oldest text.",
+    "effect": "rule",
+    "parts": [
+     {
+      "id": "window",
+      "shape": "box",
+      "x": 62,
+      "y": 30,
+      "w": 62,
+      "h": 36,
+      "color": "dark"
+     },
+     {
+      "id": "sees",
+      "shape": "text",
+      "x": 62,
+      "y": 8,
+      "label": "What the AI sees"
+     },
+     {
+      "id": "rule",
+      "shape": "card",
+      "x": 46,
+      "y": 30,
+      "w": 26,
+      "h": 12,
+      "color": "yellow",
+      "label": "Your rule"
+     },
+     {
+      "id": "lines",
+      "shape": "box",
+      "x": 76,
+      "y": 30,
+      "w": 28,
+      "h": 16,
+      "cols": 1,
+      "rows": 5,
+      "color": "pale"
+     },
+     {
+      "id": "chat",
+      "shape": "box",
+      "x": 14,
+      "y": 30,
+      "w": 22,
+      "h": 28,
+      "cols": 1,
+      "rows": 5,
+      "color": "blue",
+      "label": "New messages"
+     }
+    ]
+   },
+   "options": [
+    {
+     "text": "Carry on, it knows the rule",
+     "right": false,
+     "happens": "New messages fill the window and the oldest text drops out. Your rule was the oldest.",
+     "after": {
+      "moves": [
+       {
+        "part": "chat",
+        "at": 0,
+        "lasts": 0.5,
+        "x": 62,
+        "y": 28,
+        "w": 58,
+        "h": 28
+       },
+       {
+        "part": "lines",
+        "at": 0.2,
+        "lasts": 0.3,
+        "show": 0
+       },
+       {
+        "part": "rule",
+        "at": 0.3,
+        "lasts": 0.4,
+        "x": 106,
+        "y": 54,
+        "turn": 50,
+        "ease": "fall"
+       },
+       {
+        "part": "rule",
+        "at": 0.6,
+        "lasts": 0.25,
+        "show": 0
+       }
+      ]
+     }
+    },
+    {
+     "text": "Repeat the rule as you go",
+     "right": true,
+     "happens": "The rule is now one of the newest messages, so it stays in view while older text drops out.",
+     "after": {
+      "moves": [
+       {
+        "part": "chat",
+        "at": 0,
+        "lasts": 0.5,
+        "x": 48,
+        "y": 28,
+        "w": 26,
+        "h": 26
+       },
+       {
+        "part": "lines",
+        "at": 0.15,
+        "lasts": 0.3,
+        "show": 0
+       },
+       {
+        "part": "rule",
+        "at": 0.4,
+        "lasts": 0.4,
+        "x": 77,
+        "y": 30,
+        "ease": "land"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "ending": "An AI chat has a limited window. Give it what it needs, and repeat what must not get lost."
+}

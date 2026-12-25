@@ -84,10 +84,12 @@ class CostMeter:
     def __init__(self) -> None:
         self.total_usd = 0.0
         self.n_calls = 0
+        self._lock = threading.Lock()  # a lesson and its game are written at the same time (#242)
 
     def add(self, usd: float) -> None:
-        self.total_usd += usd
-        self.n_calls += 1
+        with self._lock:
+            self.total_usd += usd
+            self.n_calls += 1
 
 
 _active_meters: contextvars.ContextVar[tuple[CostMeter, ...]] = contextvars.ContextVar(
@@ -110,6 +112,15 @@ def use_meter(m: CostMeter):
         yield m
     finally:
         _active_meters.reset(token)
+
+
+def reserve(model: str, usage: dict) -> None:
+    """Charge the running session, not the day, for a call that will finish after the turn has closed.
+
+    Its real cost still reaches the daily total through `record` when it ends.
+    """
+    for m in _active_meters.get():
+        m.add(usd_for(usage, model))
 
 
 @contextmanager

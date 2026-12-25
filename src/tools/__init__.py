@@ -1,9 +1,10 @@
-"""The 5 tools the agent composes into a teaching workflow."""
+"""The tools the agent composes into a teaching workflow."""
 
 from src.tools.diagnose import diagnose_learner
 from src.tools.generate import generate_artifact
 from src.tools.graph_tool import extract_learning_graph_tool
 from src.tools.plan import plan_workflow
+from src.tools.play import write_play
 from src.tools.update import update_learner_model
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "plan_workflow",
     "generate_artifact",
     "update_learner_model",
+    "write_play",
 ]

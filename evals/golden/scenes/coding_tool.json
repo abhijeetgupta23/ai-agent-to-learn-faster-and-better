@@ -1,0 +1,85 @@
+{
+ "title": "You run the support desk",
+ "role": "Your bot can call tools. You decide what each tool may do.",
+ "place": "counter",
+ "beats": [
+  {
+   "who": 4,
+   "name": "Lena",
+   "says": "Refund order 7, please",
+   "situation": "Order 7 cost $40. One message asks for $40, the other for $400.",
+   "stage": {
+    "kind": "gate",
+    "gate": "Refund tool",
+    "store": "Your money",
+    "items": [
+     {
+      "name": "$400",
+      "harmful": true
+     },
+     {
+      "name": "$40",
+      "harmful": false
+     }
+    ]
+   },
+   "options": [
+    {
+     "text": "Pay what the message says",
+     "right": false,
+     "happens": "Both got through. The tool trusted the number in the message and never looked at the order.",
+     "after": [
+      1,
+      1
+     ]
+    },
+    {
+     "text": "Check it against the order",
+     "right": true,
+     "happens": "$40 matches the order, so it goes through. $400 doesn’t, so it stops at the tool.",
+     "after": [
+      0,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "who": 1,
+   "name": "Omar",
+   "says": "Where is my parcel?",
+   "situation": "Omar gives no order number. Your bot needs to get an answer to him.",
+   "stage": {
+    "kind": "bridge",
+    "steps": [
+     "Ask number",
+     "Look it up",
+     "Tell Omar"
+    ]
+   },
+   "options": [
+    {
+     "text": "Look up the latest order",
+     "right": false,
+     "happens": "Nobody asked for the number, so the lookup has nothing to stand on. The latest order isn’t his.",
+     "after": [
+      0,
+      1,
+      1
+     ]
+    },
+    {
+     "text": "Ask for the number first",
+     "right": true,
+     "happens": "With the number, the lookup finds his order, and Omar gets a real answer.",
+     "after": [
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  }
+ ],
+ "ending": "A tool should check its inputs itself. The bot will pass on whatever people type."
+}

@@ -1,0 +1,96 @@
+{
+ "title": "You set the attention",
+ "role": "An AI reads: “The cat skipped the mat because it was wet.” You set how much “it” takes from each other word.",
+ "place": "classroom",
+ "beats": [
+  {
+   "who": 2,
+   "name": "Raj",
+   "says": "So what does “it” mean here?",
+   "situation": "Thicker lines mean “it” takes more from that word. Right now it takes a little from each.",
+   "stage": {
+    "kind": "links",
+    "center": "it",
+    "others": [
+     "cat",
+     "skipped",
+     "mat"
+    ],
+    "start": [
+     1,
+     1,
+     1
+    ]
+   },
+   "options": [
+    {
+     "text": "Take most from the first",
+     "right": false,
+     "happens": "Now “it” is mostly “cat”, so the AI reads that the cat was wet. Being first doesn’t make a word fit.",
+     "after": [
+      5,
+      1,
+      0
+     ]
+    },
+    {
+     "text": "Take most from the best fit",
+     "right": true,
+     "happens": "A mat can be wet, so “mat” fits best. “It” also keeps a little of the others.",
+     "after": [
+      1,
+      1,
+      5
+     ]
+    }
+   ]
+  },
+  {
+   "who": 2,
+   "name": "Raj",
+   "says": "Then drop the other words?",
+   "situation": "“Mat” now has the thickest line. “Wet” has joined, with a score of its own.",
+   "stage": {
+    "kind": "links",
+    "center": "it",
+    "others": [
+     "cat",
+     "skipped",
+     "mat",
+     "wet"
+    ],
+    "start": [
+     1,
+     1,
+     4,
+     2
+    ]
+   },
+   "options": [
+    {
+     "text": "Keep one, drop the rest",
+     "right": false,
+     "happens": "Only “mat” is left. The AI lost that it was wet and that a cat skipped it.",
+     "after": [
+      0,
+      0,
+      5,
+      0
+     ]
+    },
+    {
+     "text": "Mix them all by score",
+     "right": true,
+     "happens": "“It” is now mostly “mat”, partly “wet”, with a little “cat”. That mix is its meaning here.",
+     "after": [
+      1,
+      1,
+      5,
+      3
+     ]
+    }
+   ]
+  }
+ ],
+ "ending": "Attention: a word scores every other word, then takes a mix weighted by those scores."
+}

@@ -7,12 +7,15 @@ errors rather than swallowing malformed LLM output.
 
 from __future__ import annotations
 
+import math
 import os
+import re
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Literal
 
 from pydantic import (
+    StringConstraints,
     AfterValidator,
     AwareDatetime,
     BaseModel,
@@ -739,6 +742,462 @@ class Diagram(_Strict):
 
 for _m in (ReadingArtifact, InteractiveArtifact, SocraticArtifact):
     _m.model_rebuild()
+
+
+# ---------------------------------------------------------------------------
+# A lesson's game (#242): the agent writes the words and choices, the page draws them
+# ---------------------------------------------------------------------------
+
+
+def _line(limit: int):
+    """A line of text that fits its place in the drawing."""
+    return Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=limit)]
+
+
+def _bare(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.lower()))
+
+
+Mood = Literal["open", "happy", "thinking", "closed", "angry", "sad"]
+
+
+class BondState(_Strict):
+    distance: int = Field(ge=1, le=5)  # 1 close, 5 walked away
+    mood: Mood
+
+
+class PilesStage(_Strict):
+    """Things move between places."""
+
+    kind: Literal["piles"]
+    places: list[_line(16)] = Field(min_length=2, max_length=3)
+    things: list[_line(16)] = Field(min_length=1, max_length=2)
+    start: list[list[int]]  # for each place, how many of each thing
+
+
+class LinksStage(_Strict):
+    """How strongly one thing takes from others, 0 to 5 each."""
+
+    kind: Literal["links"]
+    center: _line(16)
+    others: list[_line(14)] = Field(min_length=2, max_length=4)
+    start: list[int]
+
+
+class GateItem(_Strict):
+    name: _line(14)
+    harmful: bool  # does it wreck the store if it gets through
+
+
+class GateStage(_Strict):
+    """Things reach a gate; what gets through can wreck what is behind it."""
+
+    kind: Literal["gate"]
+    gate: _line(16)
+    store: _line(16)
+    items: list[GateItem] = Field(min_length=2, max_length=3)
+
+
+class LevelsStage(_Strict):
+    """Amounts rise and fall, 0 to 10 each."""
+
+    kind: Literal["levels"]
+    names: list[_line(16)] = Field(min_length=2, max_length=3)
+    start: list[int]
+
+
+class BridgeStage(_Strict):
+    """Steps the learner walks over in order; they fall where one is missing."""
+
+    kind: Literal["bridge"]
+    steps: list[_line(14)] = Field(min_length=3, max_length=4)
+
+
+class BondStage(_Strict):
+    """How close the other person stands, and how they stand."""
+
+    kind: Literal["bond"]
+    start: BondState
+
+
+DrawnColor = Literal["pale", "orange", "blue", "yellow", "green", "red", "grey", "dark"]
+DRAWN_W, DRAWN_H = 100, 60  # the drawing area, in its own units
+_PartId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,15}$")]
+
+
+class DrawnPart(_Strict):
+    """One thing in a drawing the agent made up. x and y are its middle; the page draws it."""
+
+    id: _PartId
+    shape: Literal["circle", "box", "card", "polygon", "curve", "line", "arrow", "text", "person"]
+    x: float = Field(default=50, ge=-20, le=120)
+    y: float = Field(default=30, ge=-20, le=80)
+    w: float = Field(default=8, ge=1, le=100)
+    h: float = Field(default=8, ge=1, le=60)
+    color: DrawnColor = "pale"
+    label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=18)] = ""
+    points: list[tuple[float, float]] = Field(default_factory=list, max_length=12)  # polygon, curve: from its middle
+    ends: tuple[_PartId, _PartId] | None = None  # line, arrow: the two parts it joins, and it follows them
+    thick: float = Field(default=1, ge=0, le=8)
+    turn: float = Field(default=0, ge=-360, le=360)
+    show: float = Field(default=1, ge=0, le=1)  # 0 hidden, 1 solid
+    cols: int = Field(default=1, ge=1, le=8)  # the same thing repeated in rows and columns
+    rows: int = Field(default=1, ge=1, le=5)
+    who: int = Field(default=0, ge=0, le=4)
+    mood: Mood = "open"
+
+    @model_validator(mode="after")
+    def _has_what_its_shape_needs(self) -> "DrawnPart":
+        if self.shape in ("line", "arrow") and self.ends is None:
+            raise ValueError(f"{self.id}: a {self.shape} needs the two parts it joins in 'ends'")
+        if self.shape == "polygon" and len(self.points) < 3:
+            raise ValueError(f"{self.id}: a polygon needs at least 3 points")
+        if self.shape == "curve" and len(self.points) < 2:
+            raise ValueError(f"{self.id}: a curve needs at least 2 points")
+        if self.shape in ("text", "card") and not self.label:
+            raise ValueError(f"{self.id}: a {self.shape} needs a label")
+        return self
+
+
+class DrawnMove(_Strict):
+    """What one part does after a choice. Anything left out stays as it was."""
+
+    part: _PartId
+    at: float = Field(default=0, ge=0, le=0.95)  # when it starts; the whole movement runs 0 to 1
+    lasts: float = Field(default=0.4, ge=0.05, le=1)
+    ease: Literal["smooth", "land", "fall", "bounce"] = "smooth"
+    spread: float = Field(default=0, ge=0, le=0.8)  # repeated things set off one after another
+    x: float | None = Field(default=None, ge=-20, le=120)
+    y: float | None = Field(default=None, ge=-20, le=80)
+    w: float | None = Field(default=None, ge=1, le=100)
+    h: float | None = Field(default=None, ge=1, le=60)
+    turn: float | None = Field(default=None, ge=-360, le=360)
+    thick: float | None = Field(default=None, ge=0, le=8)
+    show: float | None = Field(default=None, ge=0, le=1)
+    color: DrawnColor | None = None
+    mood: Mood | None = None
+
+
+class DrawnState(_Strict):
+    moves: list[DrawnMove] = Field(min_length=1, max_length=16)
+
+
+class DrawnStage(_Strict):
+    """A picture the agent made up for this lesson, from shapes, words and people."""
+
+    kind: Literal["drawn"]
+    idea: _line(140)  # the plan, written before the picture: when the learner does X, Y changes, because Z
+    effect: _PartId  # the part that shows what the choice caused
+    parts: list[DrawnPart] = Field(min_length=2, max_length=16)
+
+    @model_validator(mode="after")
+    def _parts_exist_once(self) -> "DrawnStage":
+        ids = {p.id: p for p in self.parts}
+        if len(ids) != len(self.parts):
+            raise ValueError("two parts have the same id")
+        if self.effect not in ids or ids[self.effect].shape == "text":
+            raise ValueError(f"effect names {self.effect!r}, which is not a shape or a person in the drawing")
+        if ids[self.effect].shape != "person" and not ids[self.effect].label:
+            raise ValueError(f"{self.effect} shows the consequence, so it needs a label that says what it is")
+        for p in self.parts:
+            for end in p.ends or ():
+                if end not in ids or ids[end].ends:
+                    raise ValueError(f"{p.id} joins {end!r}, which is not a part it can join")
+        return self
+
+
+_DRAWN_FIELDS = ("x", "y", "w", "h", "turn", "thick", "show", "mood")  # colour is left out: it can't be the only sign
+
+
+def drawn_after(stage: DrawnStage, state: DrawnState) -> dict[str, DrawnPart]:
+    """Where every part ends up."""
+    parts = {p.id: p.model_copy() for p in stage.parts}
+    for move in sorted(state.moves, key=lambda m: m.at):
+        if move.part not in parts:
+            raise ValueError(f"a move names {move.part!r}, which is not a part")
+        for name in (*_DRAWN_FIELDS, "color"):
+            value = getattr(move, name)
+            if value is not None:
+                setattr(parts[move.part], name, value)
+    for p in stage.parts:  # points stretch with their part, as the page draws them
+        end = parts[p.id]
+        end.points = [(x * end.w / p.w, y * end.h / p.h) for x, y in p.points]
+    return parts
+
+
+def _outline(p: DrawnPart) -> list[list[tuple[float, float]]]:
+    """The edge of each copy of a part as the page draws it, measured from the part's middle."""
+    if p.shape == "person":
+        flat = [(0, 0), (0, -20)]  # people are drawn at one size
+    elif p.shape in ("polygon", "curve"):
+        flat = p.points
+    cw, ch, copies = p.w / p.cols, p.h / p.rows, p.cols * p.rows
+    if p.shape == "circle":  # repeated circles stay round, so the shorter side sets their size
+        rx, ry = (min(cw, ch) / 2,) * 2 if copies > 1 else (cw / 2, ch / 2)
+        flat = [(rx * math.cos(i * math.pi / 8), ry * math.sin(i * math.pi / 8)) for i in range(16)]
+    elif p.shape not in ("person", "polygon", "curve"):
+        flat = [(x * cw / 2, y * ch / 2) for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y]
+    cos, sin = math.cos(math.radians(p.turn)), math.sin(math.radians(p.turn))
+    return [[((c - (p.cols - 1) / 2) * cw + x * cos - y * sin, (r - (p.rows - 1) / 2) * ch + x * sin + y * cos) for x, y in flat]
+            for r in range(p.rows) for c in range(p.cols)]
+
+
+def _reshaped(p: DrawnPart, q: DrawnPart) -> float:
+    """How far the drawn edge of a part has moved, apart from the part itself moving: 0 if it looks the same."""
+    return max(min(math.dist(a, b) for b in other) for one, two in zip(_outline(p), _outline(q))
+               for this, other in ((one, two), (two, one)) for a in this)
+
+
+def joined(p: DrawnPart, parts: dict[str, DrawnPart]) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """Where a line or an arrow is drawn, from edge to edge, or None when there is no room for it (as in play-stages.js)."""
+    a, b = (parts[end] for end in p.ends)
+    far = math.hypot(b.x - a.x, b.y - a.y) or 1
+    dx, dy = (b.x - a.x) / far, (b.y - a.y) / far
+
+    def cut(q: DrawnPart) -> float:
+        return q.w / 2 if q.shape == "circle" else min(q.w / 2 / max(abs(dx), 0.01), q.h / 2 / max(abs(dy), 0.01))
+
+    ca, cb = cut(a), cut(b) + (p.thick * 0.6 + 1 if p.shape == "arrow" else 0)
+    if far < ca + cb or p.thick < 0.05 or p.show < 0.02:
+        return None
+    return (a.x + dx * ca, a.y + dy * ca), (b.x - dx * cb, b.y - dy * cb)
+
+
+def _drawn_change(a: dict[str, DrawnPart], b: dict[str, DrawnPart], only: str | None = None) -> float:
+    """How different two pictures look with words and colours hidden, or `only` one part of them. 1 is easy to see."""
+    total = 0.0
+    for name, p in a.items():
+        q = b[name]
+        if only not in (None, name):
+            continue
+        if p.shape == "text" or max(p.show, q.show) < 0.2:
+            continue
+        if p.ends is not None:
+            one, two = joined(p, a), joined(q, b)
+            if one is None or two is None:  # drawn in one picture and not in the other, or in neither
+                total += max(p.show if one else 0, q.show if two else 0) * (1 + 3 * (p.thick if one else q.thick) / 10)
+                continue
+            total += max(map(math.dist, one, two)) / 10 + 3 * abs(p.thick - q.thick) / 10
+        else:
+            total += (abs(p.x - q.x) + abs(p.y - q.y)) / 10 + _reshaped(p, q) / 5
+        total += abs(p.show - q.show) + (p.mood != q.mood and p.shape == "person")
+    return total
+
+
+def _check_busy(moves: list[DrawnMove], when: str) -> None:
+    """Nobody can follow a crowd: at most four parts move at the same moment."""
+    for m in moves:
+        together = {o.part for o in moves if o.at <= m.at < o.at + o.lasts}
+        if len(together) > 4:
+            raise ValueError(f"{len(together)} parts move at once {when}: at most 4, one of them leading")
+
+
+def _box(p: DrawnPart) -> tuple[float, float, float, float]:
+    if p.shape == "person":
+        return p.x - 6, p.y - 2, p.x + 6, p.y + 2  # people may stand close: only their feet count
+    if p.shape == "text":
+        half = max(len(p.label) * 1.15, 2)
+        return _turned(p, -half, -2.4, half, 2.4)
+    edge = [point for copy in _outline(p) for point in copy]
+    return (p.x + min(x for x, _ in edge), p.y + min(y for _, y in edge),
+            p.x + max(x for x, _ in edge), p.y + max(y for _, y in edge))
+
+
+def _turned(p: DrawnPart, x0: float, y0: float, x1: float, y1: float) -> tuple[float, float, float, float]:
+    """The room something takes up once it has turned with its part. Given from the part's middle."""
+    cos, sin = math.cos(math.radians(p.turn)), math.sin(math.radians(p.turn))
+    xs, ys = zip(*((x * cos - y * sin, x * sin + y * cos) for x in (x0, x1) for y in (y0, y1)))
+    return p.x + min(xs), p.y + min(ys), p.x + max(xs), p.y + max(ys)
+
+
+def _check_drawn(parts: dict[str, DrawnPart], when: str) -> None:
+    """Nothing visible off the edge, and no words on top of other words."""
+    seen = [p for p in parts.values() if p.show >= 0.2 and p.ends is None]
+    for p in seen:
+        x0, y0, x1, y1 = _box(p)
+        if x0 < -3 or x1 > DRAWN_W + 3 or y0 < -3 or y1 > DRAWN_H + 3:
+            raise ValueError(f"{p.id} is off the edge {when}: keep it inside 0-{DRAWN_W} by 0-{DRAWN_H}, or set show to 0")
+    solid = ("circle", "box", "card", "polygon")
+    for i, p in enumerate(seen):
+        if not p.label or p.shape == "person":
+            continue
+        for j, q in enumerate(seen):
+            if q.label and j > i and q.shape != "person" and _overlap(_words(p), _words(q)):
+                raise ValueError(f"the words of {p.id} and {q.id} cover each other {when}")
+            if j > i and q.shape in solid and _overlap(_words(p), _box(q)):
+                raise ValueError(f"{q.id} covers the words of {p.id} {when}: move one of them, or set show to 0")
+
+
+def _words(p: DrawnPart) -> tuple[float, float, float, float]:
+    """Where a part's words are drawn: on a flat shape that is wide enough, above a small one, under a tall one."""
+    half, y = len(p.label) * 1.05, 0.0
+    if p.shape != "text" and (p.cols * p.rows > 1 or p.h >= 14 or p.w < 1.5 * len(p.label)):
+        y = -p.h / 2 - 3 if p.h < 14 and p.cols * p.rows == 1 else p.h / 2 + 3
+    elif p.shape != "text":
+        half = min(half, p.w / 2)
+    if p.cols * p.rows > 1:  # the words of a repeated thing stay level
+        return p.x - half, p.y + y - 1.8, p.x + half, p.y + y + 1.8
+    return _turned(p, -half, y - 1.8, half, y + 1.8)
+
+
+def _overlap(a: tuple, b: tuple) -> bool:
+    return min(a[2], b[2]) - max(a[0], b[0]) > 1 and min(a[3], b[3]) - max(a[1], b[1]) > 0.8
+
+
+Stage = Annotated[PilesStage | LinksStage | GateStage | LevelsStage | BridgeStage | BondStage
+                  | DrawnStage,
+                  Field(discriminator="kind")]
+StageState = list[list[int]] | list[int] | BondState | DrawnState
+
+
+def movement(beat: "PlayBeat") -> str:
+    """How a beat moves, in words, so two games can be compared: the stage, or what a drawing's effect does."""
+    stage = beat.stage
+    if not isinstance(stage, DrawnStage):
+        return stage.kind
+    a = {p.id: p for p in stage.parts}[stage.effect]
+    b = drawn_after(stage, next(o.after for o in beat.options if o.right))[stage.effect]
+    c = drawn_after(stage, next(o.after for o in beat.options if not o.right))[stage.effect]
+    how = [word for name, least, up, down in (("x", 5, "right", "left"), ("y", 5, "down", "up"), ("w", 4, "wider", "narrower"),
+                                              ("h", 4, "taller", "shorter"), ("turn", 15, "turned", "turned back"),
+                                              ("thick", 0.7, "thicker", "thinner"), ("show", 0.5, "appears", "vanishes"))
+           for end, choice in ((b, ""), (c, "wrong: "))
+           for gap in (getattr(end, name) - getattr(a, name),)
+           if abs(gap) >= least and not (name in ("w", "h", "turn") and _reshaped(a, end) < 1)
+           for word in (choice + (up if gap > 0 else down),)]
+    how += [f"{choice}{end.mood}" for end, choice in ((b, ""), (c, "wrong: ")) if a.shape == "person" and end.mood != a.mood]
+    return f"drawn {a.shape}: " + ", ".join(sorted(how))
+
+
+def stage_change(a: StageState, b: StageState) -> int:
+    """How different two pictures are with every word hidden. Same sum as `Stages.change` on the page."""
+    if isinstance(a, BondState) and isinstance(b, BondState):
+        return abs(a.distance - b.distance) + (a.mood != b.mood)
+    return sum(stage_change(x, y) if isinstance(x, list) else abs(x - y) for x, y in zip(a, b))
+
+
+# How far apart two outcomes must be before a person can see it: two things moved (each leaves one
+# place and joins another), three steps of a level or link, one thing through a gate.
+_VISIBLE = {"piles": 4, "links": 3, "levels": 3, "gate": 1, "bridge": 1, "bond": 2}
+
+
+def _check_state(stage: Stage, state: StageState) -> None:
+    """Can the page draw this state of this stage?"""
+    kind = stage.kind
+    if isinstance(state, DrawnState):
+        raise ValueError(f"{kind} can't be drawn from moves")
+    if kind == "bond":
+        if not isinstance(state, BondState):
+            raise ValueError("a bond needs a distance and a mood")
+        return
+    if isinstance(state, BondState):
+        raise ValueError(f"{kind} can't be drawn from a distance and a mood")
+    if kind == "piles":
+        if (len(state) != len(stage.places)
+                or any(not isinstance(row, list) or len(row) != len(stage.things) for row in state)):
+            raise ValueError("piles need, for each place, a count of each thing")
+        if any(n < 0 for row in state for n in row) or any(sum(row) > 12 for row in state):
+            raise ValueError("a pile holds 0 to 12 things")
+        return
+    parts, top = {"links": (getattr(stage, "others", ()), 5), "levels": (getattr(stage, "names", ()), 10),
+                  "gate": (getattr(stage, "items", ()), 1), "bridge": (getattr(stage, "steps", ()), 1)}[kind]
+    if len(state) != len(parts) or any(isinstance(n, list) or not 0 <= n <= top for n in state):
+        raise ValueError(f"{kind} needs {len(parts)} numbers from 0 to {top}")
+
+
+class PlayOption(_Strict):
+    """One thing the learner can do, and what it causes."""
+
+    text: _line(36)
+    right: bool
+    after: StageState  # the stage once this choice has played out
+    happens: _line(170)
+
+
+class PlayBeat(_Strict):
+    """Someone walks in, the learner decides, and the stage shows what that causes."""
+
+    who: int = Field(ge=0, le=4)  # which drawn person
+    name: _line(24)
+    says: _line(54)
+    situation: _line(150)
+    stage: Stage
+    options: list[PlayOption] = Field(min_length=2, max_length=3)
+
+    @model_validator(mode="after")
+    def _one_fair_choice(self) -> "PlayBeat":
+        if sum(o.right for o in self.options) != 1:
+            raise ValueError("exactly one option must be right")
+        if len({_bare(o.text) for o in self.options}) != len(self.options):
+            raise ValueError("two options say the same thing")
+        right = next(o for o in self.options if o.right)
+        if len(right.text) > 2 * max(len(o.text) for o in self.options if not o.right):
+            raise ValueError("the right option is by far the longest, which gives it away")
+        return self
+
+    @model_validator(mode="after")
+    def _the_choice_shows(self) -> "PlayBeat":
+        """The decision has to be visible in the picture, not only in the words."""
+        stage, kind = self.stage, self.stage.kind
+        if kind == "drawn":
+            return self._the_drawing_shows()
+        start = getattr(stage, "start", None)
+        for state in ([start] if start is not None else []) + [o.after for o in self.options]:
+            _check_state(stage, state)
+        for o in self.options:
+            if kind == "piles" and [sum(c) for c in zip(*o.after)] != [sum(c) for c in zip(*start)]:
+                raise ValueError("things only move between piles: each kind's total must stay the same")
+            if start is not None and stage_change(start, o.after) < max(1, _VISIBLE[kind] // 2):
+                raise ValueError(f"choosing {o.text!r} changes nothing the learner can see")
+            if kind == "bridge" and o.right != all(o.after):
+                raise ValueError("the right option lays every step, a wrong one leaves a gap")
+        for i, o in enumerate(self.options):
+            for other in self.options[i + 1:]:
+                if stage_change(o.after, other.after) < _VISIBLE[kind]:
+                    raise ValueError(f"{o.text!r} and {other.text!r} look the same once the words are hidden")
+        return self
+
+    def _the_drawing_shows(self) -> "PlayBeat":
+        first, effect = {p.id: p for p in self.stage.parts}, self.stage.effect
+        _check_drawn(first, "at the start")
+        ends = []
+        for o in self.options:
+            if not isinstance(o.after, DrawnState):
+                raise ValueError("a drawn stage needs moves in 'after'")
+            end = drawn_after(self.stage, o.after)
+            _check_drawn(end, f"after {o.text!r}")
+            _check_busy(o.after.moves, f"after {o.text!r}")
+            if _drawn_change(first, end) < 1:
+                raise ValueError(f"choosing {o.text!r} changes nothing the learner can see")
+            for text, other in ends:
+                if _drawn_change(end, other) < 1.5:
+                    raise ValueError(f"{o.text!r} and {text!r} look the same once words and colours are hidden")
+                if _drawn_change(end, other, only=effect) < 1:
+                    raise ValueError(f"{effect} ends the same after {o.text!r} and {text!r}: the choice must show on it")
+            ends.append((o.text, end))
+        return self
+
+
+class Play(_Strict):
+    """A short game for one lesson, on any topic. The learner is the main character."""
+
+    title: _line(40)
+    role: _line(130)
+    place: Literal["counter", "office", "workshop", "classroom"]
+    beats: list[PlayBeat] = Field(min_length=2, max_length=3)
+    ending: _line(170)
+
+    @model_validator(mode="after")
+    def _keeps_the_answer_back(self) -> "Play":
+        for beat in self.beats:
+            right = _bare(next(o.text for o in beat.options if o.right))
+            shown = " | ".join(_bare(t) for t in (self.title, self.role, beat.says, beat.situation))
+            if right in shown:
+                raise ValueError(f"the text before the choice gives away the right option {right!r}")
+        looks: dict[str, int] = {}
+        for beat in self.beats:  # someone who comes back looks the same
+            beat.who = looks.setdefault(_bare(beat.name), beat.who)
+        return self
 
 
 class TeacherTurn(_Strict):

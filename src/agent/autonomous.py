@@ -15,8 +15,11 @@ footing.
 
 from __future__ import annotations
 
+import contextvars
 import json
+import logging
 import os
+import threading
 from typing import Any, Callable
 
 from src.graph.retriever import ground_context
@@ -31,13 +34,20 @@ from src.schemas import (
     Modality,
     SessionTurn,
     WorkflowStep,
+    movement,
 )
-from src.tools import diagnose_learner, generate_artifact, plan_workflow, update_learner_model
+import src.tools.play as play_tool
+from src.tools import diagnose_learner, generate_artifact, plan_workflow, update_learner_model, write_play
+
+log = logging.getLogger(__name__)
 
 AGENT_MODEL = os.environ.get("ADAPTIVE_LEARNING_AGENT_MODEL", DEFAULT_MODEL)
 # Per learner-visible turn, not per session — the orchestrator should rarely
 # need more than diagnose + plan + teach (3).
 MAX_TOOL_CALLS_PER_TURN = int(os.environ.get("ADAPTIVE_LEARNING_AGENT_MAX_TOOLS", "6"))
+
+# Once the lesson is out, how long the turn stays open for a game that isn't ready.
+PLAY_WAIT_SECONDS = 20
 
 AGENT_SYSTEM = """\
 You are an autonomous adaptive-tutor agent. Goal: move this learner toward
@@ -221,6 +231,34 @@ def _execute_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict]
         return out
 
 
+def _start_play(step, concept, learner, source: str | None, state: dict, emit) -> Callable[[float], None]:
+    """Write the lesson's game in a thread and emit it when it's ready. No game is never an error.
+
+    Returns `finish(wait)`: call it once before the turn closes. A game still being written then is given
+    up, and the session is charged the most it can still cost, because its real bill comes too late.
+    """
+    stop = threading.Event()
+
+    def work():
+        _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream
+        play = write_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop)
+        if play is not None and not stop.is_set():
+            state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
+            emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json")})
+
+    thread = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
+    thread.start()
+
+    def finish(wait: float) -> None:
+        thread.join(wait)
+        if thread.is_alive():
+            stop.set()
+            cost.reserve(play_tool.PLAY_MODEL, play_tool.WORST_USAGE)
+            log.warning("no game for this lesson: not ready %s s after it", wait)
+
+    return finish
+
+
 def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], None]) -> Any:
     """Run one tool against the session state. Returns the payload sent back to
     the model (kept compact — the learner-facing artifact goes out via emit,
@@ -257,10 +295,14 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
             objective=args["objective"],
             pedagogy_principle=args["pedagogy_principle"],
         )
-        artifact = generate_artifact(
-            step, concept, learner,
-            source_context=ground_context(concept, graph, store, learner=learner),
-        )
+        source = ground_context(concept, graph, store, learner=learner)
+        # The game is written beside the lesson, so it can be played while the lesson is still being written.
+        finish_play = _start_play(step, concept, learner, source, state, emit)
+        try:
+            artifact = generate_artifact(step, concept, learner, source_context=source)
+        except BaseException:
+            finish_play(0)
+            raise
         state["steps_taught"] = step.step_number
         state["current_step"] = step
         emit("artifact", {
@@ -274,6 +316,7 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
             durl = chart_data_url(concept, artifact.title, step.objective)
             if durl:
                 emit("chart", {"step_number": step.step_number, "chart": durl})
+        finish_play(PLAY_WAIT_SECONDS)
         return {
             "status": "delivered_to_learner",
             "artifact_type": artifact.type,
