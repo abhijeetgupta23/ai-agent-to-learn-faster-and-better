@@ -1471,7 +1471,7 @@ function playMeetsLesson(card) {
   const stay = midGame();
   playing.met = true;
   playing.stage.lessonReady(() => {
-    if (stay && currentFormat === "listen" && haveVoice()) speakCard(card); // it held its voice while they played
+    if (currentFormat === "listen" && haveVoice()) speakCard(card); // the game held it back or cut it off
     card.scrollIntoView({ behavior: "smooth", block: "start" });
   });
   return stay;

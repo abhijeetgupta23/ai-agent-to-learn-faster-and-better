@@ -128,7 +128,7 @@ def test_a_silent_game_going_away_or_muted_leaves_the_lesson_talking(act):
 
 @node
 @pytest.mark.parametrize("mid_game", [True, False])
-def test_a_lesson_that_arrives_mid_game_is_read_only_when_asked_for(mid_game):
+def test_a_lesson_that_arrives_mid_game_waits_and_the_button_always_reads_it(mid_game):
     got = play("""
     await page.open();
     const heard = []; let open, quiet = 0;
@@ -142,8 +142,8 @@ def test_a_lesson_that_arrives_mid_game_is_read_only_when_asked_for(mid_game):
     open();
     const asked = quiet;
     chooseFormat("listen", document.createElement("div"));
-    return { arrived, heard: heard.slice(0, 1), asked, pill: quiet };
+    return { arrived, heard: heard.slice(arrived.length, arrived.length + 1), asked, pill: quiet };
     """.replace("BUSY", json.dumps(mid_game)))
     assert got["arrived"] == ([] if mid_game else ["the lesson"])
     assert got["heard"] == ["the lesson"]
-    assert got["asked"] == 1 and got["pill"] == 2  # however reading starts, the game gives way
+    assert got["asked"] == 2 - mid_game and got["pill"] == got["asked"] + 1  # however reading starts, the game gives way
