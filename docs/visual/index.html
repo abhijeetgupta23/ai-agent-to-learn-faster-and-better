@@ -587,12 +587,14 @@
   .play-role{ margin:6px 0 14px; font-size:18px; line-height:1.4; color:var(--p-ink-2) }
   .play-stage{ background:var(--p-wall) }
   .play-stage svg{ display: block; width: 100%; aspect-ratio: 980 / 442; font-family: "Source Sans 3",system-ui,sans-serif }
-  .play-step{ margin:12px 0 0; font-size:16px; color:var(--p-ink-2) }
+  .play-bar{ display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; margin-top:8px }
+  .play-step{ margin:0; font-size:16px; color:var(--p-ink-2) }
+  .play .play-sound{ min-height:44px; margin-inline-start:auto; padding:0 4px; background:transparent; color:var(--p-ink); font-size:16px; font-weight:700; text-decoration:underline; text-underline-offset:4px }
   .play-say{ margin: 4px 0 14px; font-size: 20px; line-height: 1.4; font-weight: 600; min-height: 2.8em; overflow-wrap:anywhere }
   .play-choices,.play-pick,.play-owners{ display:flex; flex-wrap: wrap; gap: 10px; align-items: center }
   .play button{ border: 0; border-radius: 0; cursor: pointer; touch-action: manipulation }
   .play .play-do{ min-height:48px; padding:10px 20px; background:var(--p-act); color:var(--p-on); font-size:18px; font-weight:700; text-align:start }
-  .play .play-do:hover: not(: disabled){ background: #fff }
+  .play .play-do:hover:not(:disabled){ background: #fff }
   .play .play-do:disabled{ background:#2F4652; color:var(--p-ink-2); cursor:default }
   .play .play-do.good:disabled{ background:#1F5C47; color:var(--p-ink) }
   .play .play-do.bad:disabled{ background:#7A2A20; color:var(--p-ink) }
@@ -602,7 +604,7 @@
   .play :focus-visible{ outline: 3px solid #E8B35A; outline-offset: 3px }
   @media (max-width: 600px){ .play{ padding: 16px }.play-stage{ margin: 0 -16px }.play-stage svg{ aspect-ratio: 830 / 450 }.play-choices .play-do{ flex: 1 1 100% }.play-title{ font-size: 26px } }
   .play .play-lesson{ background:transparent; color:var(--p-ink); text-decoration:underline; text-underline-offset:4px }
-  .play .play-lesson:hover: not(: disabled){ background: transparent }
+  .play .play-lesson:hover:not(:disabled){ background: transparent }
   /* you run the shop (#232): the milestone's tests as customers, above the editor */
   .shop { margin: 0 0 20px; scroll-margin-top: 12px; }
   .shop[hidden], .shop [hidden] { display: none; }
@@ -1455,7 +1457,7 @@ function showPlay(play, stepNo) {
   }
   try {
     playing = { box, busy: false };
-    playing.stage = window.Play.mount(box, play);
+    playing.stage = window.Play.mount(box, play, { sound: currentFormat === "listen" });
     box.addEventListener("click", () => { if (playing) playing.busy = true; }, { once: true });
   } catch (e) { box.remove(); playing = null; } // a game that can't be drawn never stops a lesson
 }
@@ -1468,7 +1470,10 @@ function playMeetsLesson(card) {
   if (!playing?.box.isConnected || playing.box.dataset.step !== card.dataset.step) { dropPlay(); return false; }
   const stay = midGame();
   playing.met = true;
-  playing.stage.lessonReady(() => card.scrollIntoView({ behavior: "smooth", block: "start" }));
+  playing.stage.lessonReady(() => {
+    if (currentFormat === "listen" && haveVoice()) speakCard(card); // the game held it back or cut it off
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
   return stay;
 }
 function midGame() { return !!(playing?.box.isConnected && playing.busy && !playing.met); }
@@ -1744,6 +1749,7 @@ function spokenText(card) {
 }
 function speakCard(card) {
   if (!("speechSynthesis" in window)) return;
+  playing?.stage?.quiet?.(); // however reading starts, the game gives way
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(new SpeechSynthesisUtterance(spokenText(card)));
 }
@@ -2062,9 +2068,10 @@ function renderLesson(a, step) {
   const h1 = card.querySelector(".lesson-h1");
   if (h1) h1.after(fmtSwitchEl(card));
   applyFormat(currentFormat);
-  if (currentFormat === "listen" && haveVoice()) speakCard(card);
   renderMath(card);
-  if (!playMeetsLesson(card)) (firstSaid || playing?.box || card).scrollIntoView({ behavior: "smooth", block: "start" });
+  const stay = playMeetsLesson(card);
+  if (!stay && currentFormat === "listen" && haveVoice()) speakCard(card); // mid-game it waits for "Read the lesson"
+  if (!stay) (firstSaid || playing?.box || card).scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ---- playable quiz: click options, get graded, then continue ----
