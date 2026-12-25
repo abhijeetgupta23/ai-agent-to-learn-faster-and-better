@@ -10,6 +10,7 @@ import logging
 import os
 import threading
 
+from src.harness.retry import ExternalCallError, refusal
 from src.llm import complete_json
 from src.schemas import ConceptNode, LearnerModel, Play, WorkflowStep
 
@@ -18,7 +19,8 @@ log = logging.getLogger(__name__)
 # The live tutor's model: a game has to be ready before the lesson is.
 PLAY_MODEL = os.environ.get("ADAPTIVE_LEARNING_PLAY_MODEL", "claude-haiku-5-5")
 NO_DRAWING = "\nUse only the ready-made stages this time, not drawn.\n"
-MAX_TOKENS = 8000
+MAX_TOKENS = 20_000  # thinking counts toward this, and a drawing takes more of it
+EFFORT = "low"  # every game is checked by code, and a quick one is ready before the lesson
 # The most one try can cost, a call and its repair: what a session pays when a game outlives its turn.
 WORST_USAGE = {"input_tokens": 40_000, "output_tokens": 2 * MAX_TOKENS}
 SOURCE_CHARS = 12_000  # enough for the lesson's own passages, and the wait stays short
@@ -155,10 +157,16 @@ def write_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
         if stop is not None and stop.is_set():
             return None
         try:
-            return complete_json(PLAY_SYSTEM, user + extra, Play, label=label, model=PLAY_MODEL, max_tokens=MAX_TOKENS)
+            return complete_json(PLAY_SYSTEM, user + extra, Play, label=label, model=PLAY_MODEL, max_tokens=MAX_TOKENS, effort=EFFORT)
         except ValueError as e:  # it answered, but not with a game that can be played
             log.warning("%s was refused: %s", label, str(e)[-300:])
             why.append(f"refused: {str(e)[-300:]}")
+        except ExternalCallError as e:
+            log.warning("%s failed: %s", label, str(e)[-300:])
+            if not isinstance(e.cause, ValueError):  # the model can't be reached: a new try would only wait longer
+                why.append(f"failed: {type(e.cause).__name__} {refusal(e).get('http_status', '')}".strip())
+                return None
+            why.append(f"refused: {str(e.cause)[:300]}")  # our own words: it ran out of room
         except Exception as e:  # a lesson without a game is still a lesson
             log.warning("no game for this lesson: %s: %s", type(e).__name__, str(e)[-300:])
             why.append(f"failed: {type(e).__name__}")

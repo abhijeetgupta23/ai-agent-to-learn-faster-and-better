@@ -45,11 +45,12 @@ async function writtenFor(browser, topic, problems) {
     if (!(await page.evaluate((t) => DOMAINS.some((d) => d.id === t), topic))) throw new Error(`no topic called ${topic} on the home page`);
     // The page hands every event of the lesson to dispatch(); listen there.
     await page.evaluate(() => {
-      window.seen = { play: null, playAt: 0, lessonAt: 0, cost: null, error: "", why: "" };
+      window.seen = { play: null, playAt: 0, lessonAt: 0, cost: null, error: "", why: "", tools: [] };
       const t0 = Date.now(), before = window.dispatch;
       window.dispatch = (event, p) => {
         if (event === "play" && !seen.play) { seen.play = p.play; seen.why = (p.refused || []).join("; ").slice(0, 900); seen.playAt = Date.now() - t0; }
         if (event === "error") seen.error = `${p.type || "Error"}: ${p.message || p.detail || "no reason given"}`.slice(0, 200); // after a game, this changes nothing else on the page
+        if (event === "tool_result" && p.ok === false) seen.tools.push(`${p.tool}: ${p.error}`.slice(0, 400));
         if (event === "no_play") seen.why = (p.why || []).join("; ").slice(0, 900);
         if (p && p.cost) seen.cost = p.cost.session_usd;
         if (event === "artifact" && !seen.lessonAt) seen.lessonAt = Date.now() - t0;
@@ -70,7 +71,7 @@ async function writtenFor(browser, topic, problems) {
     // A game is still played when its lesson failed, but the run is never called clean.
     if (seen.error) problems.push(`the lesson failed: ${seen.error}`);
     else if (seen.cost === null) problems.push(`the lesson did not finish in ${LESSON_MS / 60_000} minutes`);
-    else if (!seen.lessonAt) problems.push("the turn ended without a lesson on the page");
+    else if (!seen.lessonAt) problems.push(`the turn ended without a lesson on the page: ${seen.tools.join("; ") || "no reason given"}`);
     await page.screenshot({ path: `${OUT}/${topic}-lesson.png`, fullPage: true });
     return seen;
   } finally { await page.context().close(); }
