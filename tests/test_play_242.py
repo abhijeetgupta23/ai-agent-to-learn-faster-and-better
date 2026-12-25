@@ -262,12 +262,14 @@ def test_two_ends_the_page_draws_alike_count_as_no_change(part, one, two):
 @pytest.mark.parametrize("gap, seen", [(5, False), (60, True)])
 def test_a_connector_counts_only_when_the_page_has_room_to_draw_it(shape, gap, seen):
     """Codex, PR 243: an arrow between two touching circles is never drawn, yet its thickness counted."""
+    from evals import play_eval
     stage = DrawnStage(kind="drawn", idea="x", effect="p", parts=[
         {"id": "a", "shape": "circle", "x": 20, "w": 20, "h": 20}, {"id": "b", "shape": "circle", "x": 20 + gap, "w": 20, "h": 20},
         {"id": "p", "shape": shape, "label": "p", "ends": ["a", "b"], "thick": 4}])
     ends = [DrawnState(moves=[{"part": "p", "thick": t}]) for t in (0, 8)]
     a, b = (drawn_after(stage, e) for e in ends)
     assert (_drawn_change(a, b, only="p") >= 1) is seen and (_drawn_change(a, b) > 0) is seen
+    assert (play_eval.drawing(a.values()) != play_eval.drawing(b.values())) is seen  # what the blind judge is told follows the page too
     one, two = play_js(f"[{', '.join(f'Stages.draw({stage.model_dump_json()}, {{moves: []}}, {e.model_dump_json()}, 1, {{mute: true}})' for e in ends)}]")
     assert (one != two) is seen
 

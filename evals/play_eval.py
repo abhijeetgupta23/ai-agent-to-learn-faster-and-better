@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 import src.tools.play as play_tool
 from src.harness import cost
 from src.llm import JUDGE_MODEL, complete_json
-from src.schemas import ConceptNode, DrawnState, LearnerModel, Modality, Play, PlayBeat, WorkflowStep, drawn_after, movement
+from src.schemas import ConceptNode, DrawnState, LearnerModel, Modality, Play, PlayBeat, WorkflowStep, drawn_after, joined, movement
 
 SCENES = Path(__file__).parent / "golden" / "scenes"
 LESSONS = {
@@ -82,9 +82,22 @@ def picture(beat: PlayBeat, state) -> str:
 
 
 def drawing(parts) -> str:
-    seen = [p for p in parts if p.show >= 0.2 and p.ends is None]
-    return "; ".join(f"{p.color} {p.shape} {p.label!r} at {p.x:g},{p.y:g} size {p.w:g}x{p.h:g} turned {p.turn:g}"
-                     + (f" looks {p.mood}" if p.shape == "person" else "") for p in seen)
+    """Every part the page would draw, and nothing it would leave out."""
+    by_id, seen = {p.id: p for p in parts}, []
+    for p in by_id.values():
+        if p.show < 0.2:
+            continue
+        if p.ends is None:
+            text = f"{p.color} {p.shape} {p.label!r} at {p.x:g},{p.y:g} size {p.w:g}x{p.h:g} turned {p.turn:g}"
+            text += f" through {', '.join(f'{p.x + x:g},{p.y + y:g}' for x, y in p.points)}" if p.points else ""
+            text += f" repeated in {p.rows} rows of {p.cols}" if p.rows * p.cols > 1 else ""
+        elif (line := joined(p, by_id)) is not None:
+            (x0, y0), (x1, y1) = line
+            text = f"{p.color} {p.shape} from {x0:.0f},{y0:.0f} to {x1:.0f},{y1:.0f} thickness {p.thick:g}"
+        else:
+            continue
+        seen.append(text + (f" {p.show:.0%} solid" if p.show < 1 else "") + (f" looks {p.mood}" if p.shape == "person" else ""))
+    return "; ".join(seen)
 
 
 def swapped(play: Play) -> Play:

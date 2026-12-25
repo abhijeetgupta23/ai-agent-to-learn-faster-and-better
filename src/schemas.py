@@ -948,7 +948,7 @@ def _reshaped(p: DrawnPart, q: DrawnPart) -> float:
                for this, other in ((one, two), (two, one)) for a in this)
 
 
-def _joined(p: DrawnPart, parts: dict[str, DrawnPart]) -> tuple[tuple[float, float], tuple[float, float]] | None:
+def joined(p: DrawnPart, parts: dict[str, DrawnPart]) -> tuple[tuple[float, float], tuple[float, float]] | None:
     """Where a line or an arrow is drawn, from edge to edge, or None when there is no room for it (as in play-stages.js)."""
     a, b = (parts[end] for end in p.ends)
     far = math.hypot(b.x - a.x, b.y - a.y) or 1
@@ -973,7 +973,7 @@ def _drawn_change(a: dict[str, DrawnPart], b: dict[str, DrawnPart], only: str | 
         if p.shape == "text" or max(p.show, q.show) < 0.2:
             continue
         if p.ends is not None:
-            one, two = _joined(p, a), _joined(q, b)
+            one, two = joined(p, a), joined(q, b)
             if one is None or two is None:  # drawn in one picture and not in the other, or in neither
                 total += max(p.show if one else 0, q.show if two else 0) * (1 + 3 * (p.thick if one else q.thick) / 10)
                 continue
