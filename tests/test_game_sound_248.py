@@ -86,3 +86,41 @@ def test_a_browser_without_a_voice_shows_no_button_until_one_loads():
     return [none, sound().hidden];
     """, voices="[]")
     assert got == [True, False]
+
+
+@node
+def test_a_late_game_waits_for_the_lesson_being_read_until_it_is_played():
+    got = heard("""
+    window.speechSynthesis.speaking = true; // the lesson is being read aloud
+    await wait(() => choices().length);
+    const waited = [...heard];
+    choices()[0].click();
+    return { waited, played: heard };
+    """, options={"sound": True})
+    assert got["waited"] == []
+    assert got["played"][0] == "(stop)" and got["played"][1] in [o["happens"] for o in GAME["beats"][0]["options"]]
+
+
+@node
+def test_a_silent_game_going_away_leaves_the_lesson_talking():
+    assert heard("window.speechSynthesis.speaking = true; await wait(() => choices().length); game.stop(); return heard;", options={"sound": True}) == []
+
+
+@node
+@pytest.mark.parametrize("mid_game", [True, False])
+def test_a_lesson_that_arrives_mid_game_is_read_only_when_asked_for(mid_game):
+    got = play("""
+    await page.open();
+    const heard = []; let open;
+    window.speechSynthesis = { getVoices: () => [1], cancel() {}, speak: u => heard.push(u.text) };
+    globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    spokenText = () => "the lesson"; currentFormat = "listen";
+    const box = document.createElement("section"); box.isConnected = true; box.dataset.step = 1;
+    playing = { box, busy: BUSY, stage: { stop() {}, lessonReady: f => { open = f; } } };
+    renderLesson({ type: "reading", title: "T", body: "B", key_takeaways: [] }, { step_number: 1 });
+    const arrived = [...heard];
+    open();
+    return { arrived, heard };
+    """.replace("BUSY", json.dumps(mid_game)))
+    assert got["arrived"] == ([] if mid_game else ["the lesson"])
+    assert got["heard"] == ["the lesson"]

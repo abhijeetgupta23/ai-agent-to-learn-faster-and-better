@@ -1470,7 +1470,10 @@ function playMeetsLesson(card) {
   if (!playing?.box.isConnected || playing.box.dataset.step !== card.dataset.step) { dropPlay(); return false; }
   const stay = midGame();
   playing.met = true;
-  playing.stage.lessonReady(() => card.scrollIntoView({ behavior: "smooth", block: "start" }));
+  playing.stage.lessonReady(() => {
+    if (stay && currentFormat === "listen" && haveVoice()) speakCard(card); // it held its voice while they played
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
   return stay;
 }
 function midGame() { return !!(playing?.box.isConnected && playing.busy && !playing.met); }
@@ -2064,9 +2067,10 @@ function renderLesson(a, step) {
   const h1 = card.querySelector(".lesson-h1");
   if (h1) h1.after(fmtSwitchEl(card));
   applyFormat(currentFormat);
-  if (currentFormat === "listen" && haveVoice()) speakCard(card);
   renderMath(card);
-  if (!playMeetsLesson(card)) (firstSaid || playing?.box || card).scrollIntoView({ behavior: "smooth", block: "start" });
+  const stay = playMeetsLesson(card);
+  if (!stay && currentFormat === "listen" && haveVoice()) speakCard(card); // mid-game it waits for "Read the lesson"
+  if (!stay) (firstSaid || playing?.box || card).scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ---- playable quiz: click options, get graded, then continue ----

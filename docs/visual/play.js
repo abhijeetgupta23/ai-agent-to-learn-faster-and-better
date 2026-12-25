@@ -65,19 +65,22 @@
     bar.append(step, soundButton); host.append(title, role, stage, bar, say, choices, pick, toLesson);
 
     const voice = "speechSynthesis" in window ? window.speechSynthesis : null;
-    let sound = readSound(soundFirst), line = "";
-    // One line at a time: a new one, or turning sound off, stops the last.
+    let sound = readSound(soundFirst), line = "", mine = null, playing = false; // mine: what the game is saying now
+    // One line at a time: a new one, or turning sound off, stops the last. Until the learner
+    // presses something here, the game never talks over the lesson being read aloud.
     function speak(text) {
       line = text;
-      if (!voice || !sound) return;
+      if (!voice || !sound || (!playing && (voice.speaking || voice.pending))) return;
       voice.cancel();
       const words = new SpeechSynthesisUtterance(text);
-      words.lang = document.documentElement.lang || "en"; voice.speak(words);
+      words.lang = document.documentElement.lang || "en"; mine = words;
+      words.onend = words.onerror = () => { if (mine === words) mine = null; };
+      voice.speak(words);
     }
     const showSound = () => { soundButton.textContent = sound ? "Turn sound off" : "Turn sound on"; };
     soundButton.type = "button"; soundButton.hidden = true; showSound();
     soundButton.addEventListener("click", () => {
-      sound = !sound; showSound();
+      sound = !sound; playing = true; showSound();
       try { localStorage.setItem(SOUND_KEY, sound ? "on" : "off"); } catch (e) { /* storage off: this visit only */ }
       if (sound) { if (line) speak(line); } else voice.cancel();
     });
@@ -138,7 +141,7 @@
     }
     // The choice moves the stage first; the words come once it has been seen.
     function choose(o, button) {
-      busy = true; tries++; them.goal.bubble = 0; them.talk = 0;
+      busy = true; playing = true; tries++; them.goal.bubble = 0; them.talk = 0;
       [...choices.children].forEach(c => { c.disabled = true; }); button.classList.add(o.right ? "good" : "bad");
       if (o.right && tries === 1) firstTry++;
       act(o);
@@ -206,7 +209,7 @@
       });
       start.type = "submit"; pick.append(row, start);
       pick.addEventListener("submit", e => {
-        e.preventDefault(); pick.hidden = true;
+        e.preventDefault(); pick.hidden = true; playing = true;
         try { localStorage.setItem(OWNER_KEY, JSON.stringify(owner)); } catch (err) { /* storage off: this visit only */ }
         arrive();
       });
@@ -214,7 +217,7 @@
     if (kept) { pick.hidden = true; arrive(); } else chooseCharacter();
     if (still()) draw(); else requestAnimationFrame(tick);
     return {
-      stop() { alive = false; queue = []; if (voice) { voice.removeEventListener("voiceschanged", haveVoice); if (sound) voice.cancel(); } },
+      stop() { alive = false; queue = []; if (voice) { voice.removeEventListener("voiceschanged", haveVoice); if (mine) voice.cancel(); } },
       lessonReady(open) { toLesson.hidden = false; toLesson.onclick = open; },
     };
   }
