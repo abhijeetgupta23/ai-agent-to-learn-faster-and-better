@@ -1,0 +1,56 @@
+{
+ "title": "You lead the team",
+ "role": "Sam’s reports have been late. You have ten minutes with Sam today.",
+ "place": "office",
+ "beats": [
+  {
+   "who": 1,
+   "name": "Sam",
+   "says": "You wanted to talk?",
+   "situation": "Sam’s last three reports came in two days late.",
+   "prop": "3 reports",
+   "board": "Sam: listening",
+   "options": [
+    {
+     "text": "“You’re not reliable.”",
+     "right": false,
+     "move": "fail",
+     "board": "Sam: defending",
+     "happens": "Sam hears a verdict on who they are, and starts to argue instead of listening."
+    },
+    {
+     "text": "“Three reports came late.”",
+     "right": true,
+     "move": "show",
+     "board": "Sam: thinking",
+     "happens": "It’s something you both can check, so there is nothing to argue about."
+    }
+   ]
+  },
+  {
+   "who": 1,
+   "name": "Sam",
+   "says": "Okay. What happens now?",
+   "situation": "Sam agrees that the reports were late.",
+   "prop": "Next report",
+   "board": "Plan: empty",
+   "options": [
+    {
+     "text": "“Just try harder.”",
+     "right": false,
+     "move": "give",
+     "board": "Next report: late",
+     "happens": "Nothing changed, because Sam still doesn’t know what is in the way or what to do."
+    },
+    {
+     "text": "“What got in the way?”",
+     "right": true,
+     "move": "refuse",
+     "board": "Data arrives Friday",
+     "happens": "The numbers reach Sam a day after they are due. That is a problem you can fix together."
+    }
+   ]
+  }
+ ],
+ "ending": "Say what happened, not what the person is. Then find the cause together."
+}

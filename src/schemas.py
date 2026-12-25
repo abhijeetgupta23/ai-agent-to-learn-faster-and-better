@@ -8,11 +8,13 @@ errors rather than swallowing malformed LLM output.
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Literal
 
 from pydantic import (
+    StringConstraints,
     AfterValidator,
     AwareDatetime,
     BaseModel,
@@ -739,6 +741,75 @@ class Diagram(_Strict):
 
 for _m in (ReadingArtifact, InteractiveArtifact, SocraticArtifact):
     _m.model_rebuild()
+
+
+# ---------------------------------------------------------------------------
+# A lesson's game (#242): the agent writes the words and choices, the page draws them
+# ---------------------------------------------------------------------------
+
+
+def _line(limit: int):
+    """A line of text that fits its place in the drawing."""
+    return Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=limit)]
+
+
+def _bare(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.lower()))
+
+
+class PlayOption(_Strict):
+    """One thing the learner can do, and what it causes."""
+
+    text: _line(36)
+    right: bool
+    move: Literal["give", "refuse", "show", "fail"]  # how the picture acts it out
+    board: _line(24)  # what the board on the wall changes to
+    happens: _line(170)
+
+
+class PlayBeat(_Strict):
+    """Someone walks in with something, and the learner decides."""
+
+    who: int = Field(ge=0, le=4)  # which drawn person
+    name: _line(24)
+    says: _line(54)
+    situation: _line(130)
+    prop: _line(16)  # the card they bring
+    board: _line(24)
+    options: list[PlayOption] = Field(min_length=2, max_length=3)
+
+    @model_validator(mode="after")
+    def _one_fair_choice(self) -> "PlayBeat":
+        if sum(o.right for o in self.options) != 1:
+            raise ValueError("exactly one option must be right")
+        if len({_bare(o.text) for o in self.options}) != len(self.options):
+            raise ValueError("two options say the same thing")
+        right = next(o for o in self.options if o.right)
+        if len(right.text) > 2 * max(len(o.text) for o in self.options if not o.right):
+            raise ValueError("the right option is by far the longest, which gives it away")
+        return self
+
+
+class Play(_Strict):
+    """A short game for one lesson, on any topic. The learner is the main character."""
+
+    title: _line(40)
+    role: _line(130)
+    place: Literal["counter", "office", "workshop", "classroom"]
+    beats: list[PlayBeat] = Field(min_length=2, max_length=3)
+    ending: _line(170)
+
+    @model_validator(mode="after")
+    def _keeps_the_answer_back(self) -> "Play":
+        for beat in self.beats:
+            right = _bare(next(o.text for o in beat.options if o.right))
+            shown = " | ".join(_bare(t) for t in (self.title, self.role, beat.says, beat.situation, beat.board, beat.prop))
+            if right in shown:
+                raise ValueError(f"the text before the choice gives away the right option {right!r}")
+        looks: dict[str, int] = {}
+        for beat in self.beats:  # someone who comes back looks the same
+            beat.who = looks.setdefault(_bare(beat.name), beat.who)
+        return self
 
 
 class TeacherTurn(_Strict):

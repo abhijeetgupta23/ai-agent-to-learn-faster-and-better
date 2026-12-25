@@ -10,6 +10,11 @@ on:
         description: "Also run the live LLM eval harness (needs ANTHROPIC_API_KEY secret; costs money)"
         type: boolean
         default: false
+      suite:
+        description: "Which live evals: the tutor's decisions, or the games it writes (#242)"
+        type: choice
+        options: [tutor, games]
+        default: tutor
 
 jobs:
   test:
@@ -101,4 +106,13 @@ jobs:
       - name: Run eval harness against the live API
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: python run_evals.py --verbose
+          SUITE: ${{ inputs.suite }}
+        run: |
+          if [ "$SUITE" = games ]; then
+            code=0
+            for model in claude-haiku-5-5 claude-sonnet-4-6; do
+              python -m evals.play_eval --model "$model" || code=1
+            done
+            exit $code
+          fi
+          python run_evals.py --verbose

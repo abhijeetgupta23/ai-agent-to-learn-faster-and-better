@@ -84,10 +84,12 @@ class CostMeter:
     def __init__(self) -> None:
         self.total_usd = 0.0
         self.n_calls = 0
+        self._lock = threading.Lock()  # a lesson and its game are written at the same time (#242)
 
     def add(self, usd: float) -> None:
-        self.total_usd += usd
-        self.n_calls += 1
+        with self._lock:
+            self.total_usd += usd
+            self.n_calls += 1
 
 
 _active_meters: contextvars.ContextVar[tuple[CostMeter, ...]] = contextvars.ContextVar(

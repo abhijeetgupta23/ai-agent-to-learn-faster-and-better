@@ -580,6 +580,29 @@
   .work-side :focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
   #next-milestone { margin-top: 16px; }
   #next-milestone[hidden] { display: none; }
+  /* a scene the agent wrote for this lesson (#242): the evening, inside the lesson page */
+  .play{ margin:0 0 28px; scroll-margin-top:12px; --p-ink:#F3EDE1; --p-ink-2:#C9D3D6; --p-wall:#22343F; --p-field:#1A2830; --p-act:#F3EDE1; --p-on:#1C2523; background:#15222A; color:var(--p-ink); padding:20px 20px 24px }
+  .play [hidden]{ display: none }
+  .play-title{ font-size:30px; line-height:1.1; color:var(--p-ink) }
+  .play-role{ margin:6px 0 14px; font-size:18px; line-height:1.4; color:var(--p-ink-2) }
+  .play-stage{ background:var(--p-wall) }
+  .play-stage svg{ display: block; width: 100%; aspect-ratio: 980/412; font-family: "Source Sans 3",system-ui,sans-serif }
+  .play-step{ margin:12px 0 0; font-size:16px; color:var(--p-ink-2) }
+  .play-say{ margin: 4px 0 14px; font-size: 20px; line-height: 1.4; font-weight: 600; min-height: 2.8em; overflow-wrap:anywhere }
+  .play-choices,.play-pick,.play-owners{ display:flex; flex-wrap: wrap; gap: 10px; align-items: center }
+  .play button{ border: 0; border-radius: 0; cursor: pointer; touch-action: manipulation }
+  .play .play-do{ min-height:48px; padding:10px 20px; background:var(--p-act); color:var(--p-on); font-size:18px; font-weight:700; text-align:start }
+  .play .play-do:hover: not(: disabled){ background: #fff }
+  .play .play-do:disabled{ background:#2F4652; color:var(--p-ink-2); cursor:default }
+  .play .play-do.good:disabled{ background:#1F5C47; color:var(--p-ink) }
+  .play .play-do.bad:disabled{ background:#7A2A20; color:var(--p-ink) }
+  .play .play-owner{ width:72px; height:72px; padding:4px; background:var(--p-wall); border:3px solid transparent }
+  .play .play-owner[aria-pressed="true"]{ border-color: #E8B35A }
+  .play-owner svg{ display: block; width: 100%; height: 100% }
+  .play :focus-visible{ outline: 3px solid #E8B35A; outline-offset: 3px }
+  @media (max-width: 600px){ .play{ padding: 16px }.play-stage{ margin: 0 -16px }.play-stage svg{ aspect-ratio: 760/460 }.play-choices .play-do{ flex: 1 1 100% }.play-title{ font-size: 26px } }
+  .play .play-lesson{ background:transparent; color:var(--p-ink); text-decoration:underline; text-underline-offset:4px }
+  .play .play-lesson:hover: not(: disabled){ background: transparent }
   /* you run the shop (#232): the milestone's tests as customers, above the editor */
   .shop { margin: 0 0 20px; scroll-margin-top: 12px; }
   .shop[hidden], .shop [hidden] { display: none; }
@@ -992,7 +1015,9 @@
 </footer>
 
 <script src="shop-art.js"></script>
+<script src="people.js"></script>
 <script src="shop.js"></script>
+<script src="play.js"></script>
 <script>
 // The model owns the loop and decides each tool call itself. This is the only
 // orchestration mode; the retired fixed-pipeline ("workflow") view is gone.
@@ -1411,6 +1436,41 @@ function journeyDone(name, summary) {
   el.classList.add("done");
   if (summary) el.querySelector(".jstate").textContent = summary;
 }
+
+// ---- the lesson's game (#242): played while the lesson is still being written, then kept above it ----
+let playing = null; // { box, stage, busy: they pressed something in it, met: the lesson is on the page }
+function showPlay(play, stepNo) {
+  if (!window.Play || !play) return;
+  const feed = document.getElementById("feed"), box = document.createElement("section");
+  dropPlay();
+  box.setAttribute("aria-label", "A game for this lesson");
+  box.dataset.step = stepNo;
+  const lesson = feed.querySelector(`.lesson[data-step="${stepNo}"]`);
+  const guess = document.getElementById("warmup-guess");
+  if (lesson) lesson.appendChild(box); // it came after the lesson: don't push the text away
+  else {
+    if (guess && !guess.value.trim()) document.getElementById("warmup").remove(); // one thing to do at a time
+    feed.prepend(box);
+  }
+  try {
+    playing = { box, busy: false };
+    playing.stage = window.Play.mount(box, play);
+    box.addEventListener("click", () => { if (playing) playing.busy = true; }, { once: true });
+  } catch (e) { box.remove(); playing = null; } // a game that can't be drawn never stops a lesson
+}
+function dropPlay() {
+  if (playing) { playing.stage?.stop(); playing.box.remove(); }
+  playing = null;
+}
+// The lesson is here. Someone in the middle of the game is told, not pulled away from it.
+function playMeetsLesson(card) {
+  if (!playing?.box.isConnected || playing.box.dataset.step !== card.dataset.step) { dropPlay(); return false; }
+  const stay = midGame();
+  playing.met = true;
+  playing.stage.lessonReady(() => card.scrollIntoView({ behavior: "smooth", block: "start" }));
+  return stay;
+}
+function midGame() { return !!(playing?.box.isConnected && playing.busy && !playing.met); }
 
 // ---- warm-up: a guess-first question while the first lesson builds (#179). Page-only: never sent or stored ----
 function showWarmup(topic) {
@@ -2003,7 +2063,7 @@ function renderLesson(a, step) {
   applyFormat(currentFormat);
   if (currentFormat === "listen" && haveVoice()) speakCard(card);
   renderMath(card);
-  (firstSaid || card).scrollIntoView({ behavior: "smooth", block: "start" });
+  if (!playMeetsLesson(card)) (firstSaid || playing?.box || card).scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ---- playable quiz: click options, get graded, then continue ----
@@ -2070,7 +2130,7 @@ function maybeFinishQuiz(card, step, state) {
   cont.onclick = () => { r.remove(); submitResponse(allRight, `quiz ${score}/${state.length}`); };
   r.appendChild(cont);
   card.appendChild(r);
-  r.scrollIntoView({ behavior: "smooth", block: "end" });
+  if (!midGame()) r.scrollIntoView({ behavior: "smooth", block: "end" });
 }
 
 // ---- response control for reading / socratic ----
@@ -2086,7 +2146,7 @@ function addRespond(card, step, artifact) {
       <button class="quiet" onclick="respondWith(this, false)">I’m stuck, explain it differently</button>
     </div>`;
   card.appendChild(r);
-  r.scrollIntoView({ behavior: "smooth", block: "end" });
+  if (!midGame()) r.scrollIntoView({ behavior: "smooth", block: "end" });
 }
 // After a failed turn, put the answer buttons back on the last lesson card so the learner can retry.
 function restoreRespond() {
@@ -2469,6 +2529,10 @@ function dispatch(event, p) {
     setStatus("Your turn");
     return;
   }
+  if (event === "play") {
+    showPlay(p.play, p.step_number);
+    return;
+  }
   if (event === "chart") {
     attachChart(p.step_number, p.chart);
     return;
@@ -2528,7 +2592,7 @@ async function restoreSession() {
     controls.forEach((r, i) => { if (i < controls.length - 1) r.remove(); });
     // Quizzes and buttons on those earlier turns were already answered: replayed, they would be
     // live again and count twice, so everything but the latest interactive item is made inert.
-    const live = [...document.getElementById("feed").children].filter(el => el.querySelector("button, input, textarea"));
+    const live = [...document.getElementById("feed").children].filter(el => !el.classList.contains("play") && el.querySelector("button, input, textarea"));
     live.slice(0, -1).forEach(el => { el.inert = true; });
     setStatus("Your turn");
     window.scrollTo(0, 0);

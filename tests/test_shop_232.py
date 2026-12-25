@@ -87,7 +87,7 @@ def test_later_runs_replay_only_failures_and_changes():
 
 
 # ---- in the page ----
-LOAD = (VISUAL / "shop-art.js").read_text() + "\n" + (VISUAL / "shop.js").read_text() \
+LOAD = "\n".join((VISUAL / f).read_text() for f in ("shop-art.js", "people.js")) + "\n" + (VISUAL / "shop.js").read_text() \
     if (VISUAL / "shop.js").exists() else "throw new Error('no shop.js');"
 AT_REFUND = {"storage": {"lf_owner": json.dumps({"who": 1, "name": ""})},
              "view": {**COURSE, "milestones": [REFUND]}}

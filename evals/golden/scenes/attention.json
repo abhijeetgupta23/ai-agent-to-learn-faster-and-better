@@ -1,0 +1,56 @@
+{
+ "title": "You are the word “it”",
+ "role": "“The cat skipped the mat because it was wet.” You need to know what you mean.",
+ "place": "classroom",
+ "beats": [
+  {
+   "who": 2,
+   "name": "The word “cat”",
+   "says": "I came first. Pick me!",
+   "situation": "How much should you listen to “cat”?",
+   "prop": "cat",
+   "board": "it = ?",
+   "options": [
+    {
+     "text": "Listen most to the first word",
+     "right": false,
+     "move": "give",
+     "board": "it = cat: a wet cat?",
+     "happens": "Now the sentence says the cat was wet. Being first doesn’t make a word the right match."
+    },
+    {
+     "text": "Compare every word with you",
+     "right": true,
+     "move": "show",
+     "board": "cat: some, mat: more",
+     "happens": "You score each word by how well it fits what you are looking for. Position alone doesn’t decide."
+    }
+   ]
+  },
+  {
+   "who": 1,
+   "name": "The word “mat”",
+   "says": "I can be wet. Do I fit?",
+   "situation": "“Mat” scores highest, and “cat” still scores a little.",
+   "prop": "mat",
+   "board": "mat: high, cat: low",
+   "options": [
+    {
+     "text": "Blend them by score",
+     "right": true,
+     "move": "give",
+     "board": "it = mostly mat",
+     "happens": "You take a lot from “mat” and a little from “cat”. That mix is your new meaning."
+    },
+    {
+     "text": "Keep one, drop the rest",
+     "right": false,
+     "move": "refuse",
+     "board": "it = mat, no context",
+     "happens": "You lose what the other words could add, such as who skipped the mat."
+    }
+   ]
+  }
+ ],
+ "ending": "Attention: a word scores every other word, then takes a mix weighted by those scores."
+}

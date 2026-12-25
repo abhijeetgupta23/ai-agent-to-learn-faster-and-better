@@ -1,0 +1,56 @@
+{
+ "title": "You run the support desk",
+ "role": "Your bot can call tools. You decide what each tool may do.",
+ "place": "counter",
+ "beats": [
+  {
+   "who": 1,
+   "name": "Omar",
+   "says": "Where is my parcel?",
+   "situation": "Omar gives no order number.",
+   "prop": "Order ?",
+   "board": "Lookup tool: ready",
+   "options": [
+    {
+     "text": "Ask for the order number",
+     "right": true,
+     "move": "show",
+     "board": "Waiting for a number",
+     "happens": "The tool needs an order number, so the bot asks for it before it looks anything up."
+    },
+    {
+     "text": "Look up the latest order",
+     "right": false,
+     "move": "give",
+     "board": "Wrong parcel shown",
+     "happens": "The latest order belongs to someone else. Omar now sees a stranger’s address."
+    }
+   ]
+  },
+  {
+   "who": 4,
+   "name": "Lena",
+   "says": "Refund order 7, please",
+   "situation": "Order 7 cost $40, and Lena asks for $400.",
+   "prop": "$400",
+   "board": "Order 7: $40",
+   "options": [
+    {
+     "text": "Pay what Lena asks",
+     "right": false,
+     "move": "give",
+     "board": "Paid $400",
+     "happens": "The money is gone. The tool trusted the number in the message and never checked the order."
+    },
+    {
+     "text": "Refuse and say the limit",
+     "right": true,
+     "move": "refuse",
+     "board": "Limit: $40",
+     "happens": "The tool compares the request with the order, so a wrong amount can’t get through."
+    }
+   ]
+  }
+ ],
+ "ending": "A tool should check its inputs itself. The bot will pass on whatever people type."
+}

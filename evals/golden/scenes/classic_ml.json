@@ -1,0 +1,56 @@
+{
+ "title": "You prepare the data",
+ "role": "A model will learn from your data tomorrow. People bring you jobs.",
+ "place": "workshop",
+ "beats": [
+  {
+   "who": 3,
+   "name": "Ines",
+   "says": "Scale these columns, please",
+   "situation": "The data is still in one pile: nothing is split into training and test rows yet.",
+   "prop": "All rows",
+   "board": "Test score: not run",
+   "options": [
+    {
+     "text": "Scale everything now",
+     "right": false,
+     "move": "give",
+     "board": "Test 97%, live 71%",
+     "happens": "The scaler saw the test rows, so the test looked great. With new customers the model does much worse."
+    },
+    {
+     "text": "Split first, then scale",
+     "right": true,
+     "move": "refuse",
+     "board": "Test 82%, live 81%",
+     "happens": "The scaler learns from the training rows only, so the test score tells you what to expect."
+    }
+   ]
+  },
+  {
+   "who": 0,
+   "name": "Raj",
+   "says": "Now scale the test rows",
+   "situation": "The training rows are already scaled.",
+   "prop": "Test rows",
+   "board": "Training: scaled",
+   "options": [
+    {
+     "text": "Fit a new scaler on them",
+     "right": false,
+     "move": "fail",
+     "board": "Same value, two meanings",
+     "happens": "An income of 50 now means one thing in training and another in the test."
+    },
+    {
+     "text": "Reuse the training scaler",
+     "right": true,
+     "move": "give",
+     "board": "Same ruler for both",
+     "happens": "Both sets are measured with the same ruler, so the model reads them the same way."
+    }
+   ]
+  }
+ ],
+ "ending": "Split first. Anything that learns from data, even a scaler, learns from the training rows only."
+}
