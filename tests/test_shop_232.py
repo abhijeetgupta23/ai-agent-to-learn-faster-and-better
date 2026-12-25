@@ -178,3 +178,22 @@ def test_code_that_did_not_load_says_the_bot_will_not_start():
     """, run=run)
     assert "won’t start" in got["say"]
     assert "through" not in got["list"] and "refused" not in got["list"].lower()
+
+
+@node
+def test_replaying_a_customer_does_not_count_the_same_loss_twice():  # Codex, PR 234
+    totals = in_shop("""
+    await page.open(); await page.click("run");
+    for (let i = 0; i < 400 && !page.shown("shop-choices"); i++) await page.tick();
+    await page.click("shop-skip");
+    const seen = new Set();
+    page.byId("shop-list").querySelectorAll(".shop-cust")[1].click();
+    for (let i = 0; i < 1500 && page.shown("shop-skip"); i++) {
+      await page.tick();
+      const m = page.byId("shop-stage").textContent.match(/by mistake: (\\$[\\d,]+)/);
+      if (m) seen.add(m[1]);
+    }
+    return { seen: [...seen], ended: !page.shown("shop-skip") };
+    """, run=run_with(over=DID_NOT))
+    assert totals["ended"] is True
+    assert totals["seen"] == ["$999"]

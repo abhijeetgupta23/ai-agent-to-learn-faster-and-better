@@ -170,7 +170,7 @@
   const page = {};
   const $ = id => document.getElementById(id);
   let scene = null, before = null, now = 0, queue = [], frame = 0, results = [], shown = new Set(), mode = "rest", asking = false, names = [];
-  let owner = { who: 0, name: "" }, me, them, guest = 0, bot, botGoal, money, moneyGoal, eye, tint, till, lost, hatch, svg, mounted = false;
+  let owner = { who: 0, name: "" }, me, them, guest = 0, bot, botGoal, money, moneyGoal, eye, tint, till, hatch, svg, mounted = false;
   const still = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   function readOwner() {
@@ -181,13 +181,15 @@
     return null;
   }
   const at = (seconds, fn) => { queue.push([now + seconds, fn]); queue.sort((a, b) => a[0] - b[0]); };
+  // Counted from the results on show, so replaying a customer can't add their loss twice.
+  const lostSoFar = () => results.reduce((sum, r, i) => sum + (shown.has(i) ? r.lost : 0), 0);
   const say = text => { $("shop-say").textContent = text; };
 
   function resetStage() {
     queue = []; asking = false;
     me = new Person(SPOT, -1); them = new Person(AWAY, 1);
     bot = { arm: -62, shake: 0, tilt: 0, tint: 0 }; botGoal = { ...bot }; money = { o: 0, k: 0 }; moneyGoal = { ...money };
-    eye = EYE.calm; tint = GREEN; till = "Open"; lost = 0; hatch = false;
+    eye = EYE.calm; tint = GREEN; till = "Open"; hatch = false;
   }
   function speak(person, line, seconds) {
     person.line = line; person.goal.bubble = 1; person.talk = 1;
@@ -201,7 +203,7 @@
     svg.setAttribute("viewBox", big ? "270 6 700 440" : "108 12 980 412");
     const refund = bot.arm > -20 && bot.arm < 12;
     const values = { eye: hatch ? EYE.off : eye, arm: n1(bot.arm), rh: `rotate(${n1(bot.tilt)} 562 214)`, rv: `translate(${n1(bot.shake)} 0)`,
-      till, tillc: "#FFFFFF", lost: "Let through by mistake: $" + lost.toLocaleString("en-US"),
+      till, tillc: "#FFFFFF", lost: "Let through by mistake: $" + lostSoFar().toLocaleString("en-US"),
       s0: ART.sign, s1: refund ? ART.signon : ART.sign, t0: "#F3EDE1", t1: refund ? "#1C2523" : "#F3EDE1" };
     let o = ART.scene + `<rect x="799" width="301" height="401" fill="${ART.wall}"/><rect x="799" y="400" width="301" height="60" fill="${ART.floor}"/><path d="M980 400V118H1080V400" fill="${ART.wall2}"/><circle cx="996" cy="268" r="5" fill="${ART.shell2}"/>`;
     if (!big) o += `<rect x="848" y="26" width="232" height="52" fill="${ART.signon}"/><text x="964" y="60" text-anchor="middle" font-size="24" font-weight="700" fill="#1C2523">${owner.name.trim() ? escape(owner.name.trim()) + "’s shop" : "Your shop"}</text>`;
@@ -287,7 +289,7 @@
     });
   }
   function act(c, r, i, note, then) {
-    const reveal = () => { shown.add(i); lost += r.lost; drawList(); say(note + r.say); };
+    const reveal = () => { shown.add(i); drawList(); say(note + r.say); };
     if (r.state === "broke") {
       till = "Error"; eye = EYE.off; botGoal.tilt = -9;
       at(0.5, () => { reveal(); tint = RED; botGoal.tint = 0.16; me.pose("point"); them.pose("shrug"); });
@@ -317,7 +319,6 @@
     queue = []; hideChoices(); mode = "rest"; $("shop-skip").hidden = true;
     const judged = results.filter(r => r.state !== "idle"), wrong = judged.filter(r => r.state !== "ok").length;
     results.forEach((r, i) => { if (r.state !== "idle") shown.add(i); });
-    lost = results.reduce((sum, r) => sum + r.lost, 0);
     clearDesk(); them.put(AWAY, 1); them.pose("idle"); drawList();
     if (!judged.length) return;
     if (wrong) { me.pose("idle"); say(`Your bot got ${wrong} of ${judged.length} wrong. Fix its code below, then press Run.`); }
@@ -378,7 +379,7 @@
   };
   page.running = () => {
     if (!scene) return;
-    queue = []; hideChoices(); $("shop-skip").hidden = true; clearDesk(); shown = new Set(); lost = 0; mode = "wait"; me.pose("watch");
+    queue = []; hideChoices(); $("shop-skip").hidden = true; clearDesk(); shown = new Set(); mode = "wait"; me.pose("watch");
     them.put(AWAY, 1); backToSpot(); drawList(); say("Starting your bot…");
   };
   page.result = (rows, run = {}) => {
@@ -394,7 +395,7 @@
     const line = toPlay(results, before), first = !before, acted = first ? line : line.slice(0, PLAYED_AGAIN);
     before = results;
     if (still()) return finish();
-    results.forEach((r, i) => { if (!acted.includes(i)) { shown.add(i); lost += r.lost; } });
+    results.forEach((r, i) => { if (!acted.includes(i)) shown.add(i); });
     drawList(); mode = "play"; $("shop-skip").hidden = false;
     at(me.home === me.x(now) ? 0.1 : 0.6, () => serve(acted, first));
   };
