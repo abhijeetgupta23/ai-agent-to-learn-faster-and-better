@@ -147,3 +147,9 @@ def test_a_lesson_that_arrives_mid_game_waits_and_the_button_always_reads_it(mid
     assert got["arrived"] == ([] if mid_game else ["the lesson"])
     assert got["heard"] == ["the lesson"]
     assert got["asked"] == 2 - mid_game and got["pill"] == got["asked"] + 1  # however reading starts, the game gives way
+
+
+def test_no_style_rule_has_a_space_that_switches_it_off():
+    page = (VISUAL / "index.html").read_text()
+    assert ": not(" not in page and "(: " not in page  # a browser drops the whole rule
+    assert ".play .play-lesson:hover:not(:disabled){ background: transparent }" in page
