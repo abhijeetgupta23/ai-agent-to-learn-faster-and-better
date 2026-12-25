@@ -197,3 +197,10 @@ def test_replaying_a_customer_does_not_count_the_same_loss_twice():  # Codex, PR
     """, run=run_with(over=DID_NOT))
     assert totals["ended"] is True
     assert totals["seen"] == ["$999"]
+
+
+@node
+def test_a_refusal_with_the_wrong_words_is_wrong_not_broken():  # #239
+    said = outcomes(rows(over="Regex pattern did not match.", twice="Regex pattern did not match."))
+    assert said[1]["say"] == "The bot got the $999 ask wrong."
+    assert said[2]["say"] == "The bot got the second refund wrong."

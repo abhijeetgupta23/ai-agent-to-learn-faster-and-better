@@ -275,8 +275,19 @@ async def client_errors(request: Request):
 
 # Visual demo — see docs/visual/index.html. Mount at /visual.
 _VISUAL_DIR = Path(__file__).resolve().parents[2] / "docs" / "visual"
+
+
+class _FreshFiles(StaticFiles):
+    """Static files a browser must check before reusing, so a deploy reaches returning visitors."""
+
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 if _VISUAL_DIR.exists():
-    app.mount("/visual", StaticFiles(directory=str(_VISUAL_DIR), html=True), name="visual")
+    app.mount("/visual", _FreshFiles(directory=str(_VISUAL_DIR), html=True), name="visual")
 
 
 @app.get("/")
