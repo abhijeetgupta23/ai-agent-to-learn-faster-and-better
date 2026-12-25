@@ -1,6 +1,7 @@
 name: Deploy
 
-# Ships main to Fly after CI passes on it, pings /health, then smoke-tests the live site
+# Ships main to Fly after CI passes on it and every key the site needs is set there
+# (scripts/check_secrets.py), pings /health, then smoke-tests the live site
 # (scripts/smoke_live.py, then scripts/smoke_screens.mjs in a real browser, whose desktop and
 # phone screenshots are attached to the run). Also has a manual "Run workflow"
 # button for re-deploys. Needs the repo secret FLY_API_TOKEN (a deploy-only token for the app);
@@ -70,6 +71,10 @@ jobs:
 
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
         if: steps.token.outputs.ok == 'true'
+
+      - name: Every key the site needs is set on Fly
+        if: steps.token.outputs.ok == 'true'
+        run: flyctl secrets list --json | python3 scripts/check_secrets.py
 
       - name: fly deploy
         if: steps.token.outputs.ok == 'true'

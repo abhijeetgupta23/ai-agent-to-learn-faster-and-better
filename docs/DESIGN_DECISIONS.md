@@ -330,3 +330,9 @@ How to use it:
 - replaces: "every course milestone's help starts at ask" (#132); D-046 otherwise stands
 - affects: `docs/visual/index.html`, `src/agent/` (`grader`, `tools`), `src/memory/`, `src/schemas.py`, `src/server/app.py`
 - why: In plain words: people who code already know some of a course, so help should not start the same for everyone. A learner who has not been placed on the course sees "3 quick questions before you start" (fewer if the grader writes fewer) in the check-in's board style, one box each, with a light Submit and an underlined Skip. "Writing your questions…" shows if that takes a moment. Carries over and trap start help at "ask", new at "point", and the tutor is told which traps to watch. The result is not shown to the learner. If the grader can't be reached, milestone 1 opens with a plain line saying the questions will be back.
+
+## D-055 · A deploy stops when a key the site needs is missing
+- date: 2026-12-25 · status: active · source: owner (story #236)
+- replaces: none
+- affects: `scripts/check_secrets.py`, `.github/workflows/deploy.yml`
+- why: In plain words: a missing key once made every learner reply fail while the site looked healthy. The deploy job now compares the secret names on Fly with a list in the repo that says what breaks without each. Names only, because Fly never shows values; a wrong value is caught by the 6-hourly model check. If the list can't be read the deploy stops too, and the old version keeps running. A test fails when code reads a secret that is not in the list, so the list can't fall behind.
