@@ -66,4 +66,4 @@ def test_every_secret_the_code_reads_is_in_a_list():
 
 def test_the_deploy_job_checks_the_keys_before_it_deploys():
     job = (ROOT / ".github/workflows/deploy.yml").read_text()
-    assert job.index("flyctl secrets list --json | python3 scripts/check_secrets.py") < job.index("run: flyctl deploy")
+    assert job.index('flyctl secrets list --json | FLY_API_TOKEN="" python3 scripts/check_secrets.py') < job.index("run: flyctl deploy")

@@ -74,7 +74,8 @@ jobs:
 
       - name: Every key the site needs is set on Fly
         if: steps.token.outputs.ok == 'true'
-        run: flyctl secrets list --json | python3 scripts/check_secrets.py
+        # only flyctl gets the token, not the script
+        run: flyctl secrets list --json | FLY_API_TOKEN="" python3 scripts/check_secrets.py
 
       - name: fly deploy
         if: steps.token.outputs.ok == 'true'
