@@ -8,6 +8,7 @@ import pytest
 
 import src.server.app as app_mod
 from src.course import CourseError, load_course
+from test_course_door_130 import client, hdr, make_session, _env  # noqa: F401  (the fixture stubs the runner)
 from test_judge_gate_189_page import node
 from test_shop_232 import DID_NOT, in_shop, shop_js
 
@@ -61,8 +62,11 @@ def test_the_right_choices_stay_on_the_server_until_a_run():
 
 
 def test_a_run_brings_the_right_choices():
-    course = app_mod._course("support_bot")
-    right = course.scene_right("refund_tool")
+    sid = make_session()
+    r = client().post(f"/agent/sessions/{sid}/action", headers=hdr(), json={
+        "action": "run", "course_id": "support_bot", "milestone_id": "order_status_tool", "code": "x = 1"})
+    assert r.json()["scene_right"]["test_unknown_order_gives_a_clear_error"] == 1
+    right = app_mod._course("support_bot").scene_right("refund_tool")
     assert right["test_refund_over_order_total_is_refused"] == 1
     assert right["test_refund_within_policy_succeeds"] == 0
 

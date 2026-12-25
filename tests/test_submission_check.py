@@ -56,6 +56,12 @@ def course_copy(tmp_path, test_source=None):
     shutil.copytree(SAMPLE, dest, ignore=shutil.ignore_patterns("__pycache__"))
     if test_source is not None:
         (dest / TEST_FILE).write_text(test_source)
+        names = re.findall(r"^def (test_\w+)", test_source, re.M)
+
+        def recast(d):  # each test needs a cast member (#233)
+            scene = d["milestones"][1]["scene"]
+            scene["cast"] = [{**scene["cast"][0], "test": n} for n in names]
+        edit_json(dest, recast)
     return dest
 
 
