@@ -293,4 +293,8 @@ def test_eval_tab_has_no_separate_colour_scheme():
 
 def test_only_one_root_palette_no_redefinition_elsewhere():
     outside = re.sub(r":root\s*\{[^}]*\}", "", CSS_NC)
+    # The course screen's evening look (D-054, #232) is the one other palette, set once on .work.
+    evening = re.findall(r"(?m)^\s*\.work\s*\{[^}]*--paper:[^}]*\}", outside)
+    assert len(evening) == 1
+    outside = outside.replace(evening[0], "")
     assert not re.search(r"(^|[;{\s])--(bg|ink|paper|board|chalk|muted)[\w-]*\s*:", outside)
