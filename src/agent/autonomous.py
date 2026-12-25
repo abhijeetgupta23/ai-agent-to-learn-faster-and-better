@@ -238,11 +238,11 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
     Returns `finish(wait)`: call it once before the turn closes. A game still being written then is given
     up, and the session is charged the most it can still cost, because its real bill comes too late.
     """
-    stop, why, doing = threading.Event(), [], [play_review.WRITING]
+    stop, why, running = threading.Event(), [], play_review.Running()
 
     def work():
         _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream
-        play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why, doing)
+        play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why, running)
         if play is not None and not stop.is_set():
             state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
             emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"),
@@ -257,9 +257,10 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
         thread.join(wait)
         if thread.is_alive():
             stop.set()
-            cost.reserve(*play_review.worst_cost(doing[-1]))
             log.warning("no game for this lesson: not ready %s s after it", wait)
             emit("no_play", {"step_number": step.step_number, "why": [*why, f"not ready {wait} s after the lesson"]})
+        for model, most in running.open():  # also the writer that lost to a game already on the page
+            cost.reserve(model, most)
 
     return finish
 

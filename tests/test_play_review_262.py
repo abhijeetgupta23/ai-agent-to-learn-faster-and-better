@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from src import llm
-from src.harness import cost
 from src.harness.retry import ExternalCallError
 from src.schemas import ConceptNode, LearnerModel, Modality, Play, PlayPlan, PlayReview, WorkflowStep
 from src.tools import play as play_tool
@@ -29,7 +28,7 @@ FALSE = {"beat": 1, "problem": "Three blocks are shown for 15 letters.", "fix": 
 @pytest.fixture
 def make(monkeypatch):
     """Runs make_play with a scripted answer, or error, for each step. Returns the game, the steps and the reasons."""
-    def go(stop=None, doing=None, writers=1, **answers):
+    def go(stop=None, running=None, writers=1, **answers):
         monkeypatch.setattr(play_review, "WRITERS", writers)
         steps, why = [], []
         script = {"plan:play": PLAN, "generate:play": GAME, "review:play": {"problems": []},
@@ -47,7 +46,7 @@ def make(monkeypatch):
             return schema.model_validate(answer)
         monkeypatch.setattr(play_review, "complete_json", fake)
         monkeypatch.setattr(play_tool, "complete_json", fake)
-        return play_review.make_play(STEP, CONCEPT, LEARNER, "SOURCE-TEXT", (), stop, why, doing), steps, why
+        return play_review.make_play(STEP, CONCEPT, LEARNER, "SOURCE-TEXT", (), stop, why, running), steps, why
     return go
 
 
@@ -183,18 +182,14 @@ def test_a_lesson_that_already_failed_pays_for_no_plan(make):
     assert game is None and steps == []
 
 
-def test_a_late_game_is_charged_for_the_step_it_is_in(make):
+def test_every_paid_step_is_open_while_it_runs_and_closed_after(make):
     """The reviewer costs far more than the writer, so a late game must not always pay for a review."""
-    model, usage = play_review.worst_cost(play_review.WRITING)
-    assert model == play_tool.PLAY_MODEL
-    assert usage == {kind: play_review.WRITERS * n for kind, n in play_tool.WORST_USAGE.items()}  # every writer may still run
-    model, usage = play_review.worst_cost(play_review.REVIEWING)
-    assert model == llm.JUDGE_MODEL
-    assert cost.usd_for(usage, model) > cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)
-    doing, seen = [play_review.WRITING], {}
+    running, seen = play_review.Running(), {}
 
     def at(step, answer):
-        return lambda: (seen.__setitem__(step, doing[-1]), answer)[1]
-    make(doing=doing, plan__play=at("plan", PLAN), generate__play=at("write", GAME),
-         review__play=at("review", {"problems": [FALSE]}), generate__play_fixed=at("fix", GAME))
-    assert seen == {"plan": "writing", "write": "writing", "review": "reviewing", "fix": "writing"}
+        return lambda: (seen.setdefault(step, running.open()), answer)[1]
+    make(running=running, plan__play=at("plan", PLAN), generate__play=at("write", GAME),
+         review__play=at("review", {"problems": [FALSE]}), generate__play_fixed=at("fix", ValueError("refused")))
+    writer = [(play_tool.PLAY_MODEL, play_tool.WORST_USAGE)]
+    assert seen == {"plan": writer, "write": writer, "review": [(llm.JUDGE_MODEL, play_review.WORST_REVIEW)], "fix": writer}
+    assert running.open() == []  # also after a step that failed
