@@ -1224,6 +1224,9 @@ class PlayBeat(_Strict):
         return self
 
 
+_ONCE = ("bridge", "gate")  # the same fall or the same crash twice is one scene with new words
+
+
 class Play(_Strict):
     """A short game for one lesson, on any topic. The learner is the main character."""
 
@@ -1242,7 +1245,7 @@ class Play(_Strict):
             if right in shown:
                 raise ValueError(f"the text before the choice gives away the right option {right!r}")
         kinds = [beat.stage.kind for beat in self.beats]
-        for kind in ("bridge", "gate"):  # the same fall or the same crash twice is one scene with new words
+        for kind in _ONCE:
             if kinds.count(kind) > 1 and not self.may_repeat:
                 raise ValueError(f"{kind} is used {kinds.count(kind)} times: use it once, and show the other beat another way")
         looks: dict[str, int] = {}
@@ -1255,6 +1258,7 @@ class BeatPlan(_Strict):
     """One scene before it is written: the question, and what has to be seen after each kind of choice."""
 
     question: _line(200)
+    stage: Literal["drawn", "piles", "links", "gate", "levels", "bridge", "bond"]
     after_right: _line(300)
     after_wrong: _line(300)
 
@@ -1266,6 +1270,14 @@ class PlayPlan(_Strict):
     real_thing: _line(250)
     usual_mistake: _line(250)
     beats: list[BeatPlan] = Field(min_length=2, max_length=3)
+
+    @model_validator(mode="after")
+    def _moves_in_different_ways(self) -> "PlayPlan":
+        """Caught here it costs seconds. Caught in the finished game it costs a whole try."""
+        for kind in _ONCE:
+            if sum(b.stage == kind for b in self.beats) > 1:
+                raise ValueError(f"{kind} is planned twice: use it once, and show the other beat another way")
+        return self
 
 
 class PlayProblem(_Strict):

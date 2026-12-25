@@ -8,6 +8,7 @@ import pytest
 
 from src import llm
 from src.harness import cost
+from src.harness.retry import ExternalCallError
 from src.schemas import ConceptNode, LearnerModel, Modality, Play, PlayPlan, PlayReview, WorkflowStep
 from src.tools import play as play_tool
 from src.tools import play_review
@@ -20,14 +21,14 @@ CONCEPT = ConceptNode(concept_id="c", name="Learning rate", description="How big
 LEARNER = LearnerModel(user_id="u", domain_id="d")
 PLAN = {"idea": "When the step is too big, the model jumps past the best spot, because it can't land in the gap.",
         "real_thing": "The model's error graph", "usual_mistake": "Keeping the first step size",
-        "beats": [{"question": "How big a step?", "after_right": "The dot settles low", "after_wrong": "The dot jumps up"}] * 2}
+        "beats": [{"question": "How big a step?", "stage": "drawn", "after_right": "The dot settles low", "after_wrong": "The dot jumps up"}] * 2}
 FALSE = {"beat": 1, "problem": "Three blocks are shown for 15 letters.", "fix": "Show 15 small blocks.", "misleads": True}
 
 
 @pytest.fixture
 def make(monkeypatch):
     """Runs make_play with a scripted answer, or error, for each step. Returns the game, the steps and the reasons."""
-    def go(stop=None, **answers):
+    def go(stop=None, doing=None, **answers):
         steps, why = [], []
         script = {"plan:play": PLAN, "generate:play": GAME, "review:play": {"problems": []},
                   "generate:play_fixed": {**GAME, "title": "You fixed it"}, **{k.replace("__", ":"): v for k, v in answers.items()}}
@@ -42,7 +43,7 @@ def make(monkeypatch):
             return schema.model_validate(answer)
         monkeypatch.setattr(play_review, "complete_json", fake)
         monkeypatch.setattr(play_tool, "complete_json", fake)
-        return play_review.make_play(STEP, CONCEPT, LEARNER, "SOURCE-TEXT", (), stop, why), steps, why
+        return play_review.make_play(STEP, CONCEPT, LEARNER, "SOURCE-TEXT", (), stop, why, doing), steps, why
     return go
 
 
@@ -93,6 +94,21 @@ def test_a_plan_or_review_that_fails_never_costs_the_game(make, step):
     assert "secret" not in " ".join(why)
 
 
+def test_a_reviewer_cut_off_mid_thought_says_so(make):
+    """Eighth live run: the log said only ExternalCallError, so nobody could tell why there was no review."""
+    cut = ExternalCallError("llm:review:play", 1, False, ValueError("LLM output truncated at max_tokens=8000"))
+    _, steps, why = make(review__play=cut)
+    assert why == ["not reviewed: LLM output truncated at max_tokens=8000"]
+    assert steps[-1]["effort"] == "low" and steps[-1]["max_tokens"] >= 8000
+
+
+@pytest.mark.parametrize("stage", ["gate", "bridge"])
+def test_a_repeated_fall_or_crash_is_caught_in_the_plan(stage):
+    beats = [{**PLAN["beats"][0], "stage": stage}] * 2
+    with pytest.raises(ValueError, match="planned twice"):
+        PlayPlan.model_validate({**PLAN, "beats": beats})
+
+
 def test_a_problem_in_a_scene_that_does_not_exist_is_ignored(make):
     _, steps, _ = make(review__play={"problems": [{**FALSE, "beat": 3}]})
     assert "generate:play_fixed" not in labels(steps)
@@ -118,7 +134,16 @@ def test_a_lesson_that_already_failed_pays_for_no_plan(make):
     assert game is None and steps == []
 
 
-def test_a_late_game_is_charged_for_its_dearest_step():
-    model, usage = play_review.worst_step()
-    assert cost.usd_for(usage, model) == max(cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL),
-                                             cost.usd_for(play_review.WORST_REVIEW, llm.JUDGE_MODEL))
+def test_a_late_game_is_charged_for_the_step_it_is_in(make):
+    """The reviewer costs far more than the writer, so a late game must not always pay for a review."""
+    assert play_review.worst_cost(play_review.WRITING) == (play_tool.PLAY_MODEL, play_tool.WORST_USAGE)
+    model, usage = play_review.worst_cost(play_review.REVIEWING)
+    assert model == llm.JUDGE_MODEL
+    assert cost.usd_for(usage, model) > cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)
+    doing, seen = [play_review.WRITING], {}
+
+    def at(step, answer):
+        return lambda: (seen.__setitem__(step, doing[-1]), answer)[1]
+    make(doing=doing, plan__play=at("plan", PLAN), generate__play=at("write", GAME),
+         review__play=at("review", {"problems": [FALSE]}), generate__play_fixed=at("fix", GAME))
+    assert seen == {"plan": "writing", "write": "writing", "review": "reviewing", "fix": "writing"}

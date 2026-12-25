@@ -399,7 +399,7 @@ def teach(monkeypatch):
             time.sleep(play_wait)
             cost.record("claude-haiku-5-5", {"input_tokens": 1_000_000})
             if not play:
-                a[-1].append("refused: too long")
+                a[-2].append("refused: too long")
             return Play.model_validate(play) if play else None
 
         def lesson(*a, **kw):
@@ -455,9 +455,7 @@ def test_a_failed_lesson_still_reports_its_own_error(teach):
 
 def test_a_game_that_outlives_its_turn_is_charged_to_the_session_and_given_up(teach, monkeypatch):
     monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.05)
-    model, usage = play_review.worst_step()
-    worst = cost.usd_for(usage, model)
-    assert worst >= cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)
+    worst = cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)
     with cost.meter() as meter:
         events = teach(play_wait=0.4)
         charged = meter.total_usd  # what the session is told when its turn closes
@@ -661,7 +659,7 @@ def test_a_game_never_shows_the_same_fall_or_crash_twice(stage, wrong, right):
 
 def test_a_game_that_took_a_second_try_says_why_the_first_was_refused(teach):
     def write(*a):
-        a[-1].append("refused: two labels touch")
+        a[-2].append("refused: two labels touch")
         return Play.model_validate(ML)
     events = teach(write=write)
     assert next(p for t, p in events if t == "play")["refused"] == ["refused: two labels touch"]
