@@ -33,6 +33,7 @@ from src.schemas import (
     WorkflowStep,
     _check_drawn,
     _drawn_change,
+    _words,
     drawn_after,
     movement,
     stage_change,
@@ -200,7 +201,6 @@ def moves(option):
 
 @pytest.mark.parametrize("change, why", [
     (lambda s, o: s.update(effect="moon"), "effect names"),
-    (lambda s, o: s["parts"][-1].update(label=""), "needs a label"),
     (lambda s, o: s["parts"][-2].update(points=[[0, 0]]), "at least 2 points"),
     (lambda s, o: s.pop("idea"), "idea"),
     (lambda s, o: s["parts"].append(dict(s["parts"][-1])), "same id"),
@@ -218,7 +218,7 @@ def moves(option):
     (lambda s, o: s["parts"].extend({"id": i, "shape": "text", "x": 50, "y": 10, "label": "words here"} for i in "ab"), "cover"),
     (lambda s, o: (s["parts"].extend({"id": i, "shape": "circle"} for i in "abcd"),
                    moves(o[0]).extend({"part": i, "at": 0, "y": 20} for i in "abcd")), "at once"),
-], ids=["no such effect", "nameless effect", "half a curve", "no plan", "same id", "line to nowhere", "arrow alone", "unknown shape", "unknown colour",
+], ids=["no such effect", "half a curve", "no plan", "same id", "line to nowhere", "arrow alone", "unknown shape", "unknown colour",
         "starts outside", "ends outside", "moves nothing", "same movement, other words", "only a colour", "numbers",
         "the wrong part changes", "words on words", "a crowd moves"])
 def test_a_drawing_that_would_not_teach_is_refused(change, why):
@@ -300,10 +300,23 @@ def test_words_turn_with_their_part(turn, clash):
 
 
 def test_the_example_in_the_prompt_passes_our_own_checks():
-    text = play_tool.PLAY_SYSTEM
-    stage, end = json.JSONDecoder().raw_decode(text, text.index('{"kind":"drawn"'))
-    wrong, right = (json.JSONDecoder().raw_decode(text, text.index("{", text.index(mark, end)))[0] for mark in ("wrong:", "right:"))
-    assert PlayBeat.model_validate(beat(stage, wrong, right))
+    text, end = play_tool.PLAY_SYSTEM, 0
+    for marks in (("wrong:", "right:"), ("wrong 2:", "right 2:")):
+        stage, end = json.JSONDecoder().raw_decode(text, text.index('{"kind":"drawn"', end))
+        wrong, right = (json.JSONDecoder().raw_decode(text, text.index("{", text.index(mark, end)))[0] for mark in marks)
+        checked = PlayBeat.model_validate(beat(stage, wrong, right))
+        assert checked.stage.model_dump(exclude_unset=True) == DrawnStage.model_validate(stage).model_dump(exclude_unset=True)  # nothing had to be put right
+
+
+def test_a_word_too_wide_for_its_shape_is_written_above_it():
+    part = {"id": "typo", "shape": "circle", "x": 50, "y": 30, "h": 6, "label": "Typo"}
+    small, wide = (_words(DrawnPart.model_validate({**part, "w": w})) for w in (6, 14))
+    assert small[3] < 27 and wide[1] < 30 < wide[3]
+
+
+def test_the_part_that_shows_the_result_is_named_when_the_model_forgot():
+    b = PlayBeat.model_validate(drawing(lambda s, o: s["parts"][-1].update(label="")))
+    assert b.stage.parts[-1].label == "Model"
 
 
 def test_the_page_ends_a_drawing_where_the_check_says_it_ends():

@@ -60,7 +60,9 @@ Ready-made stages:
 - bridge: steps the learner walks over in order, falling where one is missing. Only for a job someone really
   carries out step by step in one order; never for reasons, a proof, a sum or an argument. steps (3 or 4, first one first), after: 1 laid or 0 missing for each step. The right
   option lays all of them. No start.
-- bond: how close the other person stands and how. Feedback, negotiation, trust, listening.
+- bond: how close the other person stands and how. Only when the lesson itself is about dealing with
+  people: feedback, negotiation, trust, listening. In any other lesson a person who steps closer or away
+  shows nothing about the idea: show what happened to the data, the text, the sum or the cost instead.
   start and after: {"distance": 1 close to 5 walked away, "mood": open, happy, thinking, closed, angry
   or sad}.
 
@@ -107,7 +109,18 @@ Your own picture:
   right: {"moves":[{"part":"model","at":0,"lasts":0.3,"x":47,"y":49.4},
   {"part":"model","at":0.35,"lasts":0.25,"x":50,"y":49.9},
   {"part":"model","at":0.65,"lasts":0.25,"x":52,"y":50.0,"ease":"land"}]}
-  That is one idea's picture, not a pattern to reuse: another idea needs other shapes and other movement.
+  Another one, a lesson on checking data before using it: the real numbers on their line, and the average they give.
+  {"kind":"drawn","idea":"When the learner leaves the typing mistake in, the average is dragged away from the real ages, because every number pulls on it.",
+  "effect":"average","parts":[{"id":"line","shape":"box","x":50,"y":36,"w":90,"h":1,"color":"grey"},
+  {"id":"ages","shape":"circle","x":22,"y":30,"w":24,"h":6,"cols":4,"color":"blue"},
+  {"id":"named","shape":"text","x":22,"y":23,"label":"Real ages"},
+  {"id":"typo","shape":"circle","x":86,"y":30,"w":6,"h":6,"color":"red","label":"Typo"},
+  {"id":"average","shape":"polygon","x":22,"y":45,"w":8,"h":14,"color":"orange","label":"Average","points":[[0,-7],[4,7],[-4,7]]}]}
+  wrong 2: {"moves":[{"part":"typo","at":0,"lasts":0.25,"y":24},
+  {"part":"average","at":0.25,"lasts":0.5,"x":44,"ease":"land"}]}
+  right 2: {"moves":[{"part":"typo","at":0,"lasts":0.4,"x":40},
+  {"part":"average","at":0.4,"lasts":0.3,"x":26,"ease":"land"}]}
+  Those are two ideas' pictures, not patterns to reuse: another idea needs other shapes and other movement.
 
 Write:
 - title: at most 6 words, starting with "You".

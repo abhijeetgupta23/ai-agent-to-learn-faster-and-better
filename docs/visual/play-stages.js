@@ -175,7 +175,7 @@
         else if (p.shape === "curve") art = `<path d="${smooth(p.points.map(([a, b]) => [a * U * q.w / p.w, b * U * q.h / p.h]))}" fill="none" stroke="${q.paint}" stroke-width="${n1(q.thick * 3 + 1)}" stroke-linecap="round"/>`;
         else if (p.shape === "person") art = o.person ? o.person(p.who, q.mood) : "";
         else if (p.shape !== "text") art = rect(-cw / 2 * gap, -ch / 2 * gap, cw * gap, ch * gap, q.paint);
-        const room = p.shape === "text" ? 260 : Math.max(w - 8, 40), inside = p.shape !== "text" && p.shape !== "person" && n === 1 && p.h < 14 && p.w >= 1.5 * p.label.length;
+        const room = p.shape === "text" ? 260 : Math.max(w - 8, 40), inside = p.shape !== "text" && p.shape !== "person" && n === 1 && p.h < 14 && p.w >= Math.max(1.5 * p.label.length, 2.1 * Math.max(...p.label.split(" ").map(word => word.length)) + 2);
         // Words sit on a flat shape that is wide enough, above a small one, and under a tall one (as in _words, src/schemas.py).
         const wy = inside || p.shape === "text" ? 6 : p.shape !== "person" && n === 1 && p.h < 14 ? -h / 2 - 10 : h / 2 + 20;
         const words = p.label && i === 0 ? label(0, wy, p.label, inside ? room : 200, { ...o, size: 19, edge: !inside, fill: inside && !dark(q.paint) ? INK : PALE }) : "";
