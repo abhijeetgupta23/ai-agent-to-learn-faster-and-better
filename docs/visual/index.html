@@ -587,12 +587,14 @@
   .play-role{ margin:6px 0 14px; font-size:18px; line-height:1.4; color:var(--p-ink-2) }
   .play-stage{ background:var(--p-wall) }
   .play-stage svg{ display: block; width: 100%; aspect-ratio: 980 / 442; font-family: "Source Sans 3",system-ui,sans-serif }
-  .play-step{ margin:12px 0 0; font-size:16px; color:var(--p-ink-2) }
+  .play-bar{ display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; margin-top:8px }
+  .play-step{ margin:0; font-size:16px; color:var(--p-ink-2) }
+  .play .play-sound{ min-height:44px; margin-inline-start:auto; padding:0 4px; background:transparent; color:var(--p-ink); font-size:16px; font-weight:700; text-decoration:underline; text-underline-offset:4px }
   .play-say{ margin: 4px 0 14px; font-size: 20px; line-height: 1.4; font-weight: 600; min-height: 2.8em; overflow-wrap:anywhere }
   .play-choices,.play-pick,.play-owners{ display:flex; flex-wrap: wrap; gap: 10px; align-items: center }
   .play button{ border: 0; border-radius: 0; cursor: pointer; touch-action: manipulation }
   .play .play-do{ min-height:48px; padding:10px 20px; background:var(--p-act); color:var(--p-on); font-size:18px; font-weight:700; text-align:start }
-  .play .play-do:hover: not(: disabled){ background: #fff }
+  .play .play-do:hover:not(:disabled){ background: #fff }
   .play .play-do:disabled{ background:#2F4652; color:var(--p-ink-2); cursor:default }
   .play .play-do.good:disabled{ background:#1F5C47; color:var(--p-ink) }
   .play .play-do.bad:disabled{ background:#7A2A20; color:var(--p-ink) }
@@ -1455,7 +1457,7 @@ function showPlay(play, stepNo) {
   }
   try {
     playing = { box, busy: false };
-    playing.stage = window.Play.mount(box, play);
+    playing.stage = window.Play.mount(box, play, { sound: currentFormat === "listen" });
     box.addEventListener("click", () => { if (playing) playing.busy = true; }, { once: true });
   } catch (e) { box.remove(); playing = null; } // a game that can't be drawn never stops a lesson
 }

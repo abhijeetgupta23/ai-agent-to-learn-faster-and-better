@@ -366,3 +366,9 @@ How to use it:
 - replaces: nothing; extends D-054 and D-057
 - affects: `docs/visual/shop.js`
 - why: In plain words: on the first Run you say Pay or Refuse, and the shop used to play the same scene either way, with only the words changing. Now your call is acted out first: a wrong Pay hands over the money, a wrong Refuse sends someone away unpaid, and any other wrong answer leaves them without help. Then the desk resets and the bot does what your code says. The sign "Let through by mistake" still counts only the code. A right call is a short nod, so only mistakes take longer to watch (about three seconds). The stage's shape now follows its framing, because narrow desktop windows were cutting off heads and speech bubbles.
+
+## D-060 · A game can be heard, and the reason is spoken while the thing moves
+- date: 2026-12-25 · status: active · source: owner ("Audio is great where applicable too"), story #248
+- replaces: nothing; extends D-058
+- affects: `docs/visual/play.js`, `docs/visual/index.html`
+- why: In plain words: you can't watch a picture move and read about it at the same moment, but you can watch and listen. So with sound on, the reason is spoken while the picture moves, and written once it has stopped. It uses the browser's own voice, like Listen, so nothing is downloaded and it costs nothing. Sound is off until the learner turns it on (or already chose Listen), because a page that talks by itself is a nasty surprise. The lines are the game's own short sentences, never more than two at a time, and each is also on the page. How the voice sounds depends on the device, and nobody has yet tested whether it helps our learners.

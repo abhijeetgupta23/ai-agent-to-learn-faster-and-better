@@ -1,0 +1,88 @@
+"""A lesson's game can be heard (#248): the browser's own voice, one short line at a time, off until asked for."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from src.schemas import Play
+from test_judge_gate_189_page import node, play
+
+ROOT = Path(__file__).resolve().parents[1]
+VISUAL = ROOT / "docs" / "visual"
+GAME = Play.model_validate_json((ROOT / "evals/golden/scenes/training.json").read_text()).model_dump(mode="json")
+LOAD = "\n".join((VISUAL / f).read_text() for f in ("shop-art.js", "people.js", "play-stages.js", "play.js"))
+VOICE = """
+const heard = [], late = [];
+let voices = VOICES;
+window.speechSynthesis = { getVoices: () => voices, cancel: () => heard.push("(stop)"), speak: u => heard.push(u.text),
+  addEventListener: (t, f) => late.push(f), removeEventListener: () => { late.length = 0; } };
+globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+const box = document.createElement("section"); page.byId("feed").append(box); box.isConnected = true;
+const game = window.Play.mount(box, GAME, OPTIONS);
+const wait = async done => { for (let i = 0; i < 1500 && !done(); i++) await page.tick(); };
+const buttons = cls => [...box.querySelectorAll(cls)];
+const choices = () => buttons(".play-choices")[0].children;
+const sound = () => buttons(".play-sound")[0];
+"""
+
+
+def heard(scenario, options=None, storage=None, voices="[1]"):
+    voice = VOICE.replace("VOICES", voices).replace("GAME", json.dumps(GAME)).replace("OPTIONS", json.dumps(options or {}))
+    owner = {"lf_owner": json.dumps({"who": 1, "name": ""})}
+    return play(f"await page.open();\n{LOAD}\n{voice}\n{scenario}", storage={**owner, **(storage or {})})
+
+
+@node
+def test_sound_is_off_until_asked_for_and_the_choice_is_kept():
+    got = heard("""
+    await wait(() => choices().length);
+    const before = [...heard], label = sound().textContent;
+    sound().click();
+    return { before, label, now: sound().textContent, heard, kept: page.storage().lf_game_sound };
+    """)
+    assert got["before"] == [] and got["label"] == "Turn sound on"
+    first = GAME["beats"][0]
+    assert got["heard"][-1] == f"{first['says']} {first['situation']}"  # it starts with the line on the page now
+    assert got["now"] == "Turn sound off" and got["kept"] == "on"
+
+
+@node
+def test_the_reason_is_heard_while_the_picture_moves_and_read_after():
+    got = heard("""
+    await wait(() => choices().length);
+    choices()[0].click();
+    const during = { heard: heard[heard.length - 1], read: buttons(".play-say")[0].textContent };
+    await wait(() => buttons(".play-next").length);
+    return { during, after: buttons(".play-say")[0].textContent };
+    """, storage={"lf_game_sound": "on"})
+    reasons = [o["happens"] for o in GAME["beats"][0]["options"]]
+    assert got["during"]["heard"] in reasons and got["during"]["read"] not in reasons
+    assert got["after"] == got["during"]["heard"]  # nothing is only spoken
+
+
+@node
+@pytest.mark.parametrize("stop", ["sound().click()", "game.stop()"])
+def test_the_voice_stops_at_once(stop):
+    got = heard(f"""
+    await wait(() => choices().length);
+    {stop};
+    return heard;
+    """, storage={"lf_game_sound": "on"})
+    assert got[-1] == "(stop)"
+
+
+@node
+def test_listen_turns_it_on_unless_the_learner_turned_it_off():
+    ready = 'await wait(() => choices().length); return heard.length > 0;'
+    assert heard(ready, options={"sound": True}) is True
+    assert heard(ready, options={"sound": True}, storage={"lf_game_sound": "off"}) is False
+
+
+@node
+def test_a_browser_without_a_voice_shows_no_button_until_one_loads():
+    got = heard("""
+    const none = sound().hidden; voices = [1]; late.forEach(f => f());
+    return [none, sound().hidden];
+    """, voices="[]")
+    assert got == [True, False]

@@ -44,8 +44,12 @@
       + box(1000, 120, 70, 8, ART.sign) + [[1004, 78, 12, 42], [1018, 70, 14, 50], [1034, 82, 10, 38], [1046, 74, 16, 46]].map((r, i) => box(...r, i % 2 ? "#A9684A" : "#4F7D66")).join(""),
   };
   const room = place => box(0, 0, 1100, 400, ART.wall) + (ROOMS[place] || ROOMS.office)() + box(0, 400, 1100, 60, ART.floor);
+  // The browser's own voice (as Listen uses, #154): nothing is downloaded, and every spoken word is also on the page.
+  const SOUND_KEY = "lf_game_sound";
+  function readSound(fallback) { try { const kept = localStorage.getItem(SOUND_KEY); return kept ? kept === "on" : fallback; } catch (e) { return fallback; } }
+
   // Draws `play` into `host`. Returns { stop, lessonReady } for the page.
-  function mount(host, play) {
+  function mount(host, play, { sound: soundFirst = false } = {}) {
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
     const kept = readOwner();
     let owner = kept || { who: 0, name: "" }, beat = 0, now = 0, queue = [], alive = true, busy = false, tries = 0, firstTry = 0;
@@ -53,12 +57,32 @@
     let from, to, k = 0, running = false, fall = 0, tint = GREEN, glow = { a: 0, to: 0 };
     host.textContent = ""; host.className = "play";
     const title = el("h2", "play-title", play.title), role = el("p", "play-role", play.role);
-    const stage = el("div", "play-stage"), say = el("p", "play-say"), choices = el("div", "play-choices"), toLesson = el("button", "play-do play-lesson", "Read the lesson"), step = el("p", "play-step"), pick = el("form", "play-pick");
+    const stage = el("div", "play-stage"), say = el("p", "play-say"), choices = el("div", "play-choices"), toLesson = el("button", "play-do play-lesson", "Read the lesson"), step = el("p", "play-step"), pick = el("form", "play-pick"), bar = el("div", "play-bar"), soundButton = el("button", "play-sound");
     say.setAttribute("role", "status"); say.tabIndex = -1; choices.setAttribute("role", "group"); choices.setAttribute("aria-label", "What do you do?");
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("preserveAspectRatio", "xMidYMid slice"); svg.setAttribute("aria-hidden", "true"); // the words below say it all
     stage.appendChild(svg); toLesson.type = "button"; toLesson.hidden = true;
-    host.append(title, role, stage, step, say, choices, pick, toLesson);
+    bar.append(step, soundButton); host.append(title, role, stage, bar, say, choices, pick, toLesson);
+
+    const voice = "speechSynthesis" in window ? window.speechSynthesis : null;
+    let sound = readSound(soundFirst), line = "";
+    // One line at a time: a new one, or turning sound off, stops the last.
+    function speak(text) {
+      line = text;
+      if (!voice || !sound) return;
+      voice.cancel();
+      const words = new SpeechSynthesisUtterance(text);
+      words.lang = document.documentElement.lang || "en"; voice.speak(words);
+    }
+    const showSound = () => { soundButton.textContent = sound ? "Turn sound off" : "Turn sound on"; };
+    soundButton.type = "button"; soundButton.hidden = true; showSound();
+    soundButton.addEventListener("click", () => {
+      sound = !sound; showSound();
+      try { localStorage.setItem(SOUND_KEY, sound ? "on" : "off"); } catch (e) { /* storage off: this visit only */ }
+      if (sound) { if (line) speak(line); } else voice.cancel();
+    });
+    const haveVoice = () => { if (voice && voice.getVoices().length) soundButton.hidden = false; };
+    haveVoice(); if (voice) voice.addEventListener("voiceschanged", haveVoice); // some browsers load voices late
 
     const at = (s, fn) => { queue.push([now + s, fn]); queue.sort((a, b) => a[0] - b[0]); };
     // With reduced motion nothing moves: each step lands at once.
@@ -105,7 +129,7 @@
       const b = play.beats[beat];
       them.pose("ask", b.stage.kind === "bond" ? Stages.MOOD[b.stage.start.mood] : {});
       them.line = wrap(b.says); them.goal.bubble = 1; them.talk = still() ? 0 : 1; at(1.4, () => { them.talk = 0; });
-      say.textContent = `${b.name}: “${b.says}” ${b.situation}`; busy = false; choices.textContent = "";
+      say.textContent = `${b.name}: “${b.says}” ${b.situation}`; speak(`${b.says} ${b.situation}`); busy = false; choices.textContent = "";
       order(b, beat).forEach(n => {
         const o = b.options[n], button = el("button", "play-do", o.text);
         button.type = "button"; button.addEventListener("click", () => { if (!busy) choose(o, button); });
@@ -123,6 +147,7 @@
       const b = play.beats[beat], kind = b.stage.kind;
       say.textContent = `You: ${o.text}`; to = o.after; k = 0; running = true; me.pose("point");
       let seen = span();
+      speak(o.happens); // heard while it moves, read once it has
       if (kind === "bond") {
         me.pose(o.right ? "ask" : "point"); them.pose("idle", Stages.MOOD[to.mood]);
         const x = Stages.near(to.distance), there = them.x(now);
@@ -165,7 +190,7 @@
     }
     function finish() {
       beat = play.beats.length - 1; them.put(DOOR - 90, 1); me.pose("cheer"); step.textContent = `${firstTry} of ${play.beats.length} right first time`;
-      say.textContent = play.ending; choices.textContent = "";
+      say.textContent = play.ending; speak(play.ending); choices.textContent = "";
       const b = el("button", "play-do play-next", "Play again"); b.type = "button"; b.addEventListener("click", () => { beat = 0; firstTry = 0; arrive(); }); choices.appendChild(b);
       go();
     }
@@ -189,7 +214,7 @@
     if (kept) { pick.hidden = true; arrive(); } else chooseCharacter();
     if (still()) draw(); else requestAnimationFrame(tick);
     return {
-      stop() { alive = false; queue = []; },
+      stop() { alive = false; queue = []; if (voice) { voice.removeEventListener("voiceschanged", haveVoice); if (sound) voice.cancel(); } },
       lessonReady(open) { toLesson.hidden = false; toLesson.onclick = open; },
     };
   }
