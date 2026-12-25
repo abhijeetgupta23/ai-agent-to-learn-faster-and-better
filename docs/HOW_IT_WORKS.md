@@ -530,6 +530,7 @@ request (trace id, X-Trace-Id header) ─► step fails ─► same friendly lin
 | Steps | where each error is swallowed | `input_check`, `teacher_gate`, `teacher_model`, `leak_check`, `judge`, `sandbox`, `session_store`, `request` (anything else) |
 | Reason | `reason`, `detail` | real error's class and message: keys blanked, redacted, 300 characters |
 | Not recorded | | blocked messages, spend caps, 4xx |
+| Alert | `src/server/alerts.py` | each `failed` row sends one Discord message, at most one an hour for the same step and reason; never the `detail` |
 
 ---
 

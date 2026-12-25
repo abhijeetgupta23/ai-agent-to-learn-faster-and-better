@@ -52,7 +52,7 @@ ATTRIBUTES = frozenset({
     "http.request.method", "http.route", "http.response.status_code", "langsmith.is_root",
 })
 _METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
-_SECRET_NAMES = ("_KEY", "_TOKEN", "_SECRET")
+_SECRET_NAMES = ("_KEY", "_TOKEN", "_SECRET", "_WEBHOOK_URL")
 
 # The nearest agent span above the current one: LangSmith never sees the spans in between.
 _AGENT: contextvars.ContextVar = contextvars.ContextVar("agent_span", default=None)

@@ -52,14 +52,16 @@ CREATE TABLE IF NOT EXISTS events (
 )
 """
 
+_ALERTS = "CREATE TABLE IF NOT EXISTS alerts (key TEXT PRIMARY KEY, at TEXT NOT NULL)"
+
 
 def _ago(**delta) -> str:
     return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat(timespec="microseconds")
 
 
 # Fallbacks that did not weaken the reply: a page's report, and a wrong tool call (asked
-# again), and the scorer that runs after the reply.
-NOT_A_BACKUP = ("browser", "teacher_tool", "giveaway_score")
+# again), the scorer that runs after the reply, and an alert that could not be sent.
+NOT_A_BACKUP = ("browser", "teacher_tool", "giveaway_score", "discord_alert")
 
 
 class EventStore:
@@ -125,6 +127,21 @@ class EventStore:
             "SELECT COUNT(*) FROM events WHERE outcome = 'failed' AND counted = 0 AND at >= ?",
             (_ago(hours=hours),)).fetchone()[0], 0)
 
+    def claim_alert(self, key: str, quiet_minutes: float | None = None) -> bool | None:
+        """True if this alert may go out: never sent, or last sent over `quiet_minutes` ago.
+        The claim is atomic. None: the file could not be used, so nobody knows."""
+        def claim(c):
+            c.execute(_ALERTS)
+            again = "" if quiet_minutes is None else " DO UPDATE SET at = excluded.at WHERE at <= ?"
+            params = (key, _ago()) + (() if quiet_minutes is None else (_ago(minutes=quiet_minutes),))
+            return c.execute("INSERT INTO alerts (key, at) VALUES (?, ?) "
+                             f"ON CONFLICT (key){again or ' DO NOTHING'}", params).rowcount == 1
+
+        return self._run(claim)
+
+    def release_alert(self, key: str) -> None:
+        self._run(lambda c: c.execute("DELETE FROM alerts WHERE key = ?", (key,)))
+
     def mark_counted(self, trace_id: str) -> None:
         self._run(lambda c: c.execute("UPDATE events SET counted = 1 WHERE trace_id = ?", (trace_id,)))
 
@@ -134,6 +151,9 @@ def _default_path() -> Path:
 
 
 EVENTS = EventStore(_default_path())
+
+# Called with (row, refused) after each `failed` row. The server sets it (src/server/alerts.py).
+on_failed = None
 
 
 # ---- the current request -----------------------------------------------------
@@ -212,6 +232,8 @@ def record(step: str, outcome: str, reason: str, detail: str = "", ms: int | Non
     tracing.add_event("failure", {"step": step, "outcome": outcome, "reason": reason, **(refused or {})})
     print(json.dumps(row), flush=True)
     EVENTS.add({**row, "counted": current.logged})
+    if outcome == "failed" and on_failed:
+        on_failed(row, refused)
 
 
 def _root(exc: BaseException) -> BaseException:

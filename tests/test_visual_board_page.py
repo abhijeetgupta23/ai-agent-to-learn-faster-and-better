@@ -181,6 +181,14 @@ def test_h1_sits_in_a_full_width_section_on_the_board_colour():
     assert any(d is _start() for d in sec.descendants()), "#start must be inside the hero"
 
 
+def _on_course_screen(e):
+    while e is not None:
+        if e.attrs.get("id") == "work":
+            return True
+        e = e.parent
+    return False
+
+
 def test_start_is_the_only_chalk_filled_button_and_has_no_arrow():
     start = _start()
     assert start.tag == "button"
@@ -189,6 +197,7 @@ def test_start_is_the_only_chalk_filled_button_and_has_no_arrow():
     chalk = [
         e for e in _all()
         if e.tag in ("button", "a", "input") and _is_chalk(_bg(_props_of(e)))
+        and not _on_course_screen(e)  # its own evening look, where chalk is the main button (D-054, #232)
     ]
     assert chalk == [start], f"expected #start to be the only chalk-filled control, got {len(chalk)}"
 

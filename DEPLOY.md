@@ -28,6 +28,7 @@ full annotated list.
 | `DEMO_TOKEN` | recommended | If set, session endpoints require `X-Demo-Token`. Leave unset only for a fully open demo. |
 | `OPS_CHECK_TOKEN` | recommended | Unlocks `GET /ops/llm-check` for the 6-hourly uptime job (header `X-Ops-Token`); set the same value as the GitHub Actions secret `OPS_CHECK_TOKEN`. Unset: the route answers 404 and the job's model check fails. |
 | `ADMIN_TOKEN` | no | Signs you in at `/admin`, the private panel. Use a long random value (`openssl rand -hex 32`); changing it signs everyone out. Unset: every `/admin` route answers 404. |
+| `DISCORD_WEBHOOK_URL` | recommended | Where the site tells you that a learner hit an error (#235). In Discord: Server Settings > Integrations > Create Webhook > Copy Webhook URL. Anyone with the address can post there, so treat it as a password. The first start says "Alerts are connected". Unset: nothing is sent. |
 | `LOGFIRE_PROJECT_URL` | no | The Logfire project page (`https://...`) the panel links a request's trace to. Unset: no link. |
 | `LANGSMITH_PROJECT_URL` | no | The LangSmith project page (`https://...`) the panel links a request's agent run to. Unset: no link. |
 | `DEEPSEEK_API_KEY` | yes, while `ADAPTIVE_LEARNING_EXTRACT_MODEL` is `deepseek-chat` | Graph extraction model access. |
