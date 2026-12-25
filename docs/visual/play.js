@@ -67,7 +67,7 @@
     const voice = "speechSynthesis" in window ? window.speechSynthesis : null;
     let sound = readSound(soundFirst), line = "", mine = null, playing = false; // mine: what the game is saying now
     // One line at a time: a new one, or turning sound off, stops the last. Until the learner
-    // presses something here, the game never talks over the lesson being read aloud.
+    // presses something here, or once they go to the lesson, the game never talks over the lesson being read aloud.
     function speak(text) {
       line = text;
       if (!voice || !sound || (!playing && (voice.speaking || voice.pending))) return;
@@ -176,25 +176,25 @@
     }
     // A short scene is gone before everyone has followed it, so it can be seen again.
     function watch(o) {
-      const b = play.beats[beat];
+      const b = play.beats[beat]; playing = true;
       [...choices.children].slice(b.options.length).forEach(c => c.remove());
       reset(); me.pose("watch"); them.pose("ask"); if (b.stage.kind === "bond") them.put(Stages.near(b.stage.start.distance), 1);
       at(0.6, () => act(o)); say.focus({ preventScroll: true });
     }
     function again() {
-      const b = play.beats[beat];
+      const b = play.beats[beat]; playing = true;
       reset(); me.pose("watch"); if (b.stage.kind === "bond") them.go(Stages.near(b.stage.start.distance), now, 0.7); at(0.8, () => { them.goal.dir = 1; });
       ask(); go(); choices.querySelector("button").focus({ preventScroll: true });
     }
     function leave() {
-      choices.textContent = ""; glow.to = 0; them.goal.dir = -1;
+      playing = true; choices.textContent = ""; glow.to = 0; them.goal.dir = -1;
       at(0.2, () => them.go(DOOR - 90, now, 0.8)); at(1.05, () => { beat++; if (beat < play.beats.length) arrive(); else finish(); });
       go();
     }
     function finish() {
       beat = play.beats.length - 1; them.put(DOOR - 90, 1); me.pose("cheer"); step.textContent = `${firstTry} of ${play.beats.length} right first time`;
       say.textContent = play.ending; speak(play.ending); choices.textContent = "";
-      const b = el("button", "play-do play-next", "Play again"); b.type = "button"; b.addEventListener("click", () => { beat = 0; firstTry = 0; arrive(); }); choices.appendChild(b);
+      const b = el("button", "play-do play-next", "Play again"); b.type = "button"; b.addEventListener("click", () => { beat = 0; firstTry = 0; playing = true; arrive(); }); choices.appendChild(b);
       go();
     }
     function chooseCharacter() {
@@ -218,7 +218,7 @@
     if (still()) draw(); else requestAnimationFrame(tick);
     return {
       stop() { alive = false; queue = []; if (voice) { voice.removeEventListener("voiceschanged", haveVoice); if (mine) voice.cancel(); } },
-      lessonReady(open) { toLesson.hidden = false; toLesson.onclick = open; },
+      lessonReady(open) { toLesson.hidden = false; toLesson.onclick = () => { playing = false; open(); }; },
     };
   }
   return { PLACES, wrap, order, mount };

@@ -102,6 +102,25 @@ def test_a_late_game_waits_for_the_lesson_being_read_until_it_is_played():
 
 
 @node
+def test_going_to_the_lesson_gives_it_the_voice_until_the_learner_plays_again():
+    got = heard("""
+    await wait(() => choices().length);
+    game.lessonReady(() => { heard.length = 0; heard.push("the lesson"); window.speechSynthesis.speaking = true; });
+    const right = GAME_BEATS[0].options.find(o => o.right).text, second = GAME_BEATS[1].situation;
+    [...choices()].find(b => b.textContent === right).click();
+    await wait(() => buttons(".play-next").length);
+    buttons(".play-next")[0].click(); // the next visitor is on the way
+    buttons(".play-lesson")[0].onclick();
+    await wait(() => choices().length);
+    const reading = [...heard], shown = buttons(".play-say")[0].textContent.includes(second);
+    choices()[0].click();
+    return { reading, shown, back: heard.length };
+    """.replace("GAME_BEATS", json.dumps(GAME["beats"])), storage={"lf_game_sound": "on"})
+    assert got["reading"] == ["the lesson"] and got["shown"]
+    assert got["back"] > 1
+
+
+@node
 def test_a_silent_game_going_away_leaves_the_lesson_talking():
     assert heard("window.speechSynthesis.speaking = true; await wait(() => choices().length); game.stop(); return heard;", options={"sound": True}) == []
 
