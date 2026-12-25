@@ -1,15 +1,15 @@
 // A scene the agent wrote for one lesson, on any topic (#242, D-058). The learner is the main character:
-// people come to them, they decide, and the scene shows what that decision causes.
+// someone comes to them, they decide, and the thing being learned moves because of it (play-stages.js).
 // The agent sends words and choices only (src/schemas.py Play); every drawing here is ours and general.
 (function (root, factory) {
-  if (typeof module !== "undefined") module.exports = factory(require("./shop-art.js"), require("./people.js"));
-  else root.Play = factory(SHOP_ART, People);
-})(typeof window !== "undefined" ? window : globalThis, function (ART, People) {
+  if (typeof module !== "undefined") module.exports = factory(require("./shop-art.js"), require("./people.js"), require("./play-stages.js"));
+  else root.Play = factory(SHOP_ART, People, Stages);
+})(typeof window !== "undefined" ? window : globalThis, function (ART, People, Stages) {
   "use strict";
-  const { escape, clamp, lerp, n1, S, GY, legs, handAt, Person, bubble, faceOf, OWNERS, OWNER_KEY, NAME_MAX, readOwner, still } = People;
-  const PLACES = ["counter", "office", "workshop", "classroom"], MOVES = ["give", "refuse", "show", "fail"];
-  const DOOR = 40, GUEST = 262, ME = 905, RED = "#D8432E", GREEN = "#2E8B65";
-  const INK = "#1C2523", PALE = "#F3EDE1", WOOD = "#8A5F3C", WOOD_D = "#6B482D";
+  const { clamp, n1, Person, bubble, faceOf, OWNERS, OWNER_KEY, NAME_MAX, readOwner, still } = People;
+  const PLACES = ["counter", "office", "workshop", "classroom"];
+  const DOOR = 40, GUEST = 232, ME = 920, ACT = 1.7, RED = "#D8432E", GREEN = "#2E8B65";
+  const INK = "#1C2523", PALE = "#F3EDE1", WOOD_D = "#6B482D";
 
   // Two lines of about `max` letters each, for a bubble.
   function wrap(text, max = 30) {
@@ -33,8 +33,8 @@
   // ---- places: the same evening palette, different rooms ----
   const box = (x, y, w, h, fill) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"/>`;
   const ROOMS = {
-    counter: () => box(806, 150, 264, 9, ART.sign) + box(806, 232, 264, 9, ART.sign)
-      + [[816, 108, 26, 42], [848, 92, 20, 58], [1000, 100, 34, 50], [816, 196, 30, 36], [1012, 186, 20, 46], [1040, 200, 22, 32]].map((r, i) => box(...r, i % 2 ? "#A9684A" : "#4F6470")).join(""),
+    counter: () => box(866, 150, 204, 9, ART.sign) + box(866, 232, 204, 9, ART.sign)
+      + [[874, 108, 26, 42], [962, 92, 20, 58], [1000, 100, 34, 50], [874, 196, 30, 36], [1012, 186, 20, 46], [1040, 200, 22, 32]].map((r, i) => box(...r, i % 2 ? "#A9684A" : "#4F6470")).join(""),
     office: () => box(130, 60, 96, 150, "#36505E") + box(236, 60, 96, 150, "#36505E") + box(130, 170, 30, 40, "#2B414D") + box(180, 130, 46, 80, "#2B414D") + box(252, 150, 34, 60, "#2B414D") + box(296, 112, 36, 98, "#2B414D")
       + box(1010, 330, 40, 70, "#A9684A") + `<path d="M1030 330C1000 290 996 250 1008 226C1020 256 1026 290 1030 330C1034 286 1046 250 1066 236C1068 276 1050 306 1030 330Z" fill="#4F7D66"/>`,
     workshop: () => box(120, 52, 210, 112, ART.sign) + `<g stroke="${ART.shell2}" stroke-width="8" fill="none"><path d="M150 72V140M150 72H168"/><circle cx="206" cy="82" r="11"/><path d="M206 94V142"/><path d="M250 72V142M238 72H262"/><path d="M296 72L306 142"/></g>`
@@ -44,26 +44,13 @@
       + box(1000, 120, 70, 8, ART.sign) + [[1004, 78, 12, 42], [1018, 70, 14, 50], [1034, 82, 10, 38], [1046, 74, 16, 46]].map((r, i) => box(...r, i % 2 ? "#A9684A" : "#4F7D66")).join(""),
   };
   const room = place => box(0, 0, 1100, 400, ART.wall) + (ROOMS[place] || ROOMS.office)() + box(0, 400, 1100, 60, ART.floor);
-  // The board on the wall is what a choice changes, so a consequence can be seen for any topic.
-  function board(text, state, k) {
-    const c = state === "good" ? "#1F5C47" : state === "bad" ? "#7A2A20" : ART.glass, w = clamp(String(text).length * 15.5 + 48, 230, 400);
-    return `<g transform="translate(590 ${n1(184 - 5 * k)})">${box(-w / 2 - 6, -45, w + 12, 90, ART.sign)}${box(-w / 2, -39, w, 78, c)}<text y="10" text-anchor="middle" font-size="29" font-weight="700" fill="${PALE}">${escape(text)}</text></g>`;
-  }
-  const desk = box(424, 312, 332, 16, WOOD) + box(436, 328, 308, 94, WOOD_D) + box(436, 328, 308, 8, "#543722");
-  // What is being talked about: a labelled card that people hand over, take back or see break.
-  function card(x, y, label, broken) {
-    const w = clamp(String(label).length * 9.6 + 26, 70, 180);
-    const face = `${box(-w / 2, -24, w, 48, ART.bubc)}<text y="6" text-anchor="middle" font-size="18" font-weight="600" fill="${INK}">${escape(label)}</text>`;
-    return `<g transform="translate(${n1(x)} ${n1(y)}) rotate(${broken ? 9 : -3})">${face}${broken ? `<path d="M${-w / 2} -4L${-w / 6} 8L${w / 8} -10L${w / 2} 6" stroke="${RED}" stroke-width="5" fill="none"/>` : ""}</g>`;
-  }
-
   // Draws `play` into `host`. Returns { stop, lessonReady } for the page.
   function mount(host, play) {
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
     const kept = readOwner();
     let owner = kept || { who: 0, name: "" }, beat = 0, now = 0, queue = [], alive = true, busy = false, tries = 0, firstTry = 0;
     const me = new Person(ME, -1), them = new Person(DOOR, 1);
-    let wall = { text: play.beats[0].board, state: "", k: 0 }, tint = GREEN, glow = { a: 0, to: 0 }, prop = { k: 0, to: 0, o: 0, broken: false, up: 0 };
+    let from, to, k = 0, running = false, fall = 0, tint = GREEN, glow = { a: 0, to: 0 };
     host.textContent = ""; host.className = "play";
     const title = el("h2", "play-title", play.title), role = el("p", "play-role", play.role);
     const stage = el("div", "play-stage"), say = el("p", "play-say"), choices = el("div", "play-choices"), toLesson = el("button", "play-do play-lesson", "Read the lesson"), step = el("p", "play-step"), pick = el("form", "play-pick");
@@ -75,20 +62,19 @@
 
     const at = (s, fn) => { queue.push([now + s, fn]); queue.sort((a, b) => a[0] - b[0]); };
     // With reduced motion nothing moves: each step lands at once.
-    const settle = () => { while (queue.length) { const [t, fn] = queue.shift(); now = Math.max(now, t); fn(); } [me, them].forEach(p => { Object.assign(p.cur, p.goal); p.walk = null; }); prop.k = prop.to; glow.a = glow.to; draw(); };
+    const settle = () => { while (queue.length) { const [t, fn] = queue.shift(); now = Math.max(now, t); fn(); } [me, them].forEach(p => { Object.assign(p.cur, p.goal); p.walk = null; }); if (running) k = 1; glow.a = glow.to; draw(); };
     const go = () => { if (still()) settle(); };
 
     function draw() {
       const small = (svg.clientWidth || 999) < 600;
-      svg.setAttribute("viewBox", small ? "200 0 760 460" : "108 12 980 412");
+      svg.setAttribute("viewBox", small ? "160 6 830 450" : "108 12 980 442");
       const b = play.beats[Math.min(beat, play.beats.length - 1)], mx = me.x(now), tx = them.x(now), shadow = x => `<ellipse cx="${n1(x)}" cy="421" rx="56" ry="7" fill="#0E1A22" opacity=".18"/>`;
-      let o = room(play.place) + board(wall.text, wall.state, wall.k) + `<rect width="1100" height="400" fill="${tint}" opacity="${n1(glow.a * 100) / 100}"/>`;
-      o += shadow(mx) + me.draw(ART.owners[owner.who], now) + desk + shadow(tx) + them.draw(ART.people[b.who], now);
-      if (prop.o) {
-        const h = handAt(them.cur, legs(them.walk, now)), d = them.cur.dir, k = clamp(prop.k, 0, 1);
-        o += card(lerp(590, tx + d * h[0] * S + 12, k), lerp(286, GY + h[1] * S, k) - Math.sin(Math.PI * k) * 26, b.prop, prop.broken);
-      }
-      svg.innerHTML = o + bubble(316, 92, them.line, them.cur.bubble, false, false);
+      let o = room(play.place) + `<rect width="1100" height="400" fill="${tint}" opacity="${n1(glow.a * 100) / 100}"/>`;
+      if (from) o += Stages.draw(b.stage, from, to, k, { big: small });
+      o += (fall ? "" : shadow(mx)) + `<g transform="translate(0 ${n1(fall * 190)}) rotate(${n1(-fall * 38)} ${n1(mx)} 300)">${me.draw(ART.owners[owner.who], now)}</g>`;
+      if (fall) o += `<rect x="350" y="414" width="468" height="60" fill="#0E171C"/>`;
+      o += shadow(tx) + them.draw(ART.people[b.who], now);
+      svg.innerHTML = o + bubble(n1(tx + 54), 92, them.line, them.cur.bubble, tx > 520, false);
     }
     let last = Date.now();
     const tick = () => {
@@ -97,23 +83,24 @@
       last = t; now += dt;
       while (queue.length && queue[0][0] <= now) queue.shift()[1]();
       me.step(dt); them.step(dt);
-      prop.k += (prop.to - prop.k) * (1 - Math.exp(-7 * dt)); glow.a += (glow.to - glow.a) * (1 - Math.exp(-9 * dt)); wall.k *= Math.exp(-6 * dt);
+      if (running) k = Math.min(1, k + dt / ACT);
+      glow.a += (glow.to - glow.a) * (1 - Math.exp(-9 * dt));
       if (svg.getBoundingClientRect().bottom > 0) draw(); // off screen it costs nothing to draw
       requestAnimationFrame(tick);
     };
 
+    const reset = () => { const st = play.beats[beat].stage; from = to = Stages.begin(st); k = 0; running = false; fall = 0; glow.to = 0; me.put(ME, -1); };
     function arrive() {
-      const b = play.beats[beat];
-      tries = 0; busy = true; choices.textContent = "";
-      wall = { text: b.board, state: "", k: 1 }; glow.to = 0; prop = { k: 1, to: 1, o: 1, broken: false };
+      const b = play.beats[beat], near = b.stage.kind === "bond" ? Stages.near(b.stage.start.distance) : GUEST;
+      tries = 0; busy = true; choices.textContent = ""; reset();
       step.textContent = `${beat + 1} of ${play.beats.length}`;
-      them.pose("ask", { na: 34, nf: 30 }); them.put(DOOR, 1); them.go(GUEST, now, 1.2); them.hold = 1;
+      them.pose("ask"); them.put(DOOR, 1); them.go(near, now, 1.2);
       me.pose("watch"); say.textContent = `${b.name} walks in.`;
-      at(1.3, () => { prop.to = 0; them.hold = 0; them.pose("ask"); ask(); });
-      go();
+      at(1.3, ask); go();
     }
     function ask() {
       const b = play.beats[beat];
+      them.pose("ask", b.stage.kind === "bond" ? Stages.MOOD[b.stage.start.mood] : {});
       them.line = wrap(b.says); them.goal.bubble = 1; them.talk = still() ? 0 : 1; at(1.4, () => { them.talk = 0; });
       say.textContent = `${b.name}: “${b.says}” ${b.situation}`; busy = false; choices.textContent = "";
       order(b, beat).forEach(n => {
@@ -122,20 +109,29 @@
         choices.appendChild(button);
       });
     }
+    // The choice moves the stage first; the words come once it has been seen.
     function choose(o, button) {
-      const b = play.beats[beat];
+      const b = play.beats[beat], kind = b.stage.kind;
       busy = true; tries++; them.goal.bubble = 0; them.talk = 0;
       [...choices.children].forEach(c => { c.disabled = true; }); button.classList.add(o.right ? "good" : "bad");
       if (o.right && tries === 1) firstTry++;
-      if (o.move === "give") { me.pose("point"); prop.to = 1; them.hold = 1; them.pose("ask", { na: 20, nf: 16 }); }
-      else if (o.move === "refuse") me.pose("point", { na: 70, nf: -30, brow: 0.4 });
-      else if (o.move === "show") me.pose("point");
-      else me.pose("fix");
-      at(0.7, () => {
-        wall = { text: o.board, state: o.right ? "good" : "bad", k: 1 }; tint = o.right ? GREEN : RED; glow.to = o.right ? 0.12 : 0.2;
-        if (!o.right && o.move !== "give") prop.broken = true;
-        them.pose(o.right ? "idle" : "shrug", o.right ? { smile: 1, head: 8, ...(o.move === "give" ? { na: 20, nf: 16 } : {}) } : {});
-        me.pose(o.right ? "watch" : "shrug", o.right ? { smile: 1 } : {});
+      say.textContent = `You: ${o.text}`; to = o.after; k = 0; running = true; me.pose("point");
+      let seen = ACT;
+      if (kind === "bond") {
+        me.pose(o.right ? "ask" : "point"); them.pose("idle", Stages.MOOD[to.mood]);
+        const x = Stages.near(to.distance), there = them.x(now);
+        if (Math.abs(x - there) > 12) { at(0.3, () => { them.go(x, now, 1.1); if (x < there) at(1.2, () => { them.goal.dir = to.distance >= 5 ? -1 : 1; }); }); }
+      } else if (kind === "bridge") {
+        const end = Stages.crossing(b.stage, to);
+        at(0.7, () => { me.pose("idle"); me.go(end.x, now, 0.5 + (ME - end.x) / 300); });
+        seen = 1.3 + (ME - end.x) / 300;
+        if (!end.across) at(seen, () => { me.pose("cheer", { smile: 0, brow: -1 }); const t0 = now, drop = () => { fall = still() ? 1 : Math.min(1, ((now - t0) / 0.5) ** 2); if (fall < 1) at(0.02, drop); }; drop(); });
+        if (!end.across) seen += 0.6;
+      }
+      at(seen, () => {
+        tint = o.right ? GREEN : RED; glow.to = 0.1;
+        if (kind !== "bond") them.pose(o.right ? "idle" : "shrug", o.right ? { smile: 1, head: 8 } : {});
+        if (!fall) me.pose(o.right ? "watch" : "shrug", o.right ? { smile: 1 } : {});
         say.textContent = o.happens;
         const next = el("button", "play-do play-next", !o.right ? "Try again" : beat + 1 < play.beats.length ? "Next" : "Finish");
         next.type = "button"; next.addEventListener("click", o.right ? leave : again); choices.appendChild(next); if (host.contains(document.activeElement)) next.focus({ preventScroll: true });
@@ -143,22 +139,23 @@
       go();
     }
     function again() {
-      glow.to = 0; prop.broken = false; prop.to = 0; them.hold = 0; wall = { text: play.beats[beat].board, state: "", k: 1 };
-      them.pose("ask"); me.pose("watch"); ask(); go(); choices.querySelector("button").focus({ preventScroll: true });
+      const b = play.beats[beat];
+      reset(); me.pose("watch"); if (b.stage.kind === "bond") them.go(Stages.near(b.stage.start.distance), now, 0.7); at(0.8, () => { them.goal.dir = 1; });
+      ask(); go(); choices.querySelector("button").focus({ preventScroll: true });
     }
     function leave() {
-      choices.textContent = ""; glow.to = 0; them.goal.dir = -1; if (prop.to === 0) prop.o = 0;
+      choices.textContent = ""; glow.to = 0; them.goal.dir = -1;
       at(0.2, () => them.go(DOOR - 90, now, 0.8)); at(1.05, () => { beat++; if (beat < play.beats.length) arrive(); else finish(); });
       go();
     }
     function finish() {
-      beat = play.beats.length - 1; prop.o = 0; them.put(DOOR - 90, 1); me.pose("cheer"); step.textContent = `${firstTry} of ${play.beats.length} right first time`;
+      beat = play.beats.length - 1; them.put(DOOR - 90, 1); me.pose("cheer"); step.textContent = `${firstTry} of ${play.beats.length} right first time`;
       say.textContent = play.ending; choices.textContent = "";
       const b = el("button", "play-do play-next", "Play again"); b.type = "button"; b.addEventListener("click", () => { beat = 0; firstTry = 0; arrive(); }); choices.appendChild(b);
       go();
     }
     function chooseCharacter() {
-      say.textContent = "Who are you?"; them.put(DOOR - 90, 1);
+      say.textContent = "Who are you?"; them.put(DOOR - 90, 1); reset();
       const row = el("div", "play-owners"), start = el("button", "play-do", "This is me"); row.setAttribute("role", "group"); row.setAttribute("aria-label", "Your character");
       OWNERS.forEach((label, i) => {
         const b = el("button", "play-owner"), face = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -181,5 +178,5 @@
       lessonReady(open) { toLesson.hidden = false; toLesson.onclick = open; },
     };
   }
-  return { PLACES, MOVES, wrap, order, mount };
+  return { PLACES, wrap, order, mount };
 });

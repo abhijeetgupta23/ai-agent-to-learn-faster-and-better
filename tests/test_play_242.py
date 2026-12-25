@@ -16,7 +16,7 @@ from pydantic import ValidationError
 import src.agent.autonomous as autonomous
 from src import llm
 from src.harness import cost
-from src.schemas import ConceptNode, LearnerModel, LearningGraph, Modality, Play, ReadingArtifact, WorkflowStep
+from src.schemas import ConceptNode, LearnerModel, LearningGraph, Modality, Play, PlayBeat, ReadingArtifact, WorkflowStep, stage_change
 from src.tools import play as play_tool
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,15 +52,15 @@ def test_the_samples_cover_at_least_four_topics():
     lambda s: s["beats"][0]["options"][0].update(right=False) or s["beats"][0]["options"][1].update(right=False),
     lambda s: s["beats"][0]["options"].pop(),
     lambda s: s.update(beats=s["beats"][:1]),
-    lambda s: s["beats"][0].update(board="b" * 60),
+    lambda s: s["beats"][0]["stage"].update(places=["p" * 40, "q"]),
     lambda s: s["beats"][0].update(says="word " * 30),
     lambda s: s["beats"][0]["options"][1].update(text=s["beats"][0]["options"][0]["text"].upper()),
     lambda s: s.update(place="spaceship"),
-    lambda s: s["beats"][0]["options"][0].update(move="explode"),
+    lambda s: s["beats"][0]["stage"].update(kind="explosion"),
     lambda s: s["beats"][0].update(who=9),
     lambda s: s.update(title="   "),
-], ids=["two right", "none right", "one option", "one beat", "long board", "long speech", "same option twice",
-        "unknown place", "unknown move", "unknown face", "blank title"])
+], ids=["two right", "none right", "one option", "one beat", "long name", "long speech", "same option twice",
+        "unknown place", "unknown stage", "unknown face", "blank title"])
 def test_a_scene_that_cannot_be_played_is_refused(change):
     with pytest.raises(ValidationError):
         Play.model_validate(broken(change))
@@ -81,6 +81,82 @@ def test_a_right_choice_much_longer_than_the_rest_is_refused():
             o["text"] = "Split the rows first, then scale" if o["right"] else "Scale now"
     with pytest.raises(ValidationError, match="longest"):
         Play.model_validate(broken(change))
+
+
+# ---- the choice has to show in the picture ----
+def beat(stage, wrong, right):
+    b = copy.deepcopy(ML["beats"][0])
+    b["stage"] = stage
+    for o in b["options"]:
+        o["after"] = right if o["right"] else wrong
+    return b
+
+
+BOND = {"kind": "bond", "start": {"distance": 3, "mood": "open"}}
+GATE = {"kind": "gate", "gate": "Tool", "store": "Money", "items": [{"name": "a", "harmful": True}, {"name": "b", "harmful": False}]}
+BRIDGE = {"kind": "bridge", "steps": ["one", "two", "three"]}
+LINKS = {"kind": "links", "center": "it", "others": ["a", "b"], "start": [1, 1]}
+LEVELS = {"kind": "levels", "names": ["a", "b"], "start": [5, 5]}
+PILES = {"kind": "piles", "places": ["a", "b"], "things": ["x", "y"], "start": [[0, 0], [8, 4]]}
+GOOD = [(BOND, {"distance": 5, "mood": "closed"}, {"distance": 2, "mood": "thinking"}), (GATE, [1, 1], [0, 1]),
+        (BRIDGE, [0, 1, 1], [1, 1, 1]), (LINKS, [5, 0], [1, 5]), (LEVELS, [10, 3], [7, 7]),
+        (PILES, [[8, 4], [0, 0]], [[8, 0], [0, 4]])]
+
+
+@pytest.mark.parametrize("stage, wrong, right", GOOD, ids=lambda v: v.get("kind", "") if isinstance(v, dict) else "")
+def test_every_stage_can_be_played(stage, wrong, right):
+    assert PlayBeat.model_validate(beat(stage, wrong, right))
+
+
+@pytest.mark.parametrize("stage, wrong, right", GOOD, ids=lambda v: v.get("kind", "") if isinstance(v, dict) else "")
+def test_two_choices_that_look_the_same_are_refused(stage, wrong, right):
+    with pytest.raises(ValidationError, match="look the same|leaves a gap"):
+        PlayBeat.model_validate(beat(stage, right, right))
+
+
+@pytest.mark.parametrize("stage, state", [(LEVELS, [5, 5]), (LINKS, [1, 1]), (PILES, [[0, 0], [8, 4]])], ids=["levels", "links", "piles"])
+def test_a_choice_that_moves_nothing_is_refused(stage, state):
+    other = next(r for s, _, r in GOOD if s is stage)
+    with pytest.raises(ValidationError, match="changes nothing"):
+        PlayBeat.model_validate(beat(stage, state, other))
+
+
+@pytest.mark.parametrize("stage, state", [
+    (PILES, [[8, 4], [3, 0]]), (PILES, [[8], [4]]), (LEVELS, [11, 3]), (LEVELS, [3]), (LINKS, [9, 0]),
+    (GATE, [2, 0]), (BOND, [1, 2]), (LEVELS, {"distance": 1, "mood": "open"}), (LEVELS, [[1], [2]]),
+], ids=["things appear", "one kind missing", "over the top", "too few", "too strong", "not yes or no", "numbers for a bond",
+        "a bond for numbers", "lists for numbers"])
+def test_a_state_the_page_cannot_draw_is_refused(stage, state):
+    with pytest.raises(ValidationError):
+        PlayBeat.model_validate(beat(stage, state, next(r for s, _, r in GOOD if s is stage)))
+
+
+def test_the_page_and_the_check_measure_the_same_change():
+    pairs = [[s["kind"], w, r] for s, w, r in GOOD]
+    beats = [PlayBeat.model_validate(beat(*g)) for g in GOOD]
+    ours = [stage_change(b.options[0].after, b.options[1].after) for b in beats]
+    assert play_js(f"{json.dumps(pairs)}.map(p => Stages.change(...p))") == ours
+
+
+@pytest.mark.parametrize("stage, wrong, right", [g for g in GOOD if g[0] is not BOND], ids=lambda v: v.get("kind", "") if isinstance(v, dict) else "")
+def test_with_the_words_hidden_the_pictures_still_differ(stage, wrong, right):
+    js = (f"[{json.dumps(wrong)}, {json.dumps(right)}].map(to => "
+          f"Stages.draw({json.dumps(stage)}, Stages.begin({json.dumps(stage)}), to, 1, {{ mute: true }}))")
+    a, b = play_js(js)
+    assert a != b and "<text" not in a + b
+
+
+def test_names_from_the_agent_are_drawn_as_plain_text():
+    stage = {**LEVELS, "names": ["<img src=x>", "b"]}
+    out = play_js(f"Stages.draw({json.dumps(stage)}, [5, 5], [7, 7], 1)")
+    assert "<img" not in out and "&lt;img" in out
+
+
+def test_the_next_game_is_asked_to_move_differently(monkeypatch):
+    asked = {}
+    monkeypatch.setattr(play_tool, "complete_json", lambda system, user, schema, **kw: asked.update(user=user))
+    play_tool.write_play(STEP, CONCEPT, LEARNER, seen=("levels", "piles"))
+    assert "levels, piles" in asked["user"]
 
 
 def test_someone_who_comes_back_looks_the_same():
@@ -189,16 +265,19 @@ def test_the_meter_counts_every_call_from_two_threads():
 
 # ---- the page ----
 def play_js(expr):
-    code = f"const Play = require({json.dumps(str(VISUAL / 'play.js'))}); console.log(JSON.stringify({expr}));"
+    code = (f"const Play = require({json.dumps(str(VISUAL / 'play.js'))}), "
+            f"Stages = require({json.dumps(str(VISUAL / 'play-stages.js'))}); console.log(JSON.stringify({expr}));")
     out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=20)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
 
-def test_the_page_can_draw_every_place_and_move_the_format_allows():
+def test_the_page_can_draw_every_place_stage_and_mood_the_format_allows():
     schema = Play.model_json_schema()
     assert set(play_js("Play.PLACES")) == set(schema["properties"]["place"]["enum"])
-    assert set(play_js("Play.MOVES")) == set(schema["$defs"]["PlayOption"]["properties"]["move"]["enum"])
+    stages = {d["properties"]["kind"]["const"] for n, d in schema["$defs"].items() if n.endswith("Stage")}
+    assert set(play_js("Stages.KINDS")) == stages
+    assert set(play_js("Stages.MOODS")) == set(schema["$defs"]["BondState"]["properties"]["mood"]["enum"])
 
 
 def test_the_right_choice_is_not_always_first_and_the_order_is_stable():
@@ -217,14 +296,14 @@ def test_long_speech_is_split_over_two_lines():
 
 
 def test_nothing_on_the_page_names_a_topic():
-    source = (VISUAL / "play.js").read_text(encoding="utf-8").lower()
+    source = "".join((VISUAL / f).read_text(encoding="utf-8") for f in ("play.js", "play-stages.js")).lower()
     for word in ("refund", "order_status", "support_bot", "scaler"):
         assert word not in source
 
 
 def test_the_page_plays_the_event_and_loads_the_files_in_order():
     html = (VISUAL / "index.html").read_text(encoding="utf-8")
-    at = [html.index(f'<script src="{f}"></script>') for f in ("shop-art.js", "people.js", "play.js")]
+    at = [html.index(f'<script src="{f}"></script>') for f in ("shop-art.js", "people.js", "play-stages.js", "play.js")]
     assert at == sorted(at)
     assert 'if (event === "play")' in html
 
@@ -236,3 +315,27 @@ def test_the_eval_reports_a_dropped_game_instead_of_a_score(monkeypatch):
     row = play_eval.run_topic("attention")
     assert row["score"] is None
     assert "| attention | dropped |" in play_eval.table([row])
+
+
+def test_the_eval_counts_how_many_ways_the_games_move():
+    from evals import play_eval
+    games = [Play.model_validate_json(p.read_text(encoding="utf-8")) for p in SCENES]
+    same = [Play.model_validate(ML)] * 4
+    assert play_eval.variety(games)["stages"] >= 5
+    assert play_eval.variety(same) == {"stages": 2, "different_games": 1, "games": 4}
+
+
+def test_the_blind_check_never_shows_the_judge_the_answer(monkeypatch):
+    from evals import play_eval
+    prompts = []
+
+    def judge(system, user, schema, **kw):
+        prompts.append(user)
+        return schema(outcomes=[1, 0])
+    monkeypatch.setattr(play_eval, "complete_json", judge)
+    game = Play.model_validate(ML)
+    matched, total = play_eval.blind_match(game)
+    assert total == 4 and 0 <= matched <= total
+    for b in game.beats:
+        for o in b.options:
+            assert all(o.happens not in p for p in prompts)

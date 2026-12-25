@@ -1,53 +1,101 @@
 {
  "title": "You prepare the data",
- "role": "A model will learn from your data tomorrow. People bring you jobs.",
+ "role": "A model will learn from your data. The test rows are there to check it honestly.",
  "place": "workshop",
  "beats": [
   {
    "who": 3,
    "name": "Ines",
-   "says": "Scale these columns, please",
-   "situation": "The data is still in one pile: nothing is split into training and test rows yet.",
-   "prop": "All rows",
-   "board": "Test score: not run",
+   "says": "Can you scale these rows?",
+   "situation": "Scaling learns the average of the rows it sees. Eight rows are for training, four are for the test.",
+   "stage": {
+    "kind": "piles",
+    "places": [
+     "Scaler learns",
+     "Set aside"
+    ],
+    "things": [
+     "Training rows",
+     "Test rows"
+    ],
+    "start": [
+     [
+      0,
+      0
+     ],
+     [
+      8,
+      4
+     ]
+    ]
+   },
    "options": [
     {
-     "text": "Scale everything now",
+     "text": "Scale all of them together",
      "right": false,
-     "move": "give",
-     "board": "Test 97%, live 71%",
-     "happens": "The scaler saw the test rows, so the test looked great. With new customers the model does much worse."
+     "happens": "The test rows went in too. The scaler has now seen the rows that were meant to be a surprise.",
+     "after": [
+      [
+       8,
+       4
+      ],
+      [
+       0,
+       0
+      ]
+     ]
     },
     {
-     "text": "Split first, then scale",
+     "text": "Keep the test rows apart",
      "right": true,
-     "move": "refuse",
-     "board": "Test 82%, live 81%",
-     "happens": "The scaler learns from the training rows only, so the test score tells you what to expect."
+     "happens": "Only training rows went in. The test rows stay unseen, so the check stays honest.",
+     "after": [
+      [
+       8,
+       0
+      ],
+      [
+       0,
+       4
+      ]
+     ]
     }
    ]
   },
   {
    "who": 0,
    "name": "Raj",
-   "says": "Now scale the test rows",
-   "situation": "The training rows are already scaled.",
-   "prop": "Test rows",
-   "board": "Training: scaled",
+   "says": "Which score do I report?",
+   "situation": "The first model learned from everything. The second never saw the test rows.",
+   "stage": {
+    "kind": "levels",
+    "names": [
+     "Test score",
+     "With customers"
+    ],
+    "start": [
+     5,
+     5
+    ]
+   },
    "options": [
     {
-     "text": "Fit a new scaler on them",
+     "text": "The first: it scores higher",
      "right": false,
-     "move": "fail",
-     "board": "Same value, two meanings",
-     "happens": "An income of 50 now means one thing in training and another in the test."
+     "happens": "It looked great on the test and fell with real customers. It had already seen the answers.",
+     "after": [
+      10,
+      3
+     ]
     },
     {
-     "text": "Reuse the training scaler",
+     "text": "The second: it’s honest",
      "right": true,
-     "move": "give",
-     "board": "Same ruler for both",
-     "happens": "Both sets are measured with the same ruler, so the model reads them the same way."
+     "happens": "The test score and the real result land at the same height. You can plan on it.",
+     "after": [
+      7,
+      7
+     ]
     }
    ]
   }

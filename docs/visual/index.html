@@ -586,7 +586,7 @@
   .play-title{ font-size:30px; line-height:1.1; color:var(--p-ink) }
   .play-role{ margin:6px 0 14px; font-size:18px; line-height:1.4; color:var(--p-ink-2) }
   .play-stage{ background:var(--p-wall) }
-  .play-stage svg{ display: block; width: 100%; aspect-ratio: 980/412; font-family: "Source Sans 3",system-ui,sans-serif }
+  .play-stage svg{ display: block; width: 100%; aspect-ratio: 980 / 442; font-family: "Source Sans 3",system-ui,sans-serif }
   .play-step{ margin:12px 0 0; font-size:16px; color:var(--p-ink-2) }
   .play-say{ margin: 4px 0 14px; font-size: 20px; line-height: 1.4; font-weight: 600; min-height: 2.8em; overflow-wrap:anywhere }
   .play-choices,.play-pick,.play-owners{ display:flex; flex-wrap: wrap; gap: 10px; align-items: center }
@@ -600,7 +600,7 @@
   .play .play-owner[aria-pressed="true"]{ border-color: #E8B35A }
   .play-owner svg{ display: block; width: 100%; height: 100% }
   .play :focus-visible{ outline: 3px solid #E8B35A; outline-offset: 3px }
-  @media (max-width: 600px){ .play{ padding: 16px }.play-stage{ margin: 0 -16px }.play-stage svg{ aspect-ratio: 760/460 }.play-choices .play-do{ flex: 1 1 100% }.play-title{ font-size: 26px } }
+  @media (max-width: 600px){ .play{ padding: 16px }.play-stage{ margin: 0 -16px }.play-stage svg{ aspect-ratio: 830 / 450 }.play-choices .play-do{ flex: 1 1 100% }.play-title{ font-size: 26px } }
   .play .play-lesson{ background:transparent; color:var(--p-ink); text-decoration:underline; text-underline-offset:4px }
   .play .play-lesson:hover: not(: disabled){ background: transparent }
   /* you run the shop (#232): the milestone's tests as customers, above the editor */
@@ -1017,6 +1017,7 @@
 <script src="shop-art.js"></script>
 <script src="people.js"></script>
 <script src="shop.js"></script>
+<script src="play-stages.js"></script>
 <script src="play.js"></script>
 <script>
 // The model owns the loop and decides each tool call itself. This is the only

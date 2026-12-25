@@ -757,25 +757,121 @@ def _bare(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.lower()))
 
 
+class BondState(_Strict):
+    distance: int = Field(ge=1, le=5)  # 1 close, 5 walked away
+    mood: Literal["open", "happy", "thinking", "closed", "angry", "sad"]
+
+
+class PilesStage(_Strict):
+    """Things move between places."""
+
+    kind: Literal["piles"]
+    places: list[_line(16)] = Field(min_length=2, max_length=3)
+    things: list[_line(16)] = Field(min_length=1, max_length=2)
+    start: list[list[int]]  # for each place, how many of each thing
+
+
+class LinksStage(_Strict):
+    """How strongly one thing takes from others, 0 to 5 each."""
+
+    kind: Literal["links"]
+    center: _line(16)
+    others: list[_line(14)] = Field(min_length=2, max_length=4)
+    start: list[int]
+
+
+class GateItem(_Strict):
+    name: _line(14)
+    harmful: bool  # does it wreck the store if it gets through
+
+
+class GateStage(_Strict):
+    """Things reach a gate; what gets through can wreck what is behind it."""
+
+    kind: Literal["gate"]
+    gate: _line(16)
+    store: _line(16)
+    items: list[GateItem] = Field(min_length=2, max_length=3)
+
+
+class LevelsStage(_Strict):
+    """Amounts rise and fall, 0 to 10 each."""
+
+    kind: Literal["levels"]
+    names: list[_line(16)] = Field(min_length=2, max_length=3)
+    start: list[int]
+
+
+class BridgeStage(_Strict):
+    """Steps the learner walks over in order; they fall where one is missing."""
+
+    kind: Literal["bridge"]
+    steps: list[_line(14)] = Field(min_length=3, max_length=4)
+
+
+class BondStage(_Strict):
+    """How close the other person stands, and how they stand."""
+
+    kind: Literal["bond"]
+    start: BondState
+
+
+Stage = Annotated[PilesStage | LinksStage | GateStage | LevelsStage | BridgeStage | BondStage,
+                  Field(discriminator="kind")]
+StageState = list[list[int]] | list[int] | BondState
+
+
+def stage_change(a: StageState, b: StageState) -> int:
+    """How different two pictures are with every word hidden. Same sum as `Stages.change` on the page."""
+    if isinstance(a, BondState) and isinstance(b, BondState):
+        return abs(a.distance - b.distance) + (a.mood != b.mood)
+    return sum(stage_change(x, y) if isinstance(x, list) else abs(x - y) for x, y in zip(a, b))
+
+
+# How far apart two outcomes must be before a person can see it: two things moved (each leaves one
+# place and joins another), three steps of a level or link, one thing through a gate.
+_VISIBLE = {"piles": 4, "links": 3, "levels": 3, "gate": 1, "bridge": 1, "bond": 2}
+
+
+def _check_state(stage: Stage, state: StageState) -> None:
+    """Can the page draw this state of this stage?"""
+    kind = stage.kind
+    if kind == "bond":
+        if not isinstance(state, BondState):
+            raise ValueError("a bond needs a distance and a mood")
+        return
+    if isinstance(state, BondState):
+        raise ValueError(f"{kind} can't be drawn from a distance and a mood")
+    if kind == "piles":
+        if (len(state) != len(stage.places)
+                or any(not isinstance(row, list) or len(row) != len(stage.things) for row in state)):
+            raise ValueError("piles need, for each place, a count of each thing")
+        if any(n < 0 for row in state for n in row) or any(sum(row) > 12 for row in state):
+            raise ValueError("a pile holds 0 to 12 things")
+        return
+    parts, top = {"links": (getattr(stage, "others", ()), 5), "levels": (getattr(stage, "names", ()), 10),
+                  "gate": (getattr(stage, "items", ()), 1), "bridge": (getattr(stage, "steps", ()), 1)}[kind]
+    if len(state) != len(parts) or any(isinstance(n, list) or not 0 <= n <= top for n in state):
+        raise ValueError(f"{kind} needs {len(parts)} numbers from 0 to {top}")
+
+
 class PlayOption(_Strict):
     """One thing the learner can do, and what it causes."""
 
     text: _line(36)
     right: bool
-    move: Literal["give", "refuse", "show", "fail"]  # how the picture acts it out
-    board: _line(24)  # what the board on the wall changes to
+    after: StageState  # the stage once this choice has played out
     happens: _line(170)
 
 
 class PlayBeat(_Strict):
-    """Someone walks in with something, and the learner decides."""
+    """Someone walks in, the learner decides, and the stage shows what that causes."""
 
     who: int = Field(ge=0, le=4)  # which drawn person
     name: _line(24)
     says: _line(54)
-    situation: _line(130)
-    prop: _line(16)  # the card they bring
-    board: _line(24)
+    situation: _line(150)
+    stage: Stage
     options: list[PlayOption] = Field(min_length=2, max_length=3)
 
     @model_validator(mode="after")
@@ -787,6 +883,26 @@ class PlayBeat(_Strict):
         right = next(o for o in self.options if o.right)
         if len(right.text) > 2 * max(len(o.text) for o in self.options if not o.right):
             raise ValueError("the right option is by far the longest, which gives it away")
+        return self
+
+    @model_validator(mode="after")
+    def _the_choice_shows(self) -> "PlayBeat":
+        """The decision has to be visible in the picture, not only in the words."""
+        stage, kind = self.stage, self.stage.kind
+        start = getattr(stage, "start", None)
+        for state in ([start] if start is not None else []) + [o.after for o in self.options]:
+            _check_state(stage, state)
+        for o in self.options:
+            if kind == "piles" and [sum(c) for c in zip(*o.after)] != [sum(c) for c in zip(*start)]:
+                raise ValueError("things only move between piles: each kind's total must stay the same")
+            if start is not None and stage_change(start, o.after) < max(1, _VISIBLE[kind] // 2):
+                raise ValueError(f"choosing {o.text!r} changes nothing the learner can see")
+            if kind == "bridge" and o.right != all(o.after):
+                raise ValueError("the right option lays every step, a wrong one leaves a gap")
+        for i, o in enumerate(self.options):
+            for other in self.options[i + 1:]:
+                if stage_change(o.after, other.after) < _VISIBLE[kind]:
+                    raise ValueError(f"{o.text!r} and {other.text!r} look the same once the words are hidden")
         return self
 
 
@@ -803,7 +919,7 @@ class Play(_Strict):
     def _keeps_the_answer_back(self) -> "Play":
         for beat in self.beats:
             right = _bare(next(o.text for o in beat.options if o.right))
-            shown = " | ".join(_bare(t) for t in (self.title, self.role, beat.says, beat.situation, beat.board, beat.prop))
+            shown = " | ".join(_bare(t) for t in (self.title, self.role, beat.says, beat.situation))
             if right in shown:
                 raise ValueError(f"the text before the choice gives away the right option {right!r}")
         looks: dict[str, int] = {}

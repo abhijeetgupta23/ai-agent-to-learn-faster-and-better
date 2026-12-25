@@ -226,12 +226,13 @@ def _execute_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict]
         return out
 
 
-def _start_play(step, concept, learner, source: str | None, emit) -> threading.Thread:
+def _start_play(step, concept, learner, source: str | None, state: dict, emit) -> threading.Thread:
     """Write the lesson's game in a thread and emit it when it's ready. No game is never an error."""
     def work():
         _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream
-        play = write_play(step, concept, learner, source)
+        play = write_play(step, concept, learner, source, tuple(state.get("play_stages", ())))
         if play is not None:
+            state["play_stages"] = sorted({b.stage.kind for b in play.beats})  # the next game moves differently
             emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json")})
 
     thread = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
@@ -277,7 +278,7 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
         )
         source = ground_context(concept, graph, store, learner=learner)
         # The game is written beside the lesson, so it can be played while the lesson is still being written.
-        playing = _start_play(step, concept, learner, source, emit)
+        playing = _start_play(step, concept, learner, source, state, emit)
         artifact = generate_artifact(step, concept, learner, source_context=source)
         state["steps_taught"] = step.step_number
         state["current_step"] = step
