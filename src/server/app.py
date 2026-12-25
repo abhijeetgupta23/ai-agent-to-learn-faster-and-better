@@ -940,7 +940,7 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
         except Exception as e:
             _record_failure(e)
             ERRORS.record(stream_path, 500, type(e).__name__)
-            yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
+            yield _sse_event("error", {"message": str(e) or TUTOR_BUSY, "type": type(e).__name__})
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
@@ -2286,6 +2286,6 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             sess["cost_usd"] = max(sess.get("cost_usd", 0.0), before + meter.total_usd)  # a failed turn was still paid for
             _record_failure(e)
             ERRORS.record(stream_path, 500, type(e).__name__)
-            yield _sse_event("error", {"message": str(e), "type": type(e).__name__})
+            yield _sse_event("error", {"message": str(e) or TUTOR_BUSY, "type": type(e).__name__})
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")

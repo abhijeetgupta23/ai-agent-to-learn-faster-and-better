@@ -372,3 +372,9 @@ How to use it:
 - replaces: nothing; extends D-058
 - affects: `docs/visual/play.js`, `docs/visual/index.html`
 - why: In plain words: you can't watch a picture move and read about it at the same moment, but you can watch and listen. So with sound on, the reason is spoken while the picture moves, and written once it has stopped. It uses the browser's own voice, like Listen, so nothing is downloaded and it costs nothing. Sound is off until the learner turns it on (or already chose Listen), because a page that talks by itself is a nasty surprise. The lines are the game's own short sentences, never more than two at a time, and each is also on the page. How the voice sounds depends on the device, and nobody has yet tested whether it helps our learners.
+
+## D-061 · A game may arrive 45 seconds after its lesson, and a missing one says why
+- date: 2026-12-25 · status: active · source: first live run of the games, story #250
+- replaces: the 20-second wait in the lesson turn
+- affects: `src/agent/autonomous.py`, `src/tools/play.py`, `docs/visual/play.js`, `docs/visual/play-stages.js`
+- why: In plain words: in the first live run, games took 96 to 120 seconds to write and lessons 79 to 133, so the quickest lesson got no game. Reading a lesson takes longer than 45 seconds, so a game that arrives a little late is still useful. When none comes, the reason travels with the lesson, so nobody has to guess whether it was slow or refused. The model is also told what each drawn person looks like and writes names or "they", because it had called a bearded person "she".
