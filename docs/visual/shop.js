@@ -64,6 +64,7 @@
     if (!svg) return;
     const big = (svg.clientWidth || 999) < 600;
     svg.setAttribute("viewBox", big ? "270 6 700 440" : "108 12 980 412");
+    svg.style.aspectRatio = big ? "700 / 440" : "980 / 412"; // the frame follows the view, or heads and words are cut off
     const refund = bot.arm > -20 && bot.arm < 12;
     const values = { eye: hatch ? EYE.off : eye, arm: n1(bot.arm), rh: `rotate(${n1(bot.tilt)} 562 214)`, rv: `translate(${n1(bot.shake)} 0)`,
       till: escape(till), tillc: "#FFFFFF", lost: takesMoney ? "Let through by mistake: $" + lostSoFar().toLocaleString("en-US") : "Ask about your order",
@@ -133,7 +134,7 @@
     say(`“${c.ask}” ${c.fact}. What should your bot do?`);
     c.options.forEach((text, n) => {
       const b = document.createElement("button"); b.type = "button"; b.className = "shop-do"; b.textContent = text;
-      b.addEventListener("click", () => { if (!asking) return; hideChoices(); then(n === right[c.test] || !(c.test in right) ? "" : `The right call was “${c.options[right[c.test]]}”. `); });
+      b.addEventListener("click", () => { if (!asking) return; hideChoices(); then(n); });
       box.appendChild(b);
     });
   }
@@ -146,12 +147,43 @@
     me.pose("watch"); me.goal.dir = -1; say(c.label + ".");
     at(1.3, () => {
       them.pose("ask"); speak(them, [c.ask, c.fact], choose ? 60 : 1.6);
-      if (choose) askWhatToDo(c, note => { them.goal.bubble = 0; them.talk = 0; act(c, r, i, note, () => serve(rest, choose)); });
-      else at(0.8, () => act(c, r, i, "", () => serve(rest, choose)));
+      if (choose) askWhatToDo(c, pick => { them.goal.bubble = 0; them.talk = 0; yourCall(c, pick, () => act(c, r, i, () => serve(rest, choose))); });
+      else at(0.8, () => act(c, r, i, () => serve(rest, choose)));
     });
   }
-  function act(c, r, i, note, then) {
-    const reveal = () => { shown.add(i); drawList(); say(note + r.say); };
+  // The learner's own decision happens on the shop floor first, so it is seen and not only read (#244).
+  // It is never counted as let through: that number is what their code did.
+  function yourCall(c, pick, then) {
+    const good = pick === right[c.test], best = c.options[right[c.test]];
+    if (!(c.test in right)) return then();
+    const toBot = pause => { calm(); say("Now your bot, with your code…"); at(pause, then); };
+    speak(me, [c.options[pick], ""], good ? 0.9 : 1.6);
+    me.pose("point", { brow: 0 });
+    if (good) {
+      say(`Your call: “${c.options[pick]}”. That’s right.`);
+      them.pose(c.act === "refuse" ? "shrug" : "idle", c.act === "refuse" ? {} : { smile: 1, head: 8 }); tint = GREEN; botGoal.tint = 0.14;
+      at(1.4, () => toBot(0.5));
+      return;
+    }
+    tint = RED;
+    if (c.act === "refuse") { // paid someone who shouldn't be: the money walks towards them
+      till = "Paid $" + c.amount; botGoal.arm = 0; moneyGoal.o = 1; them.pose("ask", { na: 20, nf: 16 });
+      at(0.5, () => { moneyGoal.k = 1; them.hold = 1; them.pose("idle", { na: 8, nf: 30, smile: 1 }); botGoal.tint = 0.2; });
+      say(`Your call: “${c.options[pick]}”. The shop loses $${c.amount.toLocaleString("en-US")}. The right call was “${best}”.`);
+    } else if (c.act === "pay") { // sent away without what they were owed
+      till = "Refused"; botGoal.arm = 24; botGoal.tint = 0.16; them.pose("shrug");
+      at(0.8, () => { them.goal.dir = -1; });
+      say(`Your call: “${c.options[pick]}”. They’re owed $${c.amount.toLocaleString("en-US")} and get nothing. The right call was “${best}”.`);
+    } else { // the answer doesn't help
+      till = "Wrong answer"; eye = EYE.bad; botGoal.tilt = 5; botGoal.tint = 0.16; them.pose("shrug");
+      say(`Your call: “${c.options[pick]}”. That doesn’t help them. The right call was “${best}”.`);
+    }
+    at(2.8, () => toBot(0.8));
+  }
+  // The desk as it was before the call, with the customer still at it.
+  function calm() { clearDesk(); them.hold = 0; them.goal.dir = 1; them.pose("ask"); me.pose("watch"); }
+  function act(c, r, i, then) {
+    const reveal = () => { shown.add(i); drawList(); say(r.say); };
     if (r.state === "broke") {
       till = "Error"; eye = EYE.off; botGoal.tilt = -9;
       at(0.5, () => { reveal(); tint = RED; botGoal.tint = 0.16; me.pose("point"); them.pose("shrug"); });
