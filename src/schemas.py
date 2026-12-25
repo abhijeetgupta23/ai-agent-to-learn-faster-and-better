@@ -997,8 +997,17 @@ def _box(p: DrawnPart) -> tuple[float, float, float, float]:
         return p.x - 6, p.y - 2, p.x + 6, p.y + 2  # people may stand close: only their feet count
     if p.shape == "text":
         half = max(len(p.label) * 1.15, 2)
-        return p.x - half, p.y - 2.4, p.x + half, p.y + 2.4
-    return p.x - p.w / 2, p.y - p.h / 2, p.x + p.w / 2, p.y + p.h / 2
+        return _turned(p, -half, -2.4, half, 2.4)
+    edge = [point for copy in _outline(p) for point in copy]
+    return (p.x + min(x for x, _ in edge), p.y + min(y for _, y in edge),
+            p.x + max(x for x, _ in edge), p.y + max(y for _, y in edge))
+
+
+def _turned(p: DrawnPart, x0: float, y0: float, x1: float, y1: float) -> tuple[float, float, float, float]:
+    """The room something takes up once it has turned with its part. Given from the part's middle."""
+    cos, sin = math.cos(math.radians(p.turn)), math.sin(math.radians(p.turn))
+    xs, ys = zip(*((x * cos - y * sin, x * sin + y * cos) for x in (x0, x1) for y in (y0, y1)))
+    return p.x + min(xs), p.y + min(ys), p.x + max(xs), p.y + max(ys)
 
 
 def _check_drawn(parts: dict[str, DrawnPart], when: str) -> None:
@@ -1021,13 +1030,14 @@ def _check_drawn(parts: dict[str, DrawnPart], when: str) -> None:
 
 def _words(p: DrawnPart) -> tuple[float, float, float, float]:
     """Where a part's words are drawn: on a flat shape that is wide enough, above a small one, under a tall one."""
-    half = len(p.label) * 1.05
-    y = p.y
+    half, y = len(p.label) * 1.05, 0.0
     if p.shape != "text" and (p.cols * p.rows > 1 or p.h >= 14 or p.w < 1.5 * len(p.label)):
-        y = p.y - p.h / 2 - 3 if p.h < 14 and p.cols * p.rows == 1 else p.y + p.h / 2 + 3
+        y = -p.h / 2 - 3 if p.h < 14 and p.cols * p.rows == 1 else p.h / 2 + 3
     elif p.shape != "text":
         half = min(half, p.w / 2)
-    return p.x - half, y - 1.8, p.x + half, y + 1.8
+    if p.cols * p.rows > 1:  # the words of a repeated thing stay level
+        return p.x - half, p.y + y - 1.8, p.x + half, p.y + y + 1.8
+    return _turned(p, -half, y - 1.8, half, y + 1.8)
 
 
 def _overlap(a: tuple, b: tuple) -> bool:

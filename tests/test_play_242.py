@@ -4,6 +4,7 @@ Offline: the model is faked. `docs/visual/play.js` runs in Node for its rules.
 """
 
 import copy
+import contextlib
 import json
 import subprocess
 import threading
@@ -29,6 +30,7 @@ from src.schemas import (
     PlayBeat,
     ReadingArtifact,
     WorkflowStep,
+    _check_drawn,
     _drawn_change,
     drawn_after,
     movement,
@@ -280,6 +282,25 @@ def test_the_last_of_a_repeated_part_arrives_before_the_clock_stops(at, lasts, s
     move = json.dumps([{"part": "p", "at": at, "lasts": lasts, "spread": spread, "x": 80}])
     here = play_js(f'[0, 0.5, 1].map(turn => Stages.pose({{id: "p", x: 10, color: "blue"}}, {move}, 1, turn).x)')
     assert here == pytest.approx([80, 80, 80])
+
+
+@pytest.mark.parametrize("turn, fits", [(0, True), (180, True), (90, False)])
+def test_a_turned_part_has_to_fit_the_picture_too(turn, fits):
+    """Codex, PR 243: a long box turned on its end was measured as if it still lay flat."""
+    parts = {"p": DrawnPart(id="p", shape="box", x=50, y=30, w=80, h=8, turn=turn)}
+    if fits:
+        _check_drawn(parts, "at the end")
+    else:
+        with pytest.raises(ValueError, match="off the edge"):
+            _check_drawn(parts, "at the end")
+
+
+@pytest.mark.parametrize("turn, clash", [(0, False), (90, True)])
+def test_words_turn_with_their_part(turn, clash):
+    parts = {"p": DrawnPart(id="p", shape="box", x=50, y=30, w=40, h=8, turn=turn, label="twenty words"),
+             "q": DrawnPart(id="q", shape="box", x=50, y=40, w=20, h=5)}
+    with pytest.raises(ValueError, match="covers the words") if clash else contextlib.nullcontext():
+        _check_drawn(parts, "at the end")
 
 
 def test_the_example_in_the_prompt_passes_our_own_checks():
