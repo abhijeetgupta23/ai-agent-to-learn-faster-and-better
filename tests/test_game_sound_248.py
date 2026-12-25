@@ -121,8 +121,9 @@ def test_going_to_the_lesson_gives_it_the_voice_until_the_learner_plays_again():
 
 
 @node
-def test_a_silent_game_going_away_leaves_the_lesson_talking():
-    assert heard("window.speechSynthesis.speaking = true; await wait(() => choices().length); game.stop(); return heard;", options={"sound": True}) == []
+@pytest.mark.parametrize("act", ["game.stop()", "sound().click()"])
+def test_a_silent_game_going_away_or_muted_leaves_the_lesson_talking(act):
+    assert heard("window.speechSynthesis.speaking = true; await wait(() => choices().length); ACT; return heard;".replace("ACT", act), options={"sound": True}) == []
 
 
 @node

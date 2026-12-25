@@ -77,12 +77,13 @@
       words.onend = words.onerror = () => { if (mine === words) mine = null; };
       voice.speak(words);
     }
+    const hush = () => { if (mine) voice.cancel(); mine = null; }; // only its own words: the voice is shared with the lesson
     const showSound = () => { soundButton.textContent = sound ? "Turn sound off" : "Turn sound on"; };
     soundButton.type = "button"; soundButton.hidden = true; showSound();
     soundButton.addEventListener("click", () => {
       sound = !sound; playing = true; showSound();
       try { localStorage.setItem(SOUND_KEY, sound ? "on" : "off"); } catch (e) { /* storage off: this visit only */ }
-      if (sound) { if (line) speak(line); } else voice.cancel();
+      if (sound) { if (line) speak(line); } else hush();
     });
     const haveVoice = () => { if (voice && voice.getVoices().length) soundButton.hidden = false; };
     haveVoice(); if (voice) voice.addEventListener("voiceschanged", haveVoice); // some browsers load voices late
@@ -217,8 +218,8 @@
     if (kept) { pick.hidden = true; arrive(); } else chooseCharacter();
     if (still()) draw(); else requestAnimationFrame(tick);
     return {
-      stop() { alive = false; queue = []; if (voice) { voice.removeEventListener("voiceschanged", haveVoice); if (mine) voice.cancel(); } },
-      quiet() { playing = false; }, // the lesson is being read aloud: silent until they press something here
+      stop() { alive = false; queue = []; if (voice) { voice.removeEventListener("voiceschanged", haveVoice); hush(); } },
+      quiet() { playing = false; mine = null; }, // the lesson is being read aloud: silent until they press something here
       lessonReady(open) { toLesson.hidden = false; toLesson.onclick = open; },
     };
   }
