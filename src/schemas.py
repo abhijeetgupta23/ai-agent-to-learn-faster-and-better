@@ -1251,6 +1251,36 @@ class Play(_Strict):
         return self
 
 
+class BeatPlan(_Strict):
+    """One scene before it is written: the question, and what has to be seen after each kind of choice."""
+
+    question: _line(200)
+    after_right: _line(300)
+    after_wrong: _line(300)
+
+
+class PlayPlan(_Strict):
+    """What a game is about, settled before anyone draws it."""
+
+    idea: _line(250)
+    real_thing: _line(250)
+    usual_mistake: _line(250)
+    beats: list[BeatPlan] = Field(min_length=2, max_length=3)
+
+
+class PlayProblem(_Strict):
+    """Something a reviewer saw in a finished game."""
+
+    beat: int = Field(ge=1, le=3)
+    problem: _line(400)
+    fix: _line(400)
+    misleads: bool  # a learner would come away with something false
+
+
+class PlayReview(_Strict):
+    problems: list[PlayProblem] = Field(max_length=6)
+
+
 class PlainPlay(Play):
     """The last try at a game: two scenes that move alike beat no game at all."""
 

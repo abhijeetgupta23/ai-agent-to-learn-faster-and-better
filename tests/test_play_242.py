@@ -40,6 +40,7 @@ from src.schemas import (
     stage_change,
 )
 from src.tools import play as play_tool
+from src.tools import play_review
 
 ROOT = Path(__file__).resolve().parents[1]
 VISUAL = ROOT / "docs" / "visual"
@@ -266,14 +267,13 @@ def test_two_ends_the_page_draws_alike_count_as_no_change(part, one, two):
 @pytest.mark.parametrize("gap, seen", [(5, False), (60, True)])
 def test_a_connector_counts_only_when_the_page_has_room_to_draw_it(shape, gap, seen):
     """Codex, PR 243: an arrow between two touching circles is never drawn, yet its thickness counted."""
-    from evals import play_eval
     stage = DrawnStage(kind="drawn", idea="x", effect="p", parts=[
         {"id": "a", "shape": "circle", "x": 20, "w": 20, "h": 20}, {"id": "b", "shape": "circle", "x": 20 + gap, "w": 20, "h": 20},
         {"id": "p", "shape": shape, "label": "p", "ends": ["a", "b"], "thick": 4}])
     ends = [DrawnState(moves=[{"part": "p", "thick": t}]) for t in (0, 8)]
     a, b = (drawn_after(stage, e) for e in ends)
     assert (_drawn_change(a, b, only="p") >= 1) is seen and (_drawn_change(a, b) > 0) is seen
-    assert (play_eval.drawing(a.values()) != play_eval.drawing(b.values())) is seen  # what the blind judge is told follows the page too
+    assert (play_review.drawing(a.values()) != play_review.drawing(b.values())) is seen  # what the blind judge is told follows the page too
     one, two = play_js(f"[{', '.join(f'Stages.draw({stage.model_dump_json()}, {{moves: []}}, {e.model_dump_json()}, 1, {{mute: true}})' for e in ends)}]")
     assert (one != two) is seen
 
@@ -407,7 +407,7 @@ def teach(monkeypatch):
             if lesson_error:
                 raise lesson_error
             return ReadingArtifact(title="T", body="B", key_takeaways=[])
-        monkeypatch.setattr(autonomous, "write_play", write or slow)
+        monkeypatch.setattr(autonomous, "make_play", write or slow)
         monkeypatch.setattr(autonomous, "generate_artifact", lesson)
         monkeypatch.setattr("src.tools.charts.chart_data_url", lambda *a, **k: None)
         events, state = [], {"learner": LEARNER, "graph": GRAPH}
@@ -455,7 +455,9 @@ def test_a_failed_lesson_still_reports_its_own_error(teach):
 
 def test_a_game_that_outlives_its_turn_is_charged_to_the_session_and_given_up(teach, monkeypatch):
     monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.05)
-    worst = cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)
+    model, usage = play_review.worst_step()
+    worst = cost.usd_for(usage, model)
+    assert worst >= cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)
     with cost.meter() as meter:
         events = teach(play_wait=0.4)
         charged = meter.total_usd  # what the session is told when its turn closes
@@ -556,7 +558,7 @@ def test_the_page_plays_the_event_and_loads_the_files_in_order():
 # ---- the eval ----
 def test_the_eval_reports_a_dropped_game_instead_of_a_score(monkeypatch):
     from evals import play_eval
-    monkeypatch.setattr(play_tool, "write_play", lambda *a: None)
+    monkeypatch.setattr(play_review, "make_play", lambda *a: None)
     row = play_eval.run_topic("attention")
     assert row["score"] is None
     assert "| attention | dropped |" in play_eval.table([row])

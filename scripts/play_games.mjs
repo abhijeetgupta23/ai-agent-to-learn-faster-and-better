@@ -169,7 +169,7 @@ const table = ["| Topic | Game | Stages | Game after | Lesson after | Lesson cos
   ...rows.map((r) => `| ${r.topic} | ${r.play ? r.play.title : "none"} | ${r.play ? r.play.beats.map((b) => b.stage.kind).join(", ") : "–"} | ${or(r.game)} | ${or(r.lesson)} | ${or(r.cost, "$")} | ${r.problems.length} |`)].join("\n");
 for (const r of rows) {
   if (r.play && !r.topic.startsWith("saved:")) console.log(`GAME ${r.topic} ${JSON.stringify(r.play)}`);
-  if (r.play && r.why) console.log(`NOTE ${r.topic}: this game was a second try: ${r.why}`);
+  if (r.play && r.why) console.log(`NOTE ${r.topic}: before this game was shown: ${r.why}`);
   r.problems.forEach((p) => console.log(`PROBLEM ${r.topic}: ${p}`));
 }
 console.log("\n" + table);

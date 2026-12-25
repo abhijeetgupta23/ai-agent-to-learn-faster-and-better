@@ -36,8 +36,8 @@ from src.schemas import (
     WorkflowStep,
     movement,
 )
-import src.tools.play as play_tool
-from src.tools import diagnose_learner, generate_artifact, plan_workflow, update_learner_model, write_play
+import src.tools.play_review as play_review
+from src.tools import diagnose_learner, generate_artifact, make_play, plan_workflow, update_learner_model
 
 log = logging.getLogger(__name__)
 
@@ -242,7 +242,7 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
 
     def work():
         _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream
-        play = write_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why)
+        play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why)
         if play is not None and not stop.is_set():
             state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
             emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"),
@@ -257,7 +257,7 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
         thread.join(wait)
         if thread.is_alive():
             stop.set()
-            cost.reserve(play_tool.PLAY_MODEL, play_tool.WORST_USAGE)
+            cost.reserve(*play_review.worst_step())
             log.warning("no game for this lesson: not ready %s s after it", wait)
             emit("no_play", {"step_number": step.step_number, "why": [*why, f"not ready {wait} s after the lesson"]})
 
