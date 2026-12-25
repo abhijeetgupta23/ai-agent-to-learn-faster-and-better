@@ -187,7 +187,7 @@
     svg.setAttribute("viewBox", big ? "270 6 700 440" : "108 12 980 412");
     const refund = bot.arm > -20 && bot.arm < 12;
     const values = { eye: hatch ? EYE.off : eye, arm: n1(bot.arm), rh: `rotate(${n1(bot.tilt)} 562 214)`, rv: `translate(${n1(bot.shake)} 0)`,
-      till, tillc: "#FFFFFF", lost: takesMoney ? "Let through by mistake: $" + lostSoFar().toLocaleString("en-US") : "Ask about your order",
+      till: escape(till), tillc: "#FFFFFF", lost: takesMoney ? "Let through by mistake: $" + lostSoFar().toLocaleString("en-US") : "Ask about your order",
       s0: ART.sign, s1: refund ? ART.signon : ART.sign, t0: "#F3EDE1", t1: refund ? "#1C2523" : "#F3EDE1" };
     let o = ART.scene + `<rect x="799" width="301" height="401" fill="${ART.wall}"/><rect x="799" y="400" width="301" height="60" fill="${ART.floor}"/><path d="M980 400V118H1080V400" fill="${ART.wall2}"/><circle cx="996" cy="268" r="5" fill="${ART.shell2}"/>`;
     if (!big) o += `<rect x="848" y="26" width="232" height="52" fill="${ART.signon}"/><text x="964" y="60" text-anchor="middle" font-size="24" font-weight="700" fill="#1C2523">${owner.name.trim() ? escape(owner.name.trim()) + "’s shop" : "Your shop"}</text>`;

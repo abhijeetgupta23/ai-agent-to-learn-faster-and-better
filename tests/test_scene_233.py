@@ -9,7 +9,7 @@ import pytest
 import src.server.app as app_mod
 from src.course import CourseError, load_course
 from test_course_door_130 import client, hdr, make_session, _env  # noqa: F401  (the fixture stubs the runner)
-from test_judge_gate_189_page import node
+from test_judge_gate_189_page import PASSING, node
 from test_shop_232 import DID_NOT, in_shop, shop_js
 
 SAMPLE = Path(__file__).resolve().parents[1] / "courses" / "support_bot"
@@ -99,3 +99,20 @@ def test_words_from_a_course_are_shown_as_plain_text():
     return Shop.bubbleFor(["<b>hi</b>", "<i>x</i>"]);
     """, view=view)
     assert "<b>" not in drawn and "<i>" not in drawn and "&lt;b&gt;" in drawn
+
+
+@node
+def test_the_tills_words_are_shown_as_plain_text():  # Codex, PR 241
+    cast = [{**c, "till": "<b>gone</b>"} for c in ORDER["scene"]["cast"]]
+    view = {**VIEW, "milestones": [{**ORDER, "scene": {"place": "shop", "cast": cast}}]}
+    passed = {**PASSING, "tests_passed": 3, "tests_total": 3,
+              "result": {**(PASSING.get("result") or {}), "failures": []}}
+    seen = in_shop("""
+    await page.open(); await page.click("run");
+    for (let i = 0; i < 400 && !page.shown("shop-choices"); i++) await page.tick();
+    page.byId("shop-choices").querySelectorAll("button")[0].click();
+    let drawn = "";
+    for (let i = 0; i < 400 && !drawn.includes("gone"); i++) { await page.tick(); drawn = page.byId("shop-stage").textContent; }
+    return drawn;
+    """, view=view, run=passed)
+    assert "&lt;b&gt;gone" in seen
