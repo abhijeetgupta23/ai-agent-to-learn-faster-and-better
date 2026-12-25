@@ -984,12 +984,13 @@ def _drawn_change(a: dict[str, DrawnPart], b: dict[str, DrawnPart], only: str | 
     return total
 
 
-def _check_busy(moves: list[DrawnMove], when: str) -> None:
+def _check_busy(moves: list[DrawnMove], when: str) -> list[str]:
     """Nobody can follow a crowd: at most four parts move at the same moment."""
     for m in moves:
         together = {o.part for o in moves if o.at <= m.at < o.at + o.lasts}
         if len(together) > 4:
-            raise ValueError(f"{len(together)} parts move at once {when}: at most 4, one of them leading")
+            return [f"{len(together)} parts move at once {when}: at most 4, one of them leading"]
+    return []
 
 
 def _box(p: DrawnPart) -> tuple[float, float, float, float]:
@@ -1010,22 +1011,55 @@ def _turned(p: DrawnPart, x0: float, y0: float, x1: float, y1: float) -> tuple[f
     return p.x + min(xs), p.y + min(ys), p.x + max(xs), p.y + max(ys)
 
 
-def _check_drawn(parts: dict[str, DrawnPart], when: str) -> None:
-    """Nothing visible off the edge, and no words on top of other words."""
+_SLIP = 15  # how far off the edge a part may end and still be moved back: a slip, not another place
+
+
+def _pull_in(p: DrawnPart) -> tuple[float, float]:
+    """How far to move a part so that it is inside the picture. (0, 0) when it is, or when moving can't help."""
+    if p.show < 0.2 or p.ends is not None:
+        return 0, 0
+    x0, y0, x1, y1 = _box(p)
+    if x1 - x0 > DRAWN_W + 6 or y1 - y0 > DRAWN_H + 6:
+        return 0, 0
+    # Up to 3 over the edge is allowed; the slack keeps rounding from leaving a part just outside.
+    dx = -2.9 - x0 if x0 < -3 else DRAWN_W + 2.9 - x1 if x1 > DRAWN_W + 3 else 0
+    dy = -2.9 - y0 if y0 < -3 else DRAWN_H + 2.9 - y1 if y1 > DRAWN_H + 3 else 0
+    return (dx, dy) if max(abs(dx), abs(dy)) <= _SLIP else (0, 0)
+
+
+def _keep_inside(stage: DrawnStage, states: list[DrawnState]) -> None:
+    """Move parts that start or end a little off the edge back inside, in the drawing itself."""
+    for p in stage.parts:
+        dx, dy = _pull_in(p)
+        p.x, p.y = p.x + dx, p.y + dy
+    for state in states:
+        for name, end in drawn_after(stage, state).items():
+            dx, dy = _pull_in(end)
+            last = next((m for m in reversed(sorted(state.moves, key=lambda m: m.at)) if m.part == name), None)  # the one that decides
+            if last is not None and dx:
+                last.x = end.x + dx
+            if last is not None and dy:
+                last.y = end.y + dy
+
+
+def _check_drawn(parts: dict[str, DrawnPart], when: str) -> list[str]:
+    """What is wrong with a picture: something visible off the edge, or words on top of other words."""
+    wrong = []
     seen = [p for p in parts.values() if p.show >= 0.2 and p.ends is None]
     for p in seen:
         x0, y0, x1, y1 = _box(p)
         if x0 < -3 or x1 > DRAWN_W + 3 or y0 < -3 or y1 > DRAWN_H + 3:
-            raise ValueError(f"{p.id} is off the edge {when}: keep it inside 0-{DRAWN_W} by 0-{DRAWN_H}, or set show to 0")
+            wrong.append(f"{p.id} is off the edge {when}: keep it inside 0-{DRAWN_W} by 0-{DRAWN_H}, or set show to 0")
     solid = ("circle", "box", "card", "polygon")
     for i, p in enumerate(seen):
         if not p.label or p.shape == "person":
             continue
         for j, q in enumerate(seen):
             if q.label and j > i and q.shape != "person" and _overlap(_words(p), _words(q)):
-                raise ValueError(f"the words of {p.id} and {q.id} cover each other {when}")
-            if j > i and q.shape in solid and _overlap(_words(p), _box(q)):
-                raise ValueError(f"{q.id} covers the words of {p.id} {when}: move one of them, or set show to 0")
+                wrong.append(f"the words of {p.id} and {q.id} cover each other {when}")
+            elif j > i and q.shape in solid and _overlap(_words(p), _box(q)):
+                wrong.append(f"{q.id} covers the words of {p.id} {when}: move one of them, or set show to 0")
+    return wrong
 
 
 def _words(p: DrawnPart) -> tuple[float, float, float, float]:
@@ -1108,7 +1142,7 @@ def _check_state(stage: Stage, state: StageState) -> None:
 class PlayOption(_Strict):
     """One thing the learner can do, and what it causes."""
 
-    text: _line(36)
+    text: _line(48)
     right: bool
     after: StageState  # the stage once this choice has played out
     happens: _line(170)
@@ -1144,37 +1178,42 @@ class PlayBeat(_Strict):
         start = getattr(stage, "start", None)
         for state in ([start] if start is not None else []) + [o.after for o in self.options]:
             _check_state(stage, state)
+        wrong = []
         for o in self.options:
             if kind == "piles" and [sum(c) for c in zip(*o.after)] != [sum(c) for c in zip(*start)]:
-                raise ValueError("things only move between piles: each kind's total must stay the same")
+                wrong.append("things only move between piles: each kind's total must stay the same")
             if start is not None and stage_change(start, o.after) < max(1, _VISIBLE[kind] // 2):
-                raise ValueError(f"choosing {o.text!r} changes nothing the learner can see")
+                wrong.append(f"choosing {o.text!r} changes nothing the learner can see")
             if kind == "bridge" and o.right != all(o.after):
-                raise ValueError("the right option lays every step, a wrong one leaves a gap")
+                wrong.append("the right option lays every step, a wrong one leaves a gap")
         for i, o in enumerate(self.options):
             for other in self.options[i + 1:]:
                 if stage_change(o.after, other.after) < _VISIBLE[kind]:
-                    raise ValueError(f"{o.text!r} and {other.text!r} look the same once the words are hidden")
+                    wrong.append(f"{o.text!r} and {other.text!r} look the same once the words are hidden")
+        if wrong:
+            raise ValueError("; ".join(dict.fromkeys(wrong)))
         return self
 
     def _the_drawing_shows(self) -> "PlayBeat":
         first, effect = {p.id: p for p in self.stage.parts}, self.stage.effect
-        _check_drawn(first, "at the start")
-        ends = []
+        if any(not isinstance(o.after, DrawnState) for o in self.options):
+            raise ValueError("a drawn stage needs moves in 'after'")
+        _keep_inside(self.stage, [o.after for o in self.options])
+        wrong, ends = _check_drawn(first, "at the start"), []  # every problem at once: the model gets one repair
         for o in self.options:
-            if not isinstance(o.after, DrawnState):
-                raise ValueError("a drawn stage needs moves in 'after'")
             end = drawn_after(self.stage, o.after)
-            _check_drawn(end, f"after {o.text!r}")
-            _check_busy(o.after.moves, f"after {o.text!r}")
+            wrong += _check_drawn(end, f"after {o.text!r}")
+            wrong += _check_busy(o.after.moves, f"after {o.text!r}")
             if _drawn_change(first, end) < 1:
-                raise ValueError(f"choosing {o.text!r} changes nothing the learner can see")
+                wrong.append(f"choosing {o.text!r} changes nothing the learner can see")
             for text, other in ends:
                 if _drawn_change(end, other) < 1.5:
-                    raise ValueError(f"{o.text!r} and {text!r} look the same once words and colours are hidden")
-                if _drawn_change(end, other, only=effect) < 1:
-                    raise ValueError(f"{effect} ends the same after {o.text!r} and {text!r}: the choice must show on it")
+                    wrong.append(f"{o.text!r} and {text!r} look the same once words and colours are hidden")
+                elif _drawn_change(end, other, only=effect) < 1:
+                    wrong.append(f"{effect} ends the same after {o.text!r} and {text!r}: the choice must show on it")
             ends.append((o.text, end))
+        if wrong:
+            raise ValueError("; ".join(dict.fromkeys(wrong)))
         return self
 
 

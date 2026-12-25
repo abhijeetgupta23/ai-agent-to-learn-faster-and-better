@@ -4,7 +4,6 @@ Offline: the model is faked. `docs/visual/play.js` runs in Node for its rules.
 """
 
 import copy
-import contextlib
 import json
 import re
 import subprocess
@@ -209,7 +208,7 @@ def moves(option):
     (lambda s, o: s["parts"].append({"id": "l", "shape": "arrow"}), "needs the two parts"),
     (lambda s, o: s["parts"][-1].update(shape="script"), "shape"),
     (lambda s, o: s["parts"][-1].update(color="url(x)"), "color"),
-    (lambda s, o: s["parts"][-1].update(x=108), "off the edge"),
+    (lambda s, o: s["parts"][-1].update(x=119), "off the edge"),
     (lambda s, o: moves(o[0]).append({"part": "model", "at": 0.9, "x": 118}), "off the edge"),
     (lambda s, o: moves(o[0]).append({"part": "moon", "x": 3}), "not a part"),
     (lambda s, o: o[0].update(after=o[1]["after"]), "look the same"),
@@ -290,19 +289,14 @@ def test_the_last_of_a_repeated_part_arrives_before_the_clock_stops(at, lasts, s
 def test_a_turned_part_has_to_fit_the_picture_too(turn, fits):
     """Codex, PR 243: a long box turned on its end was measured as if it still lay flat."""
     parts = {"p": DrawnPart(id="p", shape="box", x=50, y=30, w=80, h=8, turn=turn)}
-    if fits:
-        _check_drawn(parts, "at the end")
-    else:
-        with pytest.raises(ValueError, match="off the edge"):
-            _check_drawn(parts, "at the end")
+    assert ("off the edge" in " ".join(_check_drawn(parts, "at the end"))) is not fits
 
 
 @pytest.mark.parametrize("turn, clash", [(0, False), (90, True)])
 def test_words_turn_with_their_part(turn, clash):
     parts = {"p": DrawnPart(id="p", shape="box", x=50, y=30, w=40, h=8, turn=turn, label="twenty words"),
              "q": DrawnPart(id="q", shape="box", x=50, y=40, w=20, h=5)}
-    with pytest.raises(ValueError, match="covers the words") if clash else contextlib.nullcontext():
-        _check_drawn(parts, "at the end")
+    assert ("covers the words" in " ".join(_check_drawn(parts, "at the end"))) is clash
 
 
 def test_the_example_in_the_prompt_passes_our_own_checks():
@@ -708,3 +702,38 @@ def test_the_effort_goes_in_the_request_where_the_api_reads_it(monkeypatch):
     with pytest.raises(RuntimeError, match="sent"):
         llm._generate(model="claude-haiku-5-5", max_tokens=9, system="s", user="u", effort="low")
     assert asked["output_config"] == {"effort": "low"} and asked["thinking"]["type"] == "adaptive"
+
+
+# ---- small slips are put right (#256) ----
+def test_a_part_a_little_off_the_edge_is_moved_back_inside():
+    def slip(stage, options):
+        stage["parts"][-1].update(x=108)
+        moves(options[0]).append({"part": "model", "at": 0.9, "lasts": 0.1, "x": 66, "y": 66})
+    b = PlayBeat.model_validate(drawing(slip))
+    assert not _check_drawn({p.id: p for p in b.stage.parts}, "at the start")
+    model = drawn_after(b.stage, b.options[0].after)["model"]
+    assert model.x == 66 and 58 <= model.y <= 60.5  # only the side that slipped is moved, and only just
+    again = PlayBeat.model_validate_json(b.model_dump_json())
+    assert again == b  # what the page gets is what was checked
+
+
+def test_a_part_too_big_for_the_picture_is_still_refused():
+    with pytest.raises(ValidationError, match="off the edge"):
+        PlayBeat.model_validate(drawing(lambda s, o: s["parts"][-1].update(shape="box", w=100, h=60, turn=45)))
+
+
+def test_every_problem_of_a_picture_is_reported_at_once():
+    def change(s, o):
+        s["parts"].extend({"id": i, "shape": "text", "x": 50, "y": 10, "label": "words here"} for i in "ab")
+        o[0]["after"].update(moves=[{"part": "model", "color": "red"}])
+    with pytest.raises(ValidationError) as e:
+        PlayBeat.model_validate(drawing(change))
+    assert "the words of a and b cover" in str(e.value) and "changes nothing" in str(e.value)
+
+
+def test_a_refusal_is_one_short_line_that_names_the_place(monkeypatch):
+    bad = json.dumps(broken(lambda s: s["beats"][0]["options"][1].update(text="x" * 49)))
+    monkeypatch.setattr(llm, "_traced", lambda *a, **kw: (bad, "", {"input_tokens": 1, "output_tokens": 1}))
+    why = []
+    assert play_tool.write_play(STEP, CONCEPT, LEARNER, why=why) is None
+    assert why == ["refused: beats.0.options.1.text: String should have at most 48 characters"] * 2
