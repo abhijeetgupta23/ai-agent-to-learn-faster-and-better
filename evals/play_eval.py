@@ -14,7 +14,6 @@ The same test runs on a hand-written game with its end pictures swapped: a test 
 from __future__ import annotations
 
 import argparse
-import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -23,9 +22,11 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 import src.tools.play as play_tool
+import src.tools.play_review as review_tool
 from src.harness import cost
 from src.llm import JUDGE_MODEL, complete_json
-from src.schemas import ConceptNode, DrawnState, LearnerModel, Modality, Play, PlayBeat, WorkflowStep, drawn_after, joined, movement
+from src.schemas import ConceptNode, LearnerModel, Modality, Play, WorkflowStep, movement
+from src.tools.play_review import picture, stage_words
 
 SCENES = Path(__file__).parent / "golden" / "scenes"
 LESSONS = {
@@ -74,32 +75,6 @@ class BlindGuess(BaseModel):
     outcomes: list[int]  # for each choice in order, the number of the end picture it caused
 
 
-def picture(beat: PlayBeat, state) -> str:
-    """What the learner sees at that moment, as data, without the agent's own plan, ids or colours' meaning."""
-    if not isinstance(state, DrawnState):
-        return json.dumps(state if isinstance(state, list) else state.model_dump())
-    return drawing(drawn_after(beat.stage, state).values())
-
-
-def drawing(parts) -> str:
-    """Every part the page would draw, and nothing it would leave out."""
-    by_id, seen = {p.id: p for p in parts}, []
-    for p in by_id.values():
-        if p.show < 0.2:
-            continue
-        if p.ends is None:
-            text = f"{p.color} {p.shape} {p.label!r} at {p.x:g},{p.y:g} size {p.w:g}x{p.h:g} turned {p.turn:g}"
-            text += f" through {', '.join(f'{p.x + x:g},{p.y + y:g}' for x, y in p.points)}" if p.points else ""
-            text += f" repeated in {p.rows} rows of {p.cols}" if p.rows * p.cols > 1 else ""
-        elif (line := joined(p, by_id)) is not None:
-            (x0, y0), (x1, y1) = line
-            text = f"{p.color} {p.shape} from {x0:.0f},{y0:.0f} to {x1:.0f},{y1:.0f} thickness {p.thick:g}"
-        else:
-            continue
-        seen.append(text + (f" {p.show:.0%} solid" if p.show < 1 else "") + (f" looks {p.mood}" if p.shape == "person" else ""))
-    return "; ".join(seen)
-
-
 def swapped(play: Play) -> Play:
     """The same game with the wrong picture after each choice. Nobody should be able to match it."""
     trap = play.model_copy(deep=True)
@@ -122,11 +97,9 @@ def blind_match(play: Play) -> tuple[int, int]:
         n = len(beat.options)
         shown = [(j + 1 + i) % n for j in range(n)]  # another order in each beat
         pictures = [picture(beat, beat.options[j].after) for j in shown]
-        stage = (f"drawn, 100 wide and 60 high, 0,0 at the top left: {drawing(beat.stage.parts)}"
-                 if beat.stage.kind == "drawn" else beat.stage.model_dump_json())
         guess = complete_json(
             "Match each choice in a small learning game to the end picture it caused. Pictures are given as data.",
-            f"Situation: {beat.situation}\nStage: {stage}\n"
+            f"Situation: {beat.situation}\nStage: {stage_words(beat)}\n"
             + "\n".join(f"Choice {j}: {o.text}" for j, o in enumerate(beat.options)) + "\n"
             + "\n".join(f"Picture {j}: {p}" for j, p in enumerate(pictures)),
             BlindGuess, label="judge:play_blind", model=JUDGE_MODEL, max_tokens=3000).outcomes
@@ -150,7 +123,7 @@ def run_topic(topic: str) -> dict:
                         pedagogy_principle="worked_example")
     started = time.perf_counter()
     with cost.meter() as meter:
-        play = play_tool.write_play(step, concept, LearnerModel(user_id="eval", domain_id="eval"))
+        play = review_tool.make_play(step, concept, LearnerModel(user_id="eval", domain_id="eval"))
     row = {"topic": topic, "seconds": time.perf_counter() - started, "usd": meter.total_usd,
            "calls": meter.n_calls, "play": play, "score": None, "blind": None}
     if play is not None:

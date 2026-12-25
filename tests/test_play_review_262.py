@@ -1,0 +1,116 @@
+"""A game is planned first, and a second model reviews its pictures (#262)."""
+
+import json
+import threading
+from pathlib import Path
+
+import pytest
+
+from src import llm
+from src.harness import cost
+from src.schemas import ConceptNode, LearnerModel, Modality, Play, PlayPlan, PlayReview, WorkflowStep
+from src.tools import play as play_tool
+from src.tools import play_review
+
+SCENES = Path(__file__).resolve().parents[1] / "evals" / "golden" / "scenes"
+GAME = json.loads((SCENES / "training.json").read_text(encoding="utf-8"))
+STEP = WorkflowStep(step_number=1, concept_id="c", modality=Modality.READING, objective="Choose a step size",
+                    pedagogy_principle="worked_example")
+CONCEPT = ConceptNode(concept_id="c", name="Learning rate", description="How big each change is.", difficulty=2)
+LEARNER = LearnerModel(user_id="u", domain_id="d")
+PLAN = {"idea": "When the step is too big, the model jumps past the best spot, because it can't land in the gap.",
+        "real_thing": "The model's error graph", "usual_mistake": "Keeping the first step size",
+        "beats": [{"question": "How big a step?", "after_right": "The dot settles low", "after_wrong": "The dot jumps up"}] * 2}
+FALSE = {"beat": 1, "problem": "Three blocks are shown for 15 letters.", "fix": "Show 15 small blocks.", "misleads": True}
+
+
+@pytest.fixture
+def make(monkeypatch):
+    """Runs make_play with a scripted answer, or error, for each step. Returns the game, the steps and the reasons."""
+    def go(stop=None, **answers):
+        steps, why = [], []
+        script = {"plan:play": PLAN, "generate:play": GAME, "review:play": {"problems": []},
+                  "generate:play_fixed": {**GAME, "title": "You fixed it"}, **{k.replace("__", ":"): v for k, v in answers.items()}}
+
+        def fake(system, user, schema, *, label, **kw):
+            steps.append({"label": label, "system": system, "user": user, "schema": schema, **kw})
+            answer = script[label]
+            if callable(answer):
+                answer = answer()
+            if isinstance(answer, Exception):
+                raise answer
+            return schema.model_validate(answer)
+        monkeypatch.setattr(play_review, "complete_json", fake)
+        monkeypatch.setattr(play_tool, "complete_json", fake)
+        return play_review.make_play(STEP, CONCEPT, LEARNER, "SOURCE-TEXT", (), stop, why), steps, why
+    return go
+
+
+def labels(steps):
+    return [s["label"] for s in steps]
+
+
+def test_a_game_is_planned_written_then_reviewed_by_another_model(make):
+    game, steps, why = make()
+    assert game.title == GAME["title"] and why == []
+    assert labels(steps) == ["plan:play", "generate:play", "review:play"]
+    assert [s["schema"] for s in steps] == [PlayPlan, Play, PlayReview]
+    assert PLAN["idea"] in steps[1]["user"]  # the writer works from the plan
+    assert steps[2]["model"] == llm.JUDGE_MODEL != steps[1]["model"]
+    assert all("SOURCE-TEXT" in s["user"] for s in steps)
+
+
+def test_the_reviewer_reads_every_picture_with_the_words_beside_it():
+    game = Play.model_validate(GAME)
+    text = play_review.shown(game)
+    for i, beat in enumerate(game.beats, 1):
+        assert f"SCENE {i}" in text and beat.situation in text
+        for o in beat.options:
+            assert o.happens in text and play_review.picture(beat, o.after) in text
+    drawn = game.beats[0].stage
+    assert drawn.kind == "drawn" and drawn.idea not in text  # the writer's own plan would tell the reviewer what to see
+
+
+def test_what_the_reviewer_finds_goes_back_to_the_writer_once(make):
+    game, steps, why = make(review__play={"problems": [FALSE]})
+    assert game.title == "You fixed it"
+    assert labels(steps) == ["plan:play", "generate:play", "review:play", "generate:play_fixed"]
+    assert FALSE["problem"] in steps[-1]["user"] and FALSE["fix"] in steps[-1]["user"] and GAME["title"] in steps[-1]["user"]
+    assert why == [f"fixed after a review: scene 1 (misleads): {FALSE['problem']}"]
+
+
+@pytest.mark.parametrize("misleads, kept", [(True, False), (False, True)])
+def test_only_a_false_picture_that_cannot_be_fixed_costs_the_game(make, misleads, kept):
+    game, _, why = make(review__play={"problems": [{**FALSE, "misleads": misleads}]}, generate__play_fixed=ValueError("refused"))
+    assert (game is not None) is kept
+    assert "not fixed" in why[0] and FALSE["problem"] in why[0]
+
+
+@pytest.mark.parametrize("step", ["plan__play", "review__play"])
+def test_a_plan_or_review_that_fails_never_costs_the_game(make, step):
+    game, _, why = make(**{step: RuntimeError("secret detail")})
+    assert game.title == GAME["title"]
+    assert "secret" not in " ".join(why)
+
+
+def test_a_problem_in_a_scene_that_does_not_exist_is_ignored(make):
+    _, steps, _ = make(review__play={"problems": [{**FALSE, "beat": 3}]})
+    assert "generate:play_fixed" not in labels(steps)
+
+
+@pytest.mark.parametrize("ends_in, last", [("plan__play", "plan:play"), ("generate__play", "generate:play"), ("review__play", "review:play")])
+def test_no_new_step_starts_once_the_lesson_stopped_waiting(make, ends_in, last):
+    stop = threading.Event()
+    answer = {"plan__play": PLAN, "generate__play": GAME, "review__play": {"problems": [FALSE]}}[ends_in]
+
+    def then_stop():
+        stop.set()
+        return answer
+    _, steps, _ = make(stop=stop, **{ends_in: then_stop})
+    assert labels(steps)[-1] == last
+
+
+def test_a_late_game_is_charged_for_its_dearest_step():
+    model, usage = play_review.worst_step()
+    assert cost.usd_for(usage, model) == max(cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL),
+                                             cost.usd_for(play_review.WORST_REVIEW, llm.JUDGE_MODEL))

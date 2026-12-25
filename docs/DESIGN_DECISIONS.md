@@ -390,3 +390,9 @@ How to use it:
 - replaces: nothing; narrows the "one bridge and one gate" rule of story #252 to the first try
 - affects: `src/schemas.py`, `src/tools/play.py`, `docs/visual/play-stages.js`
 - why: In plain words: the maths lesson got no game because its last try used the gate twice. Two scenes that move alike are dull, but no game is worse, so only the first try is refused for it. And when a shape slides over a word that stands outside its own shape, the page now draws the word on top, with its dark outline, instead of the whole drawing being refused.
+
+## D-064 · A game is planned first, and a second model looks at its pictures
+- date: 2026-12-25 · status: active · source: owner ("Does our ai need a better planning step? And some self reflectuon?"), story #262
+- replaces: nothing; extends D-058
+- affects: `src/tools/play_review.py`, `src/tools/play.py`, `src/schemas.py`, `src/agent/autonomous.py`
+- why: In plain words: code can see that two words overlap, but not that "one letter at a time" shows three big blocks. So the game is planned first: the idea, the real thing, the usual mistake, and what must be seen after each choice. Then a model that didn't write it reads each picture with the words beside it, and the writer gets one round of fixes. We chose another model over asking the writer to think again, because a review of the research (arXiv 2406.01297) found that models rarely correct themselves without outside feedback. A picture that would teach something false is not shown if it can't be fixed. A plan or review that fails never costs the lesson its game.

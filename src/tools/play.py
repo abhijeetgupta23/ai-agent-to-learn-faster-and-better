@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from src.harness.retry import ExternalCallError, refusal
 from src.llm import complete_json
-from src.schemas import ConceptNode, LearnerModel, PlainPlay, Play, WorkflowStep
+from src.schemas import ConceptNode, LearnerModel, PlainPlay, Play, PlayPlan, WorkflowStep
 
 log = logging.getLogger(__name__)
 
@@ -161,21 +161,30 @@ def _short(e: ValueError) -> str:
     return " | ".join(found)[:500]
 
 
+def brief(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, source_context: str | None = None) -> str:
+    """The lesson a game is for, as the model reads it."""
+    text = (f"Lesson: {concept.name}\nWhat it is about: {concept.description}\n"
+            f"What the learner should be able to do after it: {step.objective}\n"
+            f"Learner level, 1 new to 5 expert: {learner.difficulty_level}\n")
+    if source_context:
+        text += f"\nLESSON MATERIAL:\n---\n{source_context[:SOURCE_CHARS]}\n---\n"
+    return text
+
+
 def write_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
                source_context: str | None = None, seen: tuple[str, ...] = (),
-               stop: threading.Event | None = None, why: list[str] | None = None) -> Play | None:
+               stop: threading.Event | None = None, why: list[str] | None = None,
+               plan: PlayPlan | None = None) -> Play | None:
     """The game for this lesson, or None. A bad one is repaired once (complete_json); then the model gets
     one fresh try with the ready-made stages only, because a drawing of its own is what usually fails. No new try starts once `stop` is set.
     `why` collects a short reason for each try that gave no game."""
     why = [] if why is None else why
-    user = (f"Lesson: {concept.name}\nWhat it is about: {concept.description}\n"
-            f"What the learner should be able to do after it: {step.objective}\n"
-            f"Learner level, 1 new to 5 expert: {learner.difficulty_level}\n")
+    user = brief(step, concept, learner, source_context)
+    if plan is not None:
+        user += f"\nThe plan for this game. Follow it, and make each picture show exactly what it says:\n{plan.model_dump_json(indent=1)}\n"
     if seen:
         user += (f"The learner's last game moved like this: {'; '.join(seen)}. If this lesson's idea "
                  "is a different kind of change, it must move differently.\n")
-    if source_context:
-        user += f"\nLESSON MATERIAL:\n---\n{source_context[:SOURCE_CHARS]}\n---\n"
     for label, extra, form in (("generate:play", "", Play), ("generate:play_simple", NO_DRAWING, PlainPlay)):
         if stop is not None and stop.is_set():
             return None
