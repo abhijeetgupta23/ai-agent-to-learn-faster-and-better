@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from src.harness.retry import ExternalCallError, refusal
 from src.llm import complete_json
-from src.schemas import ConceptNode, LearnerModel, Play, WorkflowStep
+from src.schemas import ConceptNode, LearnerModel, PlainPlay, Play, WorkflowStep
 
 log = logging.getLogger(__name__)
 
@@ -176,11 +176,11 @@ def write_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
                  "is a different kind of change, it must move differently.\n")
     if source_context:
         user += f"\nLESSON MATERIAL:\n---\n{source_context[:SOURCE_CHARS]}\n---\n"
-    for label, extra in (("generate:play", ""), ("generate:play_simple", NO_DRAWING)):
+    for label, extra, form in (("generate:play", "", Play), ("generate:play_simple", NO_DRAWING, PlainPlay)):
         if stop is not None and stop.is_set():
             return None
         try:
-            return complete_json(PLAY_SYSTEM, user + extra, Play, label=label, model=PLAY_MODEL, max_tokens=MAX_TOKENS, effort=EFFORT)
+            return complete_json(PLAY_SYSTEM, user + extra, form, label=label, model=PLAY_MODEL, max_tokens=MAX_TOKENS, effort=EFFORT)
         except ValueError as e:  # it answered, but not with a game that can be played
             log.warning("%s was refused: %s", label, str(e)[-300:])
             why.append(f"refused: {_short(e)}")

@@ -27,6 +27,7 @@ from src.schemas import (
     LearnerModel,
     LearningGraph,
     Modality,
+    PlainPlay,
     Play,
     PlayBeat,
     ReadingArtifact,
@@ -750,3 +751,32 @@ def test_a_refusal_is_one_short_line_that_names_the_place(monkeypatch):
     why = []
     assert play_tool.write_play(STEP, CONCEPT, LEARNER, why=why) is None
     assert why == ["refused: beats.0.options.1.text: String should have at most 48 characters"] * 2
+
+
+# ---- a game rather than none (#260) ----
+def test_only_the_last_try_may_repeat_a_picture(monkeypatch):
+    twice = broken(lambda s: s.update(beats=[beat(GATE, [1, 1], [0, 1])] * 2))
+    with pytest.raises(ValueError, match="use it once"):
+        Play.model_validate(twice)
+    asked = []
+
+    def fake(system, user, schema, **kw):
+        asked.append(schema)
+        try:
+            return schema.model_validate(twice)
+        except ValidationError as e:
+            raise ValueError("not a game") from e
+    monkeypatch.setattr(play_tool, "complete_json", fake)
+    assert play_tool.write_play(STEP, CONCEPT, LEARNER).title == ML["title"]
+    assert asked == [Play, PlainPlay]
+
+
+def test_words_outside_their_shape_are_drawn_above_every_shape():
+    """A window that slid over "Book" cost the lesson its drawing. The words are now on top, so nothing hides them."""
+    book = {"id": "book", "shape": "box", "x": 40, "y": 30, "w": 12, "h": 20, "label": "Book", "color": "blue"}
+    window = {"id": "window", "shape": "box", "x": 42, "y": 43, "w": 40, "h": 10, "color": "red"}
+    parts = {p["id"]: DrawnPart.model_validate(p) for p in (book, window)}
+    assert not _check_drawn(parts, "at the end")
+    stage = {"kind": "drawn", "parts": [{**DrawnPart.model_validate(p).model_dump()} for p in (book, window)]}
+    svg = play_js(f"Stages.draw({json.dumps(stage)}, {{moves: []}}, {{moves: []}}, 1)")
+    assert svg.rindex("<rect") < svg.index("Book")

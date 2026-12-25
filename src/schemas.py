@@ -12,7 +12,7 @@ import os
 import re
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import (
     StringConstraints,
@@ -1058,16 +1058,21 @@ def _check_drawn(parts: dict[str, DrawnPart], when: str) -> list[str]:
         for j, q in enumerate(seen):
             if q.label and j > i and q.shape != "person" and _overlap(_words(p), _words(q)):
                 wrong.append(f"the words of {p.id} and {q.id} cover each other {when}")
-            elif j > i and q.shape in solid and _overlap(_words(p), _box(q)):
+            elif j > i and q.shape in solid and _words_inside(p) and _overlap(_words(p), _box(q)):  # other words are drawn on top
                 wrong.append(f"{q.id} covers the words of {p.id} {when}: move one of them, or set show to 0")
     return wrong
+
+
+def _words_inside(p: DrawnPart) -> bool:
+    """Whether a part's words are drawn on the shape itself, which takes a flat shape that is wide enough."""
+    needs = max(1.5 * len(p.label), 2.1 * max((len(word) for word in p.label.split(" ")), default=0) + 2)  # two lines, no word cut
+    return p.shape not in ("text", "person") and p.cols * p.rows == 1 and p.h < 14 and p.w >= needs
 
 
 def _words(p: DrawnPart) -> tuple[float, float, float, float]:
     """Where a part's words are drawn: on a flat shape that is wide enough, above a small one, under a tall one."""
     half, y = len(p.label) * 1.05, 0.0
-    needs = max(1.5 * len(p.label), 2.1 * max((len(word) for word in p.label.split(" ")), default=0) + 2)  # two lines, no word cut
-    if p.shape != "text" and (p.cols * p.rows > 1 or p.h >= 14 or p.w < needs):
+    if p.shape != "text" and not _words_inside(p):
         y = -p.h / 2 - 3 if p.h < 14 and p.cols * p.rows == 1 else p.h / 2 + 3
     elif p.shape != "text":
         half = min(half, p.w / 2)
@@ -1227,6 +1232,7 @@ class Play(_Strict):
     place: Literal["counter", "office", "workshop", "classroom"]
     beats: list[PlayBeat] = Field(min_length=2, max_length=3)
     ending: _line(170)
+    may_repeat: ClassVar[bool] = False
 
     @model_validator(mode="after")
     def _keeps_the_answer_back(self) -> "Play":
@@ -1237,12 +1243,18 @@ class Play(_Strict):
                 raise ValueError(f"the text before the choice gives away the right option {right!r}")
         kinds = [beat.stage.kind for beat in self.beats]
         for kind in ("bridge", "gate"):  # the same fall or the same crash twice is one scene with new words
-            if kinds.count(kind) > 1:
+            if kinds.count(kind) > 1 and not self.may_repeat:
                 raise ValueError(f"{kind} is used {kinds.count(kind)} times: use it once, and show the other beat another way")
         looks: dict[str, int] = {}
         for beat in self.beats:  # someone who comes back looks the same
             beat.who = looks.setdefault(_bare(beat.name), beat.who)
         return self
+
+
+class PlainPlay(Play):
+    """The last try at a game: two scenes that move alike beat no game at all."""
+
+    may_repeat: ClassVar[bool] = True
 
 
 class TeacherTurn(_Strict):

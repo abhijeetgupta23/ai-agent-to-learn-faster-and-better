@@ -384,3 +384,9 @@ How to use it:
 - replaces: nothing; extends D-061
 - affects: `src/tools/play.py`, `src/schemas.py`, `docs/visual/play-stages.js`
 - why: In plain words: every game in the fifth live run had a scene where someone only stepped closer or away. That fits a lesson on feedback and says nothing about what a model charges for, so that scene is now only for lessons about dealing with people. The model sees two worked drawings of different kinds, so it copies neither. If it forgets to name the part that shows the result, code names it from its id. A word that is wider than its shape is written above it, because "Typo" in a small circle read "ypo".
+
+## D-063 · A repeated picture beats no game, and words stay on top
+- date: 2026-12-25 · status: active · source: sixth live run of the games, story #260
+- replaces: nothing; narrows the "one bridge and one gate" rule of story #252 to the first try
+- affects: `src/schemas.py`, `src/tools/play.py`, `docs/visual/play-stages.js`
+- why: In plain words: the maths lesson got no game because its last try used the gate twice. Two scenes that move alike are dull, but no game is worse, so only the first try is refused for it. And when a shape slides over a word that stands outside its own shape, the page now draws the word on top, with its dark outline, instead of the whole drawing being refused.
