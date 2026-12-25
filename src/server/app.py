@@ -68,7 +68,7 @@ from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
 from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
 from src.tools import update_learner_model
-from src.server import admin
+from src.server import admin, alerts
 from src.server.gateway import make_router as make_gateway_router
 from src.server.ops_check import make_router as make_ops_router
 from src.server import run_tokens
@@ -134,12 +134,16 @@ def _course(course_id: str) -> LoadedCourse:
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     tracing.setup()  # reads the keys; without them nothing is sent (#197)
+    alerts.hello()
     try:
         yield
     finally:
         giveaway.drain(timeout=3)
+        alerts.drain(timeout=3)
         tracing.shutdown()
 
+
+events.on_failed = alerts.failed  # the owner hears about it on Discord (#235)
 
 app = FastAPI(title="Adaptive Learning Agent", version="0.1.0", lifespan=_lifespan)
 app.add_middleware(DemoTokenMiddleware)  # gates session endpoints if DEMO_TOKEN set

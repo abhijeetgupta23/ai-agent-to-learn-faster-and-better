@@ -330,3 +330,9 @@ How to use it:
 - replaces: "every course milestone's help starts at ask" (#132); D-046 otherwise stands
 - affects: `docs/visual/index.html`, `src/agent/` (`grader`, `tools`), `src/memory/`, `src/schemas.py`, `src/server/app.py`
 - why: In plain words: people who code already know some of a course, so help should not start the same for everyone. A learner who has not been placed on the course sees "3 quick questions before you start" (fewer if the grader writes fewer) in the check-in's board style, one box each, with a light Submit and an underlined Skip. "Writing your questions…" shows if that takes a moment. Carries over and trap start help at "ask", new at "point", and the tutor is told which traps to watch. The result is not shown to the learner. If the grader can't be reached, milestone 1 opens with a plain line saying the questions will be back.
+
+## D-054 · Discord tells the owner when a learner hits an error
+- date: 2026-12-25 · status: active · source: owner (story #235)
+- replaces: none
+- affects: `src/server/` (`alerts`, `app`, `panel`), `src/harness/` (`events`, `tracing`)
+- why: In plain words: a failure used to wait for the 6-hourly check or for someone to open the panel. Every `failed` row now sends one Discord message with the step, the error class, who refused and a link to that request in the panel. Discord needs only a webhook address, so there is no email service to set up. A fallback sends nothing, because the learner still got a reply. The same step and reason is sent at most once an hour, remembered on disk because the server sleeps. The error's own text stays out: it can quote a learner. It is sent in the background, and a Discord problem is only a fallback row.

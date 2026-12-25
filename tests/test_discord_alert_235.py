@@ -140,7 +140,7 @@ def test_a_failed_page_request_alerts(monkeypatch, sent):
 
     monkeypatch.setattr(app_module.STORE, "ping", lambda: (_ for _ in ()).throw(app_module.StoreUnavailable("x")))
     with TestClient(app) as client:
-        assert client.post("/agent/sessions/start_stream", json={"goal": "x", "learner_id": "a"}).status_code == 503
+        assert client.post("/agent/sessions/start_stream", json={"user_id": "a", "domain_id": "ai", "domain_title": "AI"}).status_code == 503
     alerts.drain(5)
     assert len([m for m in sent if "hit an error" in m.content]) == 1
 
