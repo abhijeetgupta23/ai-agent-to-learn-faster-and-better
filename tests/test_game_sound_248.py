@@ -105,12 +105,12 @@ def test_a_late_game_waits_for_the_lesson_being_read_until_it_is_played():
 def test_going_to_the_lesson_gives_it_the_voice_until_the_learner_plays_again():
     got = heard("""
     await wait(() => choices().length);
-    game.lessonReady(() => { heard.length = 0; heard.push("the lesson"); window.speechSynthesis.speaking = true; });
+    const read = () => { game.quiet(); heard.length = 0; heard.push("the lesson"); window.speechSynthesis.speaking = true; };
     const right = GAME_BEATS[0].options.find(o => o.right).text, second = GAME_BEATS[1].situation;
     [...choices()].find(b => b.textContent === right).click();
     await wait(() => buttons(".play-next").length);
     buttons(".play-next")[0].click(); // the next visitor is on the way
-    buttons(".play-lesson")[0].onclick();
+    read();
     await wait(() => choices().length);
     const reading = [...heard], shown = buttons(".play-say")[0].textContent.includes(second);
     choices()[0].click();
@@ -130,16 +130,19 @@ def test_a_silent_game_going_away_leaves_the_lesson_talking():
 def test_a_lesson_that_arrives_mid_game_is_read_only_when_asked_for(mid_game):
     got = play("""
     await page.open();
-    const heard = []; let open;
+    const heard = []; let open, quiet = 0;
     window.speechSynthesis = { getVoices: () => [1], cancel() {}, speak: u => heard.push(u.text) };
     globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
     spokenText = () => "the lesson"; currentFormat = "listen";
     const box = document.createElement("section"); box.isConnected = true; box.dataset.step = 1;
-    playing = { box, busy: BUSY, stage: { stop() {}, lessonReady: f => { open = f; } } };
+    playing = { box, busy: BUSY, stage: { stop() {}, quiet: () => quiet++, lessonReady: f => { open = f; } } };
     renderLesson({ type: "reading", title: "T", body: "B", key_takeaways: [] }, { step_number: 1 });
     const arrived = [...heard];
     open();
-    return { arrived, heard };
+    const asked = quiet;
+    chooseFormat("listen", document.createElement("div"));
+    return { arrived, heard: heard.slice(0, 1), asked, pill: quiet };
     """.replace("BUSY", json.dumps(mid_game)))
     assert got["arrived"] == ([] if mid_game else ["the lesson"])
     assert got["heard"] == ["the lesson"]
+    assert got["asked"] == 1 and got["pill"] == 2  # however reading starts, the game gives way

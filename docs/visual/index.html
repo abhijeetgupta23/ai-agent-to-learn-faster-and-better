@@ -1749,6 +1749,7 @@ function spokenText(card) {
 }
 function speakCard(card) {
   if (!("speechSynthesis" in window)) return;
+  playing?.stage?.quiet?.(); // however reading starts, the game gives way
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(new SpeechSynthesisUtterance(spokenText(card)));
 }

@@ -67,7 +67,7 @@
     const voice = "speechSynthesis" in window ? window.speechSynthesis : null;
     let sound = readSound(soundFirst), line = "", mine = null, playing = false; // mine: what the game is saying now
     // One line at a time: a new one, or turning sound off, stops the last. Until the learner
-    // presses something here, or once they go to the lesson, the game never talks over the lesson being read aloud.
+    // presses something here, and again after `quiet`, the game never talks over the lesson being read aloud.
     function speak(text) {
       line = text;
       if (!voice || !sound || (!playing && (voice.speaking || voice.pending))) return;
@@ -218,7 +218,8 @@
     if (still()) draw(); else requestAnimationFrame(tick);
     return {
       stop() { alive = false; queue = []; if (voice) { voice.removeEventListener("voiceschanged", haveVoice); if (mine) voice.cancel(); } },
-      lessonReady(open) { toLesson.hidden = false; toLesson.onclick = () => { playing = false; open(); }; },
+      quiet() { playing = false; }, // the lesson is being read aloud: silent until they press something here
+      lessonReady(open) { toLesson.hidden = false; toLesson.onclick = open; },
     };
   }
   return { PLACES, wrap, order, mount };
