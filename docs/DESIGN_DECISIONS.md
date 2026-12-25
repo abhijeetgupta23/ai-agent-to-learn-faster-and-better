@@ -342,3 +342,9 @@ How to use it:
 - replaces: none
 - affects: `src/server/` (`alerts`, `app`, `panel`), `src/harness/` (`events`, `tracing`)
 - why: In plain words: a failure used to wait for the 6-hourly check or for someone to open the panel. Every `failed` row now sends one Discord message with the step, the error class, who refused and a link to that request in the panel. Discord needs only a webhook address, so there is no email service to set up. A fallback sends nothing, because the learner still got a reply. The same step and reason is sent at most once an hour, remembered on disk because the server sleeps. The error's own text stays out: it can quote a learner. It is sent in the background, and a Discord problem is only a fallback row.
+
+## D-056 · A deploy stops when a key the site needs is missing
+- date: 2026-12-25 · status: active · source: owner (story #236)
+- replaces: none
+- affects: `scripts/check_secrets.py`, `.github/workflows/deploy.yml`
+- why: In plain words: a missing key once made every learner reply fail while the site looked healthy. The deploy job now compares the secret names on Fly with a list in the repo that says what breaks without each. Names only, because Fly never shows values; a wrong value is caught by the 6-hourly model check. If the list can't be read the deploy stops too, and the old version keeps running. A test fails when code reads a secret that is not in the list, so the list can't fall behind.
