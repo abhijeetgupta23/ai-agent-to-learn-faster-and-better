@@ -84,7 +84,7 @@ def test_public_view_has_only_the_allowed_fields_in_order():
     assert orders == sorted(orders) and len(orders) >= 2
     for m in view["milestones"]:
         assert set(m) == {"id", "order", "title", "brief", "submission_file",
-                          "starter_code", "test_names"}
+                          "starter_code", "test_names", "scene"}
         assert set(m["brief"]) == {"why", "done_looks_like", "you_start_with"}
         assert m["starter_code"].strip()
     assert view["milestones"][0]["test_names"] == [

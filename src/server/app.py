@@ -1135,6 +1135,7 @@ def _action_locked(session_id: str, req: ActionRequest, request: Request):
         "tests_total": tests_total,
         "run_count": entry["count"],
         "guess_right": None,
+        "scene_right": course.scene_right(milestone.id),
     }
     if sess.get("kind") == "course":
         answer["guess_right"] = _keep_run(sess, course, milestone, result, req.guess)

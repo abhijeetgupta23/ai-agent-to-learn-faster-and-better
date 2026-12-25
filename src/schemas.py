@@ -547,6 +547,43 @@ class JudgeVerdict(_Strict):
     steps: list[str] = Field(default_factory=list)
 
 
+SceneAct = Literal["pay", "refuse", "find"]
+
+
+class SceneCast(_Strict):
+    """One hidden test as someone in the milestone's scene (#233). Lengths fit the drawing."""
+
+    test: str = Id
+    who: int = Field(ge=0, le=4)  # which drawn face
+    label: str = Field(min_length=1, max_length=28)
+    ask: str = Field(min_length=1, max_length=26)
+    fact: str = Field(min_length=1, max_length=30)
+    options: list[Annotated[str, Field(min_length=1, max_length=24)]] = Field(min_length=2, max_length=2)
+    right: int = Field(ge=0, le=1)  # kept from the page until a Run
+    act: SceneAct  # what a right bot does
+    amount: int | None = Field(default=None, ge=1)  # dollars, when money moves
+    cry: str = Field(default="", max_length=26)  # what the owner says when it is let through
+    till: str = Field(default="", max_length=14)  # the till's words when the bot is right
+    ok: str = Field(min_length=1, max_length=60)
+    broke: str = Field(min_length=1, max_length=60)
+    through: str | None = Field(default=None, max_length=60)  # only when pytest reports DID NOT RAISE
+
+    @model_validator(mode="after")
+    def _can_be_played(self) -> "SceneCast":
+        if self.act == "pay" and self.through:
+            raise ValueError("a fair payment can't be let through by mistake")
+        if self.act != "find" and self.amount is None:
+            raise ValueError(f"{self.act!r} needs an amount")
+        return self
+
+
+class Scene(_Strict):
+    """The milestone's game: where it happens and who stands for each hidden test."""
+
+    place: Literal["shop"]
+    cast: list[SceneCast] = Field(min_length=1)
+
+
 class Milestone(_Strict):
     id: str = Id
     order: int = Field(ge=1)
@@ -558,6 +595,7 @@ class Milestone(_Strict):
     starter_code: str = ""  # what the editor opens with (stub data, never a solution)
     calls_model: bool = False  # her code may call a model through the gateway during a Run
     method_questions: list[MethodQuestion] = Field(min_length=1)
+    scene: Scene | None = None  # load_course requires one, played by exactly the milestone's tests
 
     @field_validator("submission_file")
     @classmethod

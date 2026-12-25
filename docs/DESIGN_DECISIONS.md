@@ -348,3 +348,9 @@ How to use it:
 - replaces: none
 - affects: `scripts/check_secrets.py`, `.github/workflows/deploy.yml`
 - why: In plain words: a missing key once made every learner reply fail while the site looked healthy. The deploy job now compares the secret names on Fly with a list in the repo that says what breaks without each. Names only, because Fly never shows values; a wrong value is caught by the 6-hourly model check. If the list can't be read the deploy stops too, and the old version keeps running. A test fails when code reads a secret that is not in the list, so the list can't fall behind.
+
+## D-057 · Every milestone is a game, and its cast lives in the course
+- date: 2026-12-25 · status: active · source: owner (story #233: "lets have this gamification of learning as a permanent feature")
+- replaces: nothing; extends D-054 from one lesson to every milestone
+- affects: `src/schemas.py` (`Scene`), `src/course.py`, `courses/README.md`, `docs/visual/shop.js`
+- why: In plain words: the page used to know five refund customers by heart. Now each course says who walks in, what they ask and what each result means, so a new milestone brings its own game without new page code. A milestone without a scene, or a test nobody plays, stops the course from loading, so the game can't be forgotten. The right choices come with the Run's result, not with the page. There are no points, streaks or leaderboards: progress is what the learner's code can now do.
