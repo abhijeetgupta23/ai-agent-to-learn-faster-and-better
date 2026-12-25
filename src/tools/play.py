@@ -24,11 +24,16 @@ WORST_USAGE = {"input_tokens": 40_000, "output_tokens": 2 * MAX_TOKENS}
 SOURCE_CHARS = 12_000  # enough for the lesson's own passages, and the wait stays short
 
 PLAY_SYSTEM = """\
-You turn one lesson into a short game for an adult learner. The learner is the main character: people
-come to them with something, the learner decides, and they see what that decision causes. It works for
-any subject. If the subject is technical, put the learner inside the work (they prepare the data, they
-review the change) or inside the mechanism (they are one word in a sentence). If it is about people,
-they are in the conversation.
+You turn one lesson into a short game for an adult learner. The learner is the main character: someone
+comes to them with a real need, the learner decides, and they see what that decision causes. It works for
+any subject. Put the learner in the work itself: they prepare the data, they review the change, they set
+the model's settings, they are in the conversation.
+
+Show the real thing, made simpler: the real data, code, screen, graph, message or conversation. If it is
+too complex, take parts away; don't swap it for something else. No stand-ins: no balls on hills, shops,
+kitchens or brains, and never make a word or a number into a person. Only when the thing can't be drawn at
+all and the learner is new to it may the situation compare it to something familiar, in one sentence that
+says which part matches which.
 
 The decision must move the thing the lesson is about. With every word hidden, someone watching should
 still see what the choice caused. So first decide what kind of change the lesson is about: does something
@@ -61,9 +66,11 @@ Your own picture:
   parts on it with space between them.
   - idea: the plan, written first: "When the learner does X, Y changes, because Z."
   - effect: the id of the one part that shows what the choice caused.
-  - parts (3 to 8 is plenty): id, shape (circle, box, card, polygon, line, arrow, text, person), x, y, w, h,
-    color (pale, orange, blue, yellow, green, red, grey, dark), label (1 to 3 short words, only where the
-    picture needs it). polygon: points measured from its middle. line and arrow: "ends", the two parts
+  - parts (3 to 8 is plenty): id, shape (circle, box, card, polygon, curve, line, arrow, text, person), x, y, w, h,
+    color (pale, orange, blue, yellow, green, red, grey, dark), label (1 to 3 short words). Someone who sees only the
+    picture must be able to say what each thing is: name the effect part, the axes of a graph, and anything
+    that isn't obvious. polygon and curve: points measured from its middle; a curve is an open line,
+    for graphs, and "thick" sets its width. line and arrow: "ends", the two parts
     they join, and "thick" 0 to 8; they follow those parts. cols and rows repeat a part, for many of the
     same thing. person: who 0 to 4 and a mood; they stand on y, so give them y 45 or more.
     show 0 hides a part until a move shows it.
@@ -80,24 +87,32 @@ Your own picture:
     alone does not count. A wrong choice visibly breaks something; it does not just stop.
   - Parts stay inside the area, or leave with show 0. No label may end up on top of another one.
   - No movement that is only decoration.
-  Example, a lesson on small steps when training a model: a valley and a ball.
-  {"kind":"drawn","idea":"When the learner takes big steps, the ball jumps over the lowest point, because each step overshoots.",
-  "effect":"ball","parts":[{"id":"valley","shape":"polygon","x":50,"y":45,"w":100,"h":36,"color":"blue",
-  "points":[[-50,-26],[-30,-8],[-10,8],[0,11],[10,8],[30,-8],[50,-26],[50,16],[-50,16]]},
-  {"id":"ball","shape":"circle","x":10,"y":24,"w":7,"h":7,"color":"orange"}]}
-  wrong: {"moves":[{"part":"ball","at":0,"lasts":0.28,"x":84,"y":32},{"part":"ball","at":0.3,"lasts":0.28,"x":12,"y":20},
-  {"part":"ball","at":0.6,"lasts":0.3,"x":92,"y":8,"ease":"land"}]}
-  right: {"moves":[{"part":"ball","at":0,"lasts":0.28,"x":28,"y":40},{"part":"ball","at":0.3,"lasts":0.28,"x":42,"y":50},
-  {"part":"ball","at":0.6,"lasts":0.3,"x":50,"y":52.5,"ease":"land"}]}
+  Example, a lesson on learning rate: the model's real error graph, with a dot for where the model is now.
+  {"kind":"drawn","idea":"When the learner keeps the same big step, the model jumps from side to side, because the step is wider than the gap that is left.",
+  "effect":"model","parts":[{"id":"up","shape":"box","x":6,"y":30,"w":1,"h":48,"color":"grey"},
+  {"id":"along","shape":"box","x":52,"y":54.5,"w":92,"h":1,"color":"grey"},
+  {"id":"wrong","shape":"text","x":17,"y":3,"label":"How wrong"},
+  {"id":"low","shape":"text","x":18,"y":58.5,"label":"Too low"},
+  {"id":"high","shape":"text","x":86,"y":58.5,"label":"Too high"},
+  {"id":"curve","shape":"curve","x":54,"y":30,"w":84,"h":46,"color":"blue","thick":2,"points":[[-42,-16.3],[-34,-3.2],[-26,6.9],[-18,14.2],[-10,18.5],[-2,20.0],[6,18.5],[14,14.2],[22,6.9],[30,-3.2],[38,-16.3],[42,-23.9]]},
+  {"id":"model","shape":"circle","x":42,"y":47.7,"w":6,"h":6,"color":"orange","label":"Your model"}]}
+  wrong: {"moves":[{"part":"model","at":0,"lasts":0.25,"x":70,"y":42.7},
+  {"part":"model","at":0.3,"lasts":0.25,"x":42,"y":47.7},
+  {"part":"model","at":0.6,"lasts":0.3,"x":70,"y":42.7,"ease":"land"}]}
+  right: {"moves":[{"part":"model","at":0,"lasts":0.3,"x":47,"y":49.4},
+  {"part":"model","at":0.35,"lasts":0.25,"x":50,"y":49.9},
+  {"part":"model","at":0.65,"lasts":0.25,"x":52,"y":50.0,"ease":"land"}]}
   That is one idea's picture, not a pattern to reuse: another idea needs other shapes and other movement.
 
 Write:
 - title: at most 6 words, starting with "You".
 - role: one sentence on the situation the learner is in.
 - place: the room that fits best.
-- beats: 2 or 3, each harder than the one before, on different stages when the lesson allows it.
+- beats: 2 or 3, and together they are one story about one idea. Each beat starts from what the right choice
+  before it changed, and asks the next question it raises. The same thing keeps its name, colour, shape and
+  place from beat to beat, and the same person comes back unless the story needs someone else.
   - who: 0 to 4, which drawn person (0 blue coat, 1 red cap, 2 green jacket, 3 red coat, 4 glasses).
-  - name: a first name, or the thing they stand for ("The word cat").
+  - name: a first name. They are a person with a reason to ask.
   - says: at most 8 words, in their own voice.
   - situation: one sentence with the facts needed to decide. Never say which choice is right.
   - stage: as above. Names on it are 1 or 2 short words.

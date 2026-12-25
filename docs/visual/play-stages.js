@@ -16,7 +16,7 @@
   function label(x, y, text, room, o) {
     if (o.mute) return "";
     const size = Math.min((o.size || 20) * (o.big ? 1.45 : 1), room / (String(text).length * 0.53));
-    return `<text x="${n1(x)}" y="${n1(y)}" text-anchor="middle" font-size="${n1(size)}" font-weight="600" fill="${o.fill || PALE}">${escape(text)}</text>`;
+    return `<text x="${n1(x)}" y="${n1(y)}" text-anchor="middle" font-size="${n1(size)}" font-weight="600" fill="${o.fill || PALE}"${o.edge ? ` stroke="${ART.wall}" stroke-width="5" paint-order="stroke"` : ""}>${escape(text)}</text>`;
   }
   // One drawn thing. Kinds differ in shape as well as colour.
   function token(x, y, kind, s = 13) {
@@ -126,6 +126,12 @@
     bounce: t => { const u = 1 - (1 - t) ** 2; return u + Math.sin(t * Math.PI * 3) * (1 - t) * 0.16; },
   };
   const mix = (a, b, t) => { const c = [1, 3, 5].map(i => Math.round(lerp(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), clamp(t, 0, 1)))); return "#" + c.map(v => v.toString(16).padStart(2, "0")).join(""); };
+  // A line that bends through every point, so a graph looks like a graph.
+  const smooth = pts => pts.map(([x, y], i) => {
+    if (!i) return `M${n1(x)} ${n1(y)}`;
+    const a = pts[i - 2] || pts[i - 1], b = pts[i - 1], d = pts[i + 1] || pts[i];
+    return `C${n1(b[0] + (x - a[0]) / 6)} ${n1(b[1] + (y - a[1]) / 6)} ${n1(x - (d[0] - b[0]) / 6)} ${n1(y - (d[1] - b[1]) / 6)} ${n1(x)} ${n1(y)}`;
+  }).join("");
   // A part at time k. `turnOf` (0 to 1) is a repeated thing's place in line.
   function pose(p, moves, k, turnOf = 0) {
     const s = { ...p, paint: PAINT[p.color] };
@@ -164,10 +170,13 @@
         let art = "";
         if (p.shape === "circle") art = `<ellipse rx="${n1((n > 1 ? Math.min(cw, ch) : w) / 2 * gap)}" ry="${n1((n > 1 ? Math.min(cw, ch) : h) / 2 * gap)}" fill="${q.paint}"/>`;
         else if (p.shape === "polygon") art = `<path d="M${p.points.map(([a, b]) => `${n1(a * U * q.w / p.w)} ${n1(b * U * q.h / p.h)}`).join("L")}Z" fill="${q.paint}"/>`;
+        else if (p.shape === "curve") art = `<path d="${smooth(p.points.map(([a, b]) => [a * U * q.w / p.w, b * U * q.h / p.h]))}" fill="none" stroke="${q.paint}" stroke-width="${n1(q.thick * 3 + 1)}" stroke-linecap="round"/>`;
         else if (p.shape === "person") art = o.person ? o.person(p.who, q.mood) : "";
         else if (p.shape !== "text") art = rect(-cw / 2 * gap, -ch / 2 * gap, cw * gap, ch * gap, q.paint);
-        const tall = p.h, room = p.shape === "text" ? 260 : Math.max(w - 8, 40), inside = p.shape !== "text" && p.shape !== "person" && n === 1 && tall < 14;
-        const words = p.label && i === 0 ? label(0, inside ? 6 : p.shape === "text" ? 6 : h / 2 + 20, p.label, inside ? room : 200, { ...o, size: 19, fill: inside && !dark(q.paint) ? INK : PALE }) : "";
+        const room = p.shape === "text" ? 260 : Math.max(w - 8, 40), inside = p.shape !== "text" && p.shape !== "person" && n === 1 && p.h < 14 && p.w >= 1.5 * p.label.length;
+        // Words sit on a flat shape that is wide enough, above a small one, and under a tall one (as in _words, src/schemas.py).
+        const wy = inside || p.shape === "text" ? 6 : p.shape !== "person" && n === 1 && p.h < 14 ? -h / 2 - 10 : h / 2 + 20;
+        const words = p.label && i === 0 ? label(0, wy, p.label, inside ? room : 200, { ...o, size: 19, edge: !inside, fill: inside && !dark(q.paint) ? INK : PALE }) : "";
         const tail = n > 1 && words ? `<g transform="translate(${n1(X(q.x))} ${n1(Y(q.y))})" opacity="${n1(q.show * 10) / 10}">${words}</g>` : "";
         return `<g transform="translate(${n1(px)} ${n1(py)}) rotate(${n1(q.turn)})" opacity="${n1(q.show * 10) / 10}">${art}${n > 1 ? "" : words}</g>${tail}`;
       }).join("");

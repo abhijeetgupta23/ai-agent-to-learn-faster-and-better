@@ -828,14 +828,14 @@ class DrawnPart(_Strict):
     """One thing in a drawing the agent made up. x and y are its middle; the page draws it."""
 
     id: _PartId
-    shape: Literal["circle", "box", "card", "polygon", "line", "arrow", "text", "person"]
+    shape: Literal["circle", "box", "card", "polygon", "curve", "line", "arrow", "text", "person"]
     x: float = Field(default=50, ge=-20, le=120)
     y: float = Field(default=30, ge=-20, le=80)
     w: float = Field(default=8, ge=1, le=100)
     h: float = Field(default=8, ge=1, le=60)
     color: DrawnColor = "pale"
     label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=18)] = ""
-    points: list[tuple[float, float]] = Field(default_factory=list, max_length=12)  # polygon, from its middle
+    points: list[tuple[float, float]] = Field(default_factory=list, max_length=12)  # polygon, curve: from its middle
     ends: tuple[_PartId, _PartId] | None = None  # line, arrow: the two parts it joins, and it follows them
     thick: float = Field(default=1, ge=0, le=8)
     turn: float = Field(default=0, ge=-360, le=360)
@@ -851,6 +851,8 @@ class DrawnPart(_Strict):
             raise ValueError(f"{self.id}: a {self.shape} needs the two parts it joins in 'ends'")
         if self.shape == "polygon" and len(self.points) < 3:
             raise ValueError(f"{self.id}: a polygon needs at least 3 points")
+        if self.shape == "curve" and len(self.points) < 2:
+            raise ValueError(f"{self.id}: a curve needs at least 2 points")
         if self.shape in ("text", "card") and not self.label:
             raise ValueError(f"{self.id}: a {self.shape} needs a label")
         return self
@@ -894,6 +896,8 @@ class DrawnStage(_Strict):
             raise ValueError("two parts have the same id")
         if self.effect not in ids or ids[self.effect].shape == "text":
             raise ValueError(f"effect names {self.effect!r}, which is not a shape or a person in the drawing")
+        if ids[self.effect].shape != "person" and not ids[self.effect].label:
+            raise ValueError(f"{self.effect} shows the consequence, so it needs a label that says what it is")
         for p in self.parts:
             for end in p.ends or ():
                 if end not in ids or ids[end].ends:
@@ -955,18 +959,30 @@ def _check_drawn(parts: dict[str, DrawnPart], when: str) -> None:
         x0, y0, x1, y1 = _box(p)
         if x0 < -3 or x1 > DRAWN_W + 3 or y0 < -3 or y1 > DRAWN_H + 3:
             raise ValueError(f"{p.id} is off the edge {when}: keep it inside 0-{DRAWN_W} by 0-{DRAWN_H}, or set show to 0")
-    worded = [p for p in seen if p.label and p.shape != "person"]
-    for i, p in enumerate(worded):
-        for q in worded[i + 1:]:
-            a, b = _box(p), _box(q)
-            over = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
-            if over[0] > 1.5 and over[1] > 1.5 and not _inside(a, b) and not _inside(b, a):
-                raise ValueError(f"{p.id} and {q.id} cover each other's words {when}")
+    solid = ("circle", "box", "card", "polygon")
+    for i, p in enumerate(seen):
+        if not p.label or p.shape == "person":
+            continue
+        for j, q in enumerate(seen):
+            if q.label and j > i and q.shape != "person" and _overlap(_words(p), _words(q)):
+                raise ValueError(f"the words of {p.id} and {q.id} cover each other {when}")
+            if j > i and q.shape in solid and _overlap(_words(p), _box(q)):
+                raise ValueError(f"{q.id} covers the words of {p.id} {when}: move one of them, or set show to 0")
 
 
-def _inside(a: tuple, b: tuple) -> bool:
-    """A small thing sitting inside a big one is fine: a big one's words go under it."""
-    return a[0] >= b[0] and a[1] >= b[1] and a[2] <= b[2] and a[3] <= b[3] and (a[3] - a[1]) < 0.6 * (b[3] - b[1])
+def _words(p: DrawnPart) -> tuple[float, float, float, float]:
+    """Where a part's words are drawn: on a flat shape that is wide enough, above a small one, under a tall one."""
+    half = len(p.label) * 1.05
+    y = p.y
+    if p.shape != "text" and (p.cols * p.rows > 1 or p.h >= 14 or p.w < 1.5 * len(p.label)):
+        y = p.y - p.h / 2 - 3 if p.h < 14 and p.cols * p.rows == 1 else p.y + p.h / 2 + 3
+    elif p.shape != "text":
+        half = min(half, p.w / 2)
+    return p.x - half, y - 1.8, p.x + half, y + 1.8
+
+
+def _overlap(a: tuple, b: tuple) -> bool:
+    return min(a[2], b[2]) - max(a[0], b[0]) > 1 and min(a[3], b[3]) - max(a[1], b[1]) > 0.8
 
 
 Stage = Annotated[PilesStage | LinksStage | GateStage | LevelsStage | BridgeStage | BondStage

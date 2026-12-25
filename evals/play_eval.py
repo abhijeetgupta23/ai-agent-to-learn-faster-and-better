@@ -7,6 +7,7 @@ Variety means a different kind of consequence moves differently, not that every 
 A stronger model scores what code can't: is the right choice right, are the consequences true, is it this
 lesson's idea. It also takes a blind test of impact: shown only the choices and the end pictures, in
 another order and without the words that explain them, can it tell which choice caused which picture?
+It also scores coherence: are the scenes one story about one idea, or could they come from two games?
 The same test runs on a hand-written game with its end pictures swapped: a test that passes that is broken.
 """
 
@@ -26,7 +27,7 @@ from src.harness import cost
 from src.llm import JUDGE_MODEL, complete_json
 from src.schemas import ConceptNode, DrawnState, LearnerModel, Modality, Play, PlayBeat, WorkflowStep, drawn_after, movement
 
-SAMPLE = Path(__file__).parent / "golden" / "scenes" / "training.json"
+SCENES = Path(__file__).parent / "golden" / "scenes"
 LESSONS = {
     "coding tool": ("Validating tool inputs", "An agent's tool must check its own inputs, because the model passes on whatever the user typed.",
                     "Write a tool that refuses bad input with a clear error"),
@@ -45,6 +46,10 @@ You check a short learning game before learners see it. Score each point 0 (no),
 - kept_back: a learner could not pick the right option just from wording, length or tone; the wrong
   ones are what a sensible beginner would do.
 - shows_idea: the movement on the stage is the lesson's idea happening, not a decoration beside it.
+- real_thing: it shows the real thing the lesson is about, made simpler (its data, code, screen, graph or
+  conversation), not a stand-in from another world such as a ball on a hill or a shop.
+- coherent: the beats are one story about one idea. Each starts from what the one before it changed, and
+  the same thing keeps its name, look and place. 0 if a beat could be swapped for one from another lesson.
 - clear: someone who has not read the lesson understands who they are and what they decide.
 Be strict. Put the most serious problem in `worst`, in one sentence, or "none".
 """
@@ -56,6 +61,8 @@ class PlayScore(BaseModel):
     on_lesson: int = Field(ge=0, le=2)
     kept_back: int = Field(ge=0, le=2)
     shows_idea: int = Field(ge=0, le=2)
+    real_thing: int = Field(ge=0, le=2)
+    coherent: int = Field(ge=0, le=2)
     clear: int = Field(ge=0, le=2)
     worst: str
 
@@ -88,6 +95,11 @@ def swapped(play: Play) -> Play:
         for o, end in zip(beat.options, ends[1:] + ends[:1]):
             o.after = end
     return trap
+
+
+def mixed(play: Play, other: Play) -> Play:
+    """The first beat of one game followed by the last beat of another: it can't be one story."""
+    return play.model_copy(update={"beats": [play.beats[0], other.beats[-1]]}, deep=True)
 
 
 def blind_match(play: Play) -> tuple[int, int]:
@@ -135,7 +147,10 @@ def run_topic(topic: str) -> dict:
 
 
 def judge(topic: str, play: Play) -> PlayScore:
-    name, about, objective = LESSONS[topic]
+    return judge_game(*LESSONS[topic], play)
+
+
+def judge_game(name: str, about: str, objective: str, play: Play) -> PlayScore:
     return complete_json(JUDGE_SYSTEM, f"Lesson: {name}. {about}\nGoal: {objective}\n\nGame:\n{play.model_dump_json(indent=1)}",
                          PlayScore, label="judge:play", model=JUDGE_MODEL, max_tokens=4000)
 
@@ -163,10 +178,14 @@ def main() -> int:
     v = variety([r["play"] for r in rows if r["play"]])
     print(f"Variety: {v['movements']} different movements in {v['beats']} beats ({v['drawn']} drawn by the agent), "
           f"{v['different_games']} of {v['games']} games move differently\n")
-    sample = Play.model_validate_json(SAMPLE.read_text(encoding="utf-8"))
+    sample = Play.model_validate_json((SCENES / "training.json").read_text(encoding="utf-8"))
+    other = Play.model_validate_json((SCENES / "feedback.json").read_text(encoding="utf-8"))
+    whole, cut = (judge_game("Learning rate", "How big each change to a model's settings is.", "Choose a step size", p).coherent
+                  for p in (sample, mixed(sample, other)))
     (good, total), (fooled, _) = blind_match(sample), blind_match(swapped(sample))
     print(f"Is the blind test any good? Hand-written game: {good} of {total} matched. "
-          f"Same game, pictures swapped: {fooled} of {total} (should be near 0)\n")
+          f"Same game, pictures swapped: {fooled} of {total} (should be near 0)")
+    print(f"Is the coherence score any good? One story: {whole} of 2. Two games cut together: {cut} of 2 (should be 0)\n")
     for r in rows:
         if r["play"]:
             print(f"### {r['topic']}\n{r['play'].model_dump_json(indent=1)}\n")

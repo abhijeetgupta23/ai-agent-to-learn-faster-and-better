@@ -1,160 +1,159 @@
 {
- "title": "You are training a model",
- "role": "The model is a ball on a hill. The lower it gets, the fewer mistakes it makes. You set how far it steps.",
- "place": "workshop",
+ "title": "You train a price model",
+ "role": "Your model guesses house prices. It has one setting: the price of a square metre. You find the best value.",
+ "place": "office",
  "beats": [
   {
    "who": 3,
    "name": "Ines",
-   "says": "It’s too slow. Bigger steps?",
-   "situation": "The ball is high on the left. Each step moves it downhill from where it stands.",
+   "says": "These guesses are far too low.",
+   "situation": "The curve shows how wrong the guesses are at each setting. Lower is better. You can only raise or lower the setting.",
    "stage": {
     "kind": "drawn",
-    "idea": "When the learner takes big steps, the ball jumps past the lowest point, because each step overshoots.",
-    "effect": "ball",
+    "idea": "When the learner raises the setting by a huge amount, the model lands past the best value, because it never checked on the way.",
+    "effect": "model",
     "parts": [
      {
-      "id": "valley",
-      "shape": "polygon",
-      "x": 50,
-      "y": 45,
-      "w": 100,
-      "h": 36,
+      "id": "up",
+      "shape": "box",
+      "x": 6,
+      "y": 30,
+      "w": 1,
+      "h": 48,
+      "color": "grey"
+     },
+     {
+      "id": "along",
+      "shape": "box",
+      "x": 52,
+      "y": 54.5,
+      "w": 92,
+      "h": 1,
+      "color": "grey"
+     },
+     {
+      "id": "wrong",
+      "shape": "text",
+      "x": 17,
+      "y": 3,
+      "label": "How wrong"
+     },
+     {
+      "id": "low",
+      "shape": "text",
+      "x": 18,
+      "y": 58.5,
+      "label": "Too low"
+     },
+     {
+      "id": "high",
+      "shape": "text",
+      "x": 86,
+      "y": 58.5,
+      "label": "Too high"
+     },
+     {
+      "id": "curve",
+      "shape": "curve",
+      "x": 54,
+      "y": 30,
+      "w": 84,
+      "h": 46,
       "color": "blue",
+      "thick": 2,
       "points": [
        [
-        -50,
-        -26
+        -42,
+        -16.3
        ],
        [
-        -30,
-        -8
+        -34,
+        -3.2
        ],
        [
-        -20,
-        1
+        -26,
+        6.9
+       ],
+       [
+        -18,
+        14.2
        ],
        [
         -10,
-        8
+        18.5
        ],
        [
-        0,
-        11
+        -2,
+        20.0
        ],
        [
-        10,
-        8
+        6,
+        18.5
        ],
        [
-        20,
-        1
+        14,
+        14.2
+       ],
+       [
+        22,
+        6.9
        ],
        [
         30,
-        -8
+        -3.2
        ],
        [
-        40,
-        -17
+        38,
+        -16.3
        ],
        [
-        50,
-        -26
-       ],
-       [
-        50,
-        16
-       ],
-       [
-        -50,
-        16
+        42,
+        -23.9
        ]
       ]
      },
      {
-      "id": "ball",
+      "id": "model",
       "shape": "circle",
-      "x": 10,
-      "y": 24,
-      "w": 7,
-      "h": 7,
-      "color": "orange"
+      "x": 14,
+      "y": 17.3,
+      "w": 6,
+      "h": 6,
+      "color": "orange",
+      "label": "Your model"
      }
     ]
    },
    "options": [
     {
-     "text": "Take the biggest steps",
+     "text": "Raise it by a huge amount",
      "right": false,
-     "happens": "Each step jumps past the bottom and lands higher on the other side. The mistakes grow until it flies out.",
+     "happens": "You went past the best value. Now the guesses are far too high, and more wrong than before.",
      "after": {
       "moves": [
        {
-        "part": "ball",
-        "at": 0,
-        "lasts": 0.2,
-        "x": 84,
-        "y": 32
-       },
-       {
-        "part": "ball",
-        "at": 0.25,
-        "lasts": 0.2,
-        "x": 12,
-        "y": 20
-       },
-       {
-        "part": "ball",
-        "at": 0.5,
-        "lasts": 0.2,
-        "x": 92,
-        "y": 12
-       },
-       {
-        "part": "ball",
-        "at": 0.75,
-        "lasts": 0.25,
-        "x": 70,
-        "y": 2,
+        "part": "model",
+        "at": 0.05,
+        "lasts": 0.6,
+        "x": 96,
+        "y": 6.1,
         "ease": "land"
        }
       ]
      }
     },
     {
-     "text": "Take medium, steady steps",
+     "text": "Raise it one step, then check",
      "right": true,
-     "happens": "Each step goes down a little, and the steps shrink near the bottom. It settles where the mistakes are fewest.",
+     "happens": "The guesses got less wrong, so you know you are going the right way.",
      "after": {
       "moves": [
        {
-        "part": "ball",
-        "at": 0,
-        "lasts": 0.2,
-        "x": 24,
-        "y": 37
-       },
-       {
-        "part": "ball",
-        "at": 0.25,
-        "lasts": 0.2,
-        "x": 35,
-        "y": 46
-       },
-       {
-        "part": "ball",
-        "at": 0.5,
-        "lasts": 0.2,
-        "x": 44,
-        "y": 51
-       },
-       {
-        "part": "ball",
-        "at": 0.75,
-        "lasts": 0.25,
-        "x": 50,
-        "y": 52.5,
+        "part": "model",
+        "at": 0.05,
+        "lasts": 0.6,
+        "x": 42,
+        "y": 47.7,
         "ease": "land"
        }
       ]
@@ -163,108 +162,185 @@
    ]
   },
   {
-   "who": 4,
-   "name": "Lena",
-   "says": "It forgot my first rule!",
-   "situation": "The model can only see what fits inside the window. Your rule went in first, and a long file is waiting.",
+   "who": 3,
+   "name": "Ines",
+   "says": "Much closer. Can it get better?",
+   "situation": "Your model is now just left of the best value. Your last step was a big one.",
    "stage": {
     "kind": "drawn",
-    "idea": "When the learner pastes too much, their rule is pushed out, because the window only holds so much.",
-    "effect": "rule",
+    "idea": "When the learner keeps the same big step, the model jumps from side to side, because the step is wider than the gap that is left.",
+    "effect": "model",
     "parts": [
      {
-      "id": "window",
+      "id": "up",
       "shape": "box",
-      "x": 62,
+      "x": 6,
       "y": 30,
-      "w": 62,
-      "h": 34,
-      "color": "dark",
-      "label": "What it can see"
+      "w": 1,
+      "h": 48,
+      "color": "grey"
      },
      {
-      "id": "rule",
-      "shape": "card",
-      "x": 46,
-      "y": 22,
-      "w": 22,
-      "h": 11,
-      "color": "yellow",
-      "label": "Your rule"
+      "id": "along",
+      "shape": "box",
+      "x": 52,
+      "y": 54.5,
+      "w": 92,
+      "h": 1,
+      "color": "grey"
      },
      {
-      "id": "file",
-      "shape": "box",
-      "x": 14,
+      "id": "wrong",
+      "shape": "text",
+      "x": 17,
+      "y": 3,
+      "label": "How wrong"
+     },
+     {
+      "id": "low",
+      "shape": "text",
+      "x": 18,
+      "y": 58.5,
+      "label": "Too low"
+     },
+     {
+      "id": "high",
+      "shape": "text",
+      "x": 86,
+      "y": 58.5,
+      "label": "Too high"
+     },
+     {
+      "id": "curve",
+      "shape": "curve",
+      "x": 54,
       "y": 30,
-      "w": 22,
-      "h": 28,
-      "cols": 4,
-      "rows": 5,
-      "color": "pale"
+      "w": 84,
+      "h": 46,
+      "color": "blue",
+      "thick": 2,
+      "points": [
+       [
+        -42,
+        -16.3
+       ],
+       [
+        -34,
+        -3.2
+       ],
+       [
+        -26,
+        6.9
+       ],
+       [
+        -18,
+        14.2
+       ],
+       [
+        -10,
+        18.5
+       ],
+       [
+        -2,
+        20.0
+       ],
+       [
+        6,
+        18.5
+       ],
+       [
+        14,
+        14.2
+       ],
+       [
+        22,
+        6.9
+       ],
+       [
+        30,
+        -3.2
+       ],
+       [
+        38,
+        -16.3
+       ],
+       [
+        42,
+        -23.9
+       ]
+      ]
+     },
+     {
+      "id": "model",
+      "shape": "circle",
+      "x": 42,
+      "y": 47.7,
+      "w": 6,
+      "h": 6,
+      "color": "orange",
+      "label": "Your model"
      }
     ]
    },
    "options": [
     {
-     "text": "Paste the whole file",
+     "text": "Keep taking the same big step",
      "right": false,
-     "happens": "The file fills the window and pushes your rule out. The model never sees it again.",
+     "happens": "Each step jumps over the best value and lands on the other side. It can go on like this forever.",
      "after": {
       "moves": [
        {
-        "part": "file",
+        "part": "model",
         "at": 0,
-        "lasts": 0.6,
-        "x": 62,
-        "y": 30,
-        "w": 56,
-        "h": 28,
-        "spread": 0.4
-       },
-       {
-        "part": "rule",
-        "at": 0.4,
-        "lasts": 0.4,
-        "x": 104,
-        "y": 52,
-        "turn": 60,
-        "ease": "fall"
-       },
-       {
-        "part": "rule",
-        "at": 0.7,
         "lasts": 0.25,
-        "show": 0
+        "x": 70,
+        "y": 42.7
+       },
+       {
+        "part": "model",
+        "at": 0.3,
+        "lasts": 0.25,
+        "x": 42,
+        "y": 47.7
+       },
+       {
+        "part": "model",
+        "at": 0.6,
+        "lasts": 0.3,
+        "x": 70,
+        "y": 42.7,
+        "ease": "land"
        }
       ]
      }
     },
     {
-     "text": "Paste only the part you need",
+     "text": "Take smaller steps from here",
      "right": true,
-     "happens": "The useful part fits beside your rule, so the model sees both when it answers.",
+     "happens": "Small steps don’t jump over the lowest point, so the model settles there. The guesses are as good as this setting allows.",
      "after": {
       "moves": [
        {
-        "part": "file",
-        "at": 0.1,
-        "lasts": 0.5,
-        "x": 74,
-        "y": 36,
-        "w": 26,
-        "h": 16,
-        "spread": 0.2
+        "part": "model",
+        "at": 0,
+        "lasts": 0.3,
+        "x": 47,
+        "y": 49.4
        },
        {
-        "part": "rule",
-        "at": 0.5,
-        "lasts": 0.3,
-        "x": 46,
-        "y": 30,
-        "w": 26,
-        "h": 14,
-        "ease": "bounce"
+        "part": "model",
+        "at": 0.35,
+        "lasts": 0.25,
+        "x": 50,
+        "y": 49.9
+       },
+       {
+        "part": "model",
+        "at": 0.65,
+        "lasts": 0.25,
+        "x": 52,
+        "y": 50.0,
+        "ease": "land"
        }
       ]
      }
@@ -272,5 +348,5 @@
    ]
   }
  ],
- "ending": "Small, steady steps learn. And a model only follows what it can still see."
+ "ending": "Training means changing a model’s settings to make it less wrong. How big each change is has a name: the learning rate."
 }

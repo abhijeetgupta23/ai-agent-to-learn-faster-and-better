@@ -76,7 +76,7 @@
       o += (fall ? "" : shadow(mx)) + `<g transform="translate(0 ${n1(fall * 190)}) rotate(${n1(-fall * 38)} ${n1(mx)} 300)">${me.draw(ART.owners[owner.who], now)}</g>`;
       if (fall) o += `<rect x="350" y="414" width="468" height="60" fill="#0E171C"/>`;
       o += shadow(tx) + them.draw(ART.people[b.who], now);
-      svg.innerHTML = o + bubble(n1(tx + 54), 92, them.line, them.cur.bubble, tx > 520, false);
+      svg.innerHTML = o + bubble(n1(tx + 54), them.line[1] ? 104 : 92, them.line, them.cur.bubble, tx > 520, false);
     }
     let last = Date.now();
     const tick = () => {

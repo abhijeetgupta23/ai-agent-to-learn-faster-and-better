@@ -180,23 +180,25 @@ def moves(option):
 
 @pytest.mark.parametrize("change, why", [
     (lambda s, o: s.update(effect="moon"), "effect names"),
+    (lambda s, o: s["parts"][-1].update(label=""), "needs a label"),
+    (lambda s, o: s["parts"][-2].update(points=[[0, 0]]), "at least 2 points"),
     (lambda s, o: s.pop("idea"), "idea"),
-    (lambda s, o: s["parts"].append(dict(s["parts"][1])), "same id"),
-    (lambda s, o: s["parts"].append({"id": "l", "shape": "line", "ends": ["ball", "moon"]}), "not a part"),
+    (lambda s, o: s["parts"].append(dict(s["parts"][-1])), "same id"),
+    (lambda s, o: s["parts"].append({"id": "l", "shape": "line", "ends": ["model", "moon"]}), "not a part"),
     (lambda s, o: s["parts"].append({"id": "l", "shape": "arrow"}), "needs the two parts"),
-    (lambda s, o: s["parts"][1].update(shape="script"), "shape"),
-    (lambda s, o: s["parts"][1].update(color="url(x)"), "color"),
-    (lambda s, o: s["parts"][1].update(x=108), "off the edge"),
-    (lambda s, o: moves(o[0]).append({"part": "ball", "at": 0.9, "x": 118}), "off the edge"),
+    (lambda s, o: s["parts"][-1].update(shape="script"), "shape"),
+    (lambda s, o: s["parts"][-1].update(color="url(x)"), "color"),
+    (lambda s, o: s["parts"][-1].update(x=108), "off the edge"),
+    (lambda s, o: moves(o[0]).append({"part": "model", "at": 0.9, "x": 118}), "off the edge"),
     (lambda s, o: moves(o[0]).append({"part": "moon", "x": 3}), "not a part"),
     (lambda s, o: o[0].update(after=o[1]["after"]), "look the same"),
-    (lambda s, o: o[0]["after"].update(moves=[{"part": "ball", "color": "red"}]), "changes nothing"),
+    (lambda s, o: o[0]["after"].update(moves=[{"part": "model", "color": "red"}]), "changes nothing"),
     (lambda s, o: o[0].update(after=[1, 0]), "needs moves"),
-    (lambda s, o: s.update(effect="valley"), "must show on it"),
+    (lambda s, o: (s.update(effect="curve"), s["parts"][-2].update(label="Error")), "must show on it"),
     (lambda s, o: s["parts"].extend({"id": i, "shape": "text", "x": 50, "y": 10, "label": "words here"} for i in "ab"), "cover"),
     (lambda s, o: (s["parts"].extend({"id": i, "shape": "circle"} for i in "abcd"),
                    moves(o[0]).extend({"part": i, "at": 0, "y": 20} for i in "abcd")), "at once"),
-], ids=["no such effect", "no plan", "same id", "line to nowhere", "arrow alone", "unknown shape", "unknown colour",
+], ids=["no such effect", "nameless effect", "half a curve", "no plan", "same id", "line to nowhere", "arrow alone", "unknown shape", "unknown colour",
         "starts outside", "ends outside", "moves nothing", "same movement, other words", "only a colour", "numbers",
         "the wrong part changes", "words on words", "a crowd moves"])
 def test_a_drawing_that_would_not_teach_is_refused(change, why):
@@ -221,7 +223,7 @@ def test_the_page_ends_a_drawing_where_the_check_says_it_ends():
 
 
 def test_a_drawing_shows_the_choice_with_its_words_hidden_and_keeps_names_as_text():
-    b = drawing(lambda s, o: s["parts"][1].update(label="<img src=x>"))
+    b = drawing(lambda s, o: s["parts"][-1].update(label="<img src=x>"))
     stage = PlayBeat.model_validate(b).stage.model_dump_json()
     ends = [json.dumps(o["after"]) for o in b["options"]]
     draw = "Stages.draw({}, {{moves: []}}, {}, 1, {{mute: {}}})"
@@ -451,10 +453,18 @@ def test_the_eval_counts_how_many_ways_the_games_move():
 
 
 def test_two_drawings_that_move_the_same_way_count_as_one_movement():
-    valley, window = (PlayBeat.model_validate(b) for b in DRAWN["beats"])
+    window = json.loads((ROOT / "evals/golden/scenes/context_window.json").read_text(encoding="utf-8"))
+    curve, window = PlayBeat.model_validate(DRAWN["beats"][0]), PlayBeat.model_validate(window["beats"][0])
     renamed = copy.deepcopy(DRAWN["beats"][0])
-    renamed["stage"]["parts"][1].update(label="Cost", color="green")
-    assert movement(valley) == movement(PlayBeat.model_validate(renamed)) != movement(window)
+    renamed["stage"]["parts"][-1].update(label="Cost", color="green")
+    assert movement(curve) == movement(PlayBeat.model_validate(renamed)) != movement(window)
+
+
+def test_two_games_cut_together_are_still_playable_but_not_one_story():
+    from evals import play_eval
+    trap = play_eval.mixed(Play.model_validate(DRAWN), Play.model_validate(ML))
+    assert Play.model_validate(trap.model_dump()).beats[0].name != trap.beats[-1].name
+    assert "coherent" in play_eval.POINTS and "real_thing" in play_eval.POINTS
 
 
 def test_the_swapped_game_has_every_picture_in_the_wrong_place():
