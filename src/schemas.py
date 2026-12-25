@@ -930,6 +930,8 @@ def _drawn_change(a: dict[str, DrawnPart], b: dict[str, DrawnPart]) -> float:
             continue
         moved = abs(p.x - q.x) + abs(p.y - q.y) if p.ends is None else 0
         size = abs(p.w - q.w) + abs(p.h - q.h) if p.ends is None else 3 * abs(p.thick - q.thick)
+        if p.shape == "person":
+            size = 0  # people are drawn at one size
         total += moved / 10 + size / 10 + abs(p.show - q.show) + (p.mood != q.mood and p.shape == "person")
         total += min(abs(p.turn - q.turn), 90) / 45 if p.shape not in ("circle",) and p.ends is None else 0
     return total
@@ -1003,7 +1005,8 @@ def movement(beat: "PlayBeat") -> str:
                                               ("h", 4, "taller", "shorter"), ("turn", 15, "turned", "turned back"),
                                               ("thick", 0.7, "thicker", "thinner"), ("show", 0.5, "appears", "vanishes"))
            for end, choice in ((b, ""), (c, "wrong: "))
-           for gap in (getattr(end, name) - getattr(a, name),) if abs(gap) >= least
+           for gap in (getattr(end, name) - getattr(a, name),)
+           if abs(gap) >= least and not (a.shape == "person" and name in ("w", "h"))
            for word in (choice + (up if gap > 0 else down),)]
     how += [f"{choice}{end.mood}" for end, choice in ((b, ""), (c, "wrong: ")) if a.shape == "person" and end.mood != a.mood]
     return f"drawn {a.shape}: " + ", ".join(sorted(how))

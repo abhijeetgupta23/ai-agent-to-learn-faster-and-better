@@ -72,7 +72,7 @@ Your own picture:
     that isn't obvious. polygon and curve: points measured from its middle; a curve is an open line,
     for graphs, and "thick" sets its width. line and arrow: "ends", the two parts
     they join, and "thick" 0 to 8; they follow those parts. cols and rows repeat a part, for many of the
-    same thing. person: who 0 to 4 and a mood; they stand on y, so give them y 45 or more.
+    same thing. person: who 0 to 4 and a mood; they stand on y, so give them y 45 or more. People keep one size.
     show 0 hides a part until a move shows it.
   - no start. after: {"moves": [...]}, for each option. A move has part, at (when it starts), lasts (both
     on a clock from 0 to 1, about 3 seconds in all), ease (smooth to travel, land to arrive, fall to drop,

@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
@@ -16,7 +17,23 @@ from pydantic import ValidationError
 import src.agent.autonomous as autonomous
 from src import llm
 from src.harness import cost
-from src.schemas import ConceptNode, LearnerModel, LearningGraph, Modality, Play, PlayBeat, ReadingArtifact, WorkflowStep, drawn_after, movement, stage_change
+from src.schemas import (
+    ConceptNode,
+    DrawnPart,
+    DrawnStage,
+    DrawnState,
+    LearnerModel,
+    LearningGraph,
+    Modality,
+    Play,
+    PlayBeat,
+    ReadingArtifact,
+    WorkflowStep,
+    _drawn_change,
+    drawn_after,
+    movement,
+    stage_change,
+)
 from src.tools import play as play_tool
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -204,6 +221,27 @@ def moves(option):
 def test_a_drawing_that_would_not_teach_is_refused(change, why):
     with pytest.raises(ValidationError, match=why):
         PlayBeat.model_validate(drawing(change))
+
+
+@pytest.mark.parametrize("shape", get_args(DrawnPart.model_fields["shape"].annotation))
+def test_every_change_the_check_counts_is_one_the_page_draws(shape):
+    """Codex, PR 243: a person's width counted as a visible change, but people are drawn at one size."""
+    more = {"polygon": {"points": [[-4, 4], [0, -4], [4, 4]]}, "curve": {"points": [[-4, 4], [4, -4]]},
+            "line": {"ends": ["a", "b"]}, "arrow": {"ends": ["a", "b"]}, "text": {"label": "t"}, "card": {"label": "t"}}
+    parts = [{"id": "p", "shape": shape, "x": 40, "y": 30, "w": 10, "h": 10, **more.get(shape, {})},
+             {"id": "a", "shape": "circle", "x": 10, "y": 30, "label": "a"}, {"id": "b", "shape": "circle", "x": 90, "y": 50}]
+    stage = DrawnStage(kind="drawn", idea="x", effect="a", parts=parts)
+    first, js, counted = {p.id: p for p in stage.parts}, [], []
+    for field, value in {"x": 70, "y": 50, "w": 40, "h": 40, "turn": 90, "thick": 6, "show": 0, "mood": "angry"}.items():
+        state = DrawnState(moves=[{"part": "p", field: value}])
+        if _drawn_change(first, drawn_after(stage, state)) >= 1:
+            counted.append(field)
+            js.append(f"Stages.draw({stage.model_dump_json()}, {{moves: []}}, {state.model_dump_json()}, 1, "
+                      "{mute: true, person: (w, m) => m})")
+    before = play_js(f"Stages.draw({stage.model_dump_json()}, {{moves: []}}, {{moves: []}}, 1, {{mute: true, person: (w, m) => m}})")
+    drawn = play_js(f"[{', '.join(js)}]")
+    assert [f for f, svg in zip(counted, drawn) if svg == before] == []
+    assert counted or shape == "text"
 
 
 def test_the_example_in_the_prompt_passes_our_own_checks():
