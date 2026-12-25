@@ -897,8 +897,9 @@ class DrawnStage(_Strict):
             raise ValueError("two parts have the same id")
         if self.effect not in ids or ids[self.effect].shape == "text":
             raise ValueError(f"effect names {self.effect!r}, which is not a shape or a person in the drawing")
-        if ids[self.effect].shape != "person" and not ids[self.effect].label:
-            raise ValueError(f"{self.effect} shows the consequence, so it needs a label that says what it is")
+        shows = ids[self.effect]  # the consequence: it always says what it is
+        if shows.shape != "person" and not shows.label:
+            shows.label = self.effect.replace("_", " ").strip().capitalize()
         for p in self.parts:
             for end in p.ends or ():
                 if end not in ids or ids[end].ends:
@@ -1065,7 +1066,8 @@ def _check_drawn(parts: dict[str, DrawnPart], when: str) -> list[str]:
 def _words(p: DrawnPart) -> tuple[float, float, float, float]:
     """Where a part's words are drawn: on a flat shape that is wide enough, above a small one, under a tall one."""
     half, y = len(p.label) * 1.05, 0.0
-    if p.shape != "text" and (p.cols * p.rows > 1 or p.h >= 14 or p.w < 1.5 * len(p.label)):
+    needs = max(1.5 * len(p.label), 2.1 * max((len(word) for word in p.label.split(" ")), default=0) + 2)  # two lines, no word cut
+    if p.shape != "text" and (p.cols * p.rows > 1 or p.h >= 14 or p.w < needs):
         y = -p.h / 2 - 3 if p.h < 14 and p.cols * p.rows == 1 else p.h / 2 + 3
     elif p.shape != "text":
         half = min(half, p.w / 2)

@@ -378,3 +378,9 @@ How to use it:
 - replaces: the 20-second wait in the lesson turn
 - affects: `src/agent/autonomous.py`, `src/tools/play.py`, `docs/visual/play.js`, `docs/visual/play-stages.js`
 - why: In plain words: in the first live run, games took 96 to 120 seconds to write and lessons 79 to 133, so the quickest lesson got no game. Reading a lesson takes longer than 45 seconds, so a game that arrives a little late is still useful. When none comes, the reason travels with the lesson, so nobody has to guess whether it was slow or refused. The model is also told what each drawn person looks like and writes names or "they", because it had called a bearded person "she".
+
+## D-062 · A scene shows the lesson's own thing, and a word never spills out of its shape
+- date: 2026-12-25 · status: active · source: fifth live run of the games, story #258
+- replaces: nothing; extends D-061
+- affects: `src/tools/play.py`, `src/schemas.py`, `docs/visual/play-stages.js`
+- why: In plain words: every game in the fifth live run had a scene where someone only stepped closer or away. That fits a lesson on feedback and says nothing about what a model charges for, so that scene is now only for lessons about dealing with people. The model sees two worked drawings of different kinds, so it copies neither. If it forgets to name the part that shows the result, code names it from its id. A word that is wider than its shape is written above it, because "Typo" in a small circle read "ypo".
