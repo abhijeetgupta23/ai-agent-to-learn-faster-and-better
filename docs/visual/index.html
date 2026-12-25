@@ -476,6 +476,12 @@
   #placement-send { min-height: 52px; }
   #placement-skip:disabled { cursor: not-allowed; color: var(--on-board-muted); }
   #placement-line { margin: 0 0 16px; padding: 12px; background: var(--paper-2); font-weight: 600; }
+  /* The course screen in the evening look (D-054): the page's own names, darker values */
+  .work { --paper: #14212a; --paper-2: #22343f; --ink: #f3ede1; --ink-2: #c9d3d6; --muted: #a9b7bd; --field: #0b1419; --on-chalk: #14212a;
+    --board: #0e1920; --board-d: #0b1419; --board-2: #22343f; --board-line: #4a626e; --on-board: #f3ede1; --on-board-muted: #a9b7bd;
+    --chalk: #e8b35a; --chalk-d: #f0c67f; --chalk-ink: #f3ede1; --chalk-ink-2: #c9d3d6; --accent: #e8b35a; --good: #7fddb0;
+    --bad: #ff9c86; --bad-bg: #43272a; --tint: #2b414d; background: var(--paper); color: var(--ink); color-scheme: dark; }
+  body:has(.work:not([hidden])) header, body:has(.work:not([hidden])) #change-topic { background: #0e1920; } /* the header joins the evening */
   .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 492px); min-height: 70vh; }
   .work[hidden] { display: none; }
   .work-main { padding: 24px var(--gutter) 56px; min-width: 0; }
@@ -484,18 +490,18 @@
   .brief-cell { background: var(--paper-2); padding: 12px; font-size: 17px; line-height: 1.4; }
   .brief h3 { font: 600 13px "Source Sans 3", system-ui, sans-serif; color: var(--ink-2); margin: 0 0 2px; }
   .brief p { margin: 0; }
-  .editor { display: flex; border: 2px solid var(--ink-2); background: #fff; height: 336px; min-height: 120px; }
+  .editor { display: flex; border: 2px solid var(--ink-2); background: var(--field); height: 336px; min-height: 120px; }
   .gutter { flex: none; min-width: 42px; padding: 8px 8px 8px 0; margin: 0; overflow: hidden; background: var(--paper-2);
     color: var(--ink-2); text-align: right; white-space: pre; user-select: none;
     font: 15px/22px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
-  #code { flex: 1; min-width: 0; border: 0; resize: none; outline: none; padding: 8px 10px; background: #fff; color: var(--ink);
+  #code { flex: 1; min-width: 0; border: 0; resize: none; outline: none; padding: 8px 10px; background: var(--field); color: var(--ink);
     white-space: pre; overflow: auto; tab-size: 4;
     font: 15px/22px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
   .editor:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
   .run-row { display: flex; align-items: center; gap: 16px; margin: 16px 0; }
-  #run, #next-milestone, #submit-milestone { background: var(--board); color: var(--on-board); border: 0; border-radius: 0; padding: 0 28px;
+  #run, #next-milestone, #submit-milestone { background: var(--chalk); color: var(--on-chalk); border: 0; border-radius: 0; padding: 0 28px;
     min-height: 48px; font-size: 18px; font-weight: 700; cursor: pointer; }
-  #run:hover, #next-milestone:hover, #submit-milestone:hover { background: var(--board-d); }
+  #run:hover, #next-milestone:hover, #submit-milestone:hover { background: var(--chalk-d); }
   #run:disabled, #submit-milestone:disabled { opacity: .6; cursor: not-allowed; }
   #tests-count { font-weight: 700; }
   .prev-code { margin: 0 0 16px; background: var(--paper-2); padding: 10px 12px; }
@@ -506,7 +512,7 @@
     display: grid; grid-template-columns: 1.4em minmax(0, 1fr); }
   #tests li.note { display: block; }
   #tests .mark { font-weight: 700; }
-  #tests li.pass .mark { color: #17663a; /* 5.8:1 on --paper-2; --good is 4.4 there */ }
+  #tests li.pass .mark { color: var(--good); }
   #tests li.fail .mark { color: var(--bad); }
   #tests li.idle .mark { color: var(--muted); }
   #tests .msg { display: block; grid-column: 2; font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--ink-2);
@@ -518,10 +524,10 @@
   .guess p { margin: 0; font-size: 16px; flex: 0 1 auto; }
   .guess-btns { display: flex; gap: 8px; }
   @media (max-width: 600px) { .guess p { flex: 1 1 0; min-width: 100px; } } /* phone: question beside the buttons */
-  .guess button { min-height: 44px; min-width: 56px; padding: 0 16px; background: #fff; color: var(--ink); border: 2px solid var(--board); border-radius: 0; font-size: 15px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+  .guess button { min-height: 44px; min-width: 56px; padding: 0 16px; background: var(--field); color: var(--ink); border: 2px solid var(--ink-2); border-radius: 0; font-size: 15px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
   .guess button:hover:not(:disabled) { background: var(--tint); }
   .guess button:disabled { cursor: default; }
-  .guess button[aria-pressed="true"] { background: var(--board); color: var(--on-board); }
+  .guess button[aria-pressed="true"] { background: var(--chalk); color: var(--on-chalk); }
   .run-chart { background: var(--board); color: var(--on-board); padding: 16px; margin: 0 0 12px; }
   .run-chart p { margin: 0; overflow-wrap: anywhere; }
   .run-chart.empty { background: var(--paper-2); color: var(--ink-2); }
@@ -557,7 +563,7 @@
   #tutor-turns .dispute-verdict.upheld { color: var(--chalk); }
   #tutor-turns li.corrected { border-left-color: var(--chalk); }
   #tutor-turns li.corrected .turn-body { text-decoration: line-through; }
-  .turn-level { display: inline-block; margin-top: 6px; background: var(--chalk); color: var(--ink); padding: 0 8px; font-size: 13px; font-weight: 700; }
+  .turn-level { display: inline-block; margin-top: 6px; background: var(--chalk); color: var(--on-chalk); padding: 0 8px; font-size: 13px; font-weight: 700; }
   #tutor-text { margin: 0 0 14px; color: var(--chalk-ink-2); font-size: 17px; white-space: pre-wrap; }
   #tutor-text:empty { display: none; }
   #tutor-stuck, #tutor-send, #tutor-ask { min-height: 48px; border-radius: 0; border: 2px solid var(--on-board-muted); font-size: 17px; }
@@ -574,10 +580,47 @@
   .work-side :focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
   #next-milestone { margin-top: 16px; }
   #next-milestone[hidden] { display: none; }
+  /* you run the shop (#232): the milestone's tests as customers, above the editor */
+  .shop { margin: 0 0 20px; scroll-margin-top: 12px; }
+  .shop[hidden], .shop [hidden] { display: none; }
+  #shop-stage { background: var(--paper-2); }
+  #shop-stage svg { display: block; width: 100%; aspect-ratio: 980 / 412; font-family: "Source Sans 3", system-ui, sans-serif; }
+  .shop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 60px; padding: 8px 0; }
+  #shop-say { flex: 1 1 260px; margin: 0; font-size: 20px; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; }
+  #shop-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .shop button { min-height: 44px; border: 0; border-radius: 0; font-size: 17px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+  .shop .shop-do { padding: 0 20px; min-height: 48px; background: var(--chalk); color: var(--on-chalk); }
+  .shop .shop-do:hover { background: var(--chalk-d); }
+  #shop-skip { padding: 0 12px; background: transparent; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  #shop-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 12px; }
+  #shop-owners { display: flex; gap: 8px; }
+  .shop .shop-owner { width: 72px; height: 72px; padding: 4px; background: var(--paper-2); border: 3px solid transparent; }
+  .shop .shop-owner[aria-pressed="true"] { border-color: var(--chalk); }
+  .shop-owner svg { display: block; width: 100%; height: 100%; }
+  #shop-pick label { font-weight: 600; font-size: 16px; }
+  #shop-name { box-sizing: border-box; width: 160px; min-height: 48px; padding: 0 12px; border: 2px solid var(--ink-2); border-radius: 0; background: var(--field); color: var(--ink); font-size: 17px; }
+  #shop-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 6px; list-style: none; margin: 0; padding: 0; }
+  #shop-list li { display: flex; }
+  .shop .shop-cust { flex: 1; display: grid; grid-template-columns: 48px 1fr; align-content: start; align-items: center; gap: 4px 8px; padding: 8px 10px 10px;
+    background: var(--paper-2); color: var(--ink); text-align: left; font-size: 15px; line-height: 1.3; font-weight: 600; }
+  .shop .shop-cust:disabled { cursor: default; color: var(--ink); }
+  .shop .shop-cust:hover:not(:disabled) { background: var(--tint); }
+  .shop-face { width: 48px; height: 48px; }
+  .shop-mark { justify-self: end; font-size: 22px; }
+  .shop-cust.ok .shop-mark { color: var(--good); }
+  .shop-cust.through .shop-mark, .shop-cust.broke .shop-mark { color: var(--bad); }
+  .shop-label, .shop-result { grid-column: 1 / -1; }
+  .shop-result { font-weight: 400; color: var(--ink-2); }
+  .shop :focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
+  @media (max-width: 600px) {
+    #shop-stage svg { aspect-ratio: 700 / 440; }
+    #shop-list { grid-template-columns: 1fr 1fr; }
+    #shop-list li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
   /* rebuild it alone (#133) */
   .rebuild-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 0 0 16px; }
   .rebuild-bar p { margin: 0; }
-  .rebuild-tag { background: var(--chalk); color: var(--ink); padding: 8px 14px; font-size: 15px; font-weight: 700; }
+  .rebuild-tag { background: var(--chalk); color: var(--on-chalk); padding: 8px 14px; font-size: 15px; font-weight: 700; }
   #rebuild-start, #rebuild-leave { background: transparent; color: var(--ink); border: 2px solid var(--ink-2); border-radius: 0; min-height: 48px; padding: 0 24px; font-size: 16px; font-weight: 700; cursor: pointer; }
   #rebuild-start { margin-top: 16px; }
   #next-milestone, #rebuild-start { vertical-align: top; }
@@ -585,7 +628,7 @@
   #rebuild-start:hover, #rebuild-leave:hover { background: var(--tint); }
   #rebuild-start:disabled, #rebuild-leave:disabled { opacity: .6; cursor: not-allowed; }
   #built-alone, #rebuild-copy { margin: 16px 0 0; padding: 16px 18px; font-weight: 700; }
-  #built-alone { background: var(--tint); color: #17663a; /* as the pass mark: 4.5+ on --tint */ }
+  #built-alone { background: var(--tint); color: var(--good); }
   #rebuild-copy { background: var(--bad-bg); color: var(--bad); }
   #rebuild-note { margin: 12px 0 0; font-weight: 600; }
   #rebuild-note:empty { margin: 0; }
@@ -594,7 +637,7 @@
   #submit-box label { display: block; font-weight: 700; font-size: 17px; color: var(--ink-2); margin: 0 0 4px; }
   #submit-help { font-size: 15px; color: var(--ink-2); margin: 0 0 8px; }
   #submit-why { display: block; width: 100%; box-sizing: border-box; min-height: 96px; resize: vertical; margin: 0 0 16px;
-    border: 2px solid var(--ink-2); border-radius: 0; background: #fff; color: var(--ink); padding: 10px;
+    border: 2px solid var(--ink-2); border-radius: 0; background: var(--field); color: var(--ink); padding: 10px;
     font: 16px/1.4 "Source Sans 3", system-ui, sans-serif; }
   #submit-why:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   #submit-note { margin: 12px 0 0; font-weight: 600; overflow-wrap: anywhere; }
@@ -862,6 +905,21 @@
       <div class="brief-cell"><h3>Done looks like</h3><p id="brief-done"></p></div>
       <div class="brief-cell"><h3>You start with</h3><p id="brief-start"></p></div>
     </div>
+    <section class="shop" id="shop" aria-label="Your shop" hidden="">
+      <div id="shop-stage"></div>
+      <div class="shop-row">
+        <p id="shop-say" role="status"></p>
+        <div id="shop-choices" role="group" aria-label="What should your bot do?" hidden=""></div>
+        <button type="button" id="shop-skip" hidden="">Skip</button>
+      </div>
+      <form id="shop-pick" hidden="">
+        <div id="shop-owners" role="group" aria-label="Your character"></div>
+        <label for="shop-name">Your name (optional)</label>
+        <input type="text" id="shop-name" maxlength="12" autocomplete="off">
+        <button type="submit" class="shop-do" id="shop-open">This is me</button>
+      </form>
+      <ul id="shop-list" aria-label="Customers"></ul>
+    </section>
     <details class="prev-code" id="prev-code" hidden=""><summary>Your code from the last milestone</summary><pre id="prev-code-text"></pre></details>
     <div class="editor">
       <pre class="gutter" id="gutter" aria-hidden="true">1</pre>
@@ -933,6 +991,8 @@
   </div>
 </footer>
 
+<script src="shop-art.js"></script>
+<script src="shop.js"></script>
 <script>
 // The model owns the loop and decides each tool call itself. This is the only
 // orchestration mode; the retired fixed-pipeline ("workflow") view is gone.
@@ -2782,6 +2842,10 @@ async function askTutor(kind, label, text) {
   setTutorBusy(tutorPending - 1);
   renderTutorText(tutorPending ? "Thinking\u2026" : why || tutorIdleText(turns));
 }
+// The shop (#232) only draws what a Run returned. Missing or broken, it must never stop a Run.
+function shop(call, ...args) {
+  try { if (window.Shop) window.Shop[call](...args); } catch (e) { document.getElementById("shop").hidden = true; }
+}
 function updateGutter() {
   const n = document.getElementById("code").value.split("\n").length;
   document.getElementById("gutter").textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n");
@@ -2987,6 +3051,7 @@ function showMilestone(i) {
   showGuess(false);
   guessLine = "";
   drawRunChart();
+  shop("show", m.test_names);
   rememberCourse();
 }
 // Everything but hiding the lesson panes, shared by a new course and a reopened one.
@@ -3180,6 +3245,7 @@ async function runCode() {
   showGuess(false);
   guessLine = "";
   drawRunChart();
+  shop("running");
   const gen = runGen;
   const session = courseSession, courseId = courseView.id, code = document.getElementById("code").value;
   try {
@@ -3204,6 +3270,7 @@ async function runCode() {
     if (d.tests_total == null) {
       countEl.textContent = "Ran out of time";
       setTests(m.test_names.map(n => ({ name: n, state: "idle" })), failed.size ? "" : "Your code took too long, or no tests ran.");
+      shop("result", [], { timedOut: true });
     } else {
       countEl.textContent = `tests ${d.tests_passed}/${d.tests_total}`;
       // A failure that names no listed test (e.g. "(collection)": the code didn't load) means the
@@ -3213,6 +3280,7 @@ async function runCode() {
         : { name: n, state: runWide ? "idle" : "pass" });
       failed.forEach((msg, n) => { if (!m.test_names.includes(n)) rows.push({ name: n, state: "fail", msg }); });
       setTests(rows, runWide ? "Your code didn't load, so the tests below didn't run." : "");
+      shop("result", rows, { notLoaded: runWide });
       passing[m.id] = d.tests_passed === d.tests_total && d.tests_total > 0;
       showSubmit();
     }
@@ -3229,6 +3297,7 @@ async function runCode() {
     if (gen !== runGen) return;
     countEl.textContent = "";
     showGuess(false);
+    shop("stopped");
     const why = /status 429/.test(e.message) ? "Too many runs right now. Wait a moment and press Run again."
       : /status 503/.test(e.message) ? "The test runner is busy. Press Run again in a moment."
       : "Couldn't reach the test runner. Your code is kept; press Run again.";
@@ -3238,6 +3307,7 @@ async function runCode() {
   }
 }
 document.getElementById("run").addEventListener("click", runCode);
+["focus", "input"].forEach(on => document.getElementById("code").addEventListener(on, () => shop("fixing")));
 document.getElementById("rebuild-start").addEventListener("click", () => setRebuild("start"));
 document.getElementById("rebuild-leave").addEventListener("click", () => setRebuild("leave"));
 document.getElementById("next-milestone").textContent = NEXT_LABEL;
