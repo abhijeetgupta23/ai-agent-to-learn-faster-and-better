@@ -33,6 +33,7 @@ from src.schemas import (
     Modality,
     SessionTurn,
     WorkflowStep,
+    movement,
 )
 from src.tools import diagnose_learner, generate_artifact, plan_workflow, update_learner_model, write_play
 
@@ -232,7 +233,7 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
         _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream
         play = write_play(step, concept, learner, source, tuple(state.get("play_stages", ())))
         if play is not None:
-            state["play_stages"] = sorted({b.stage.kind for b in play.beats})  # the next game moves differently
+            state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
             emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json")})
 
     thread = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)

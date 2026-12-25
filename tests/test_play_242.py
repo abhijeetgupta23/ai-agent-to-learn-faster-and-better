@@ -16,13 +16,14 @@ from pydantic import ValidationError
 import src.agent.autonomous as autonomous
 from src import llm
 from src.harness import cost
-from src.schemas import ConceptNode, LearnerModel, LearningGraph, Modality, Play, PlayBeat, ReadingArtifact, WorkflowStep, stage_change
+from src.schemas import ConceptNode, LearnerModel, LearningGraph, Modality, Play, PlayBeat, ReadingArtifact, WorkflowStep, drawn_after, movement, stage_change
 from src.tools import play as play_tool
 
 ROOT = Path(__file__).resolve().parents[1]
 VISUAL = ROOT / "docs" / "visual"
 SCENES = sorted((ROOT / "evals" / "golden" / "scenes").glob("*.json"))
 ML = json.loads((ROOT / "evals/golden/scenes/classic_ml.json").read_text(encoding="utf-8"))
+DRAWN = json.loads((ROOT / "evals/golden/scenes/training.json").read_text(encoding="utf-8"))
 CONCEPT = ConceptNode(concept_id="c1", name="Split before scaling", description="Leakage.", difficulty=2)
 GRAPH = LearningGraph(domain_id="d", domain_title="ML", source_hash="h", edges=[], nodes=[CONCEPT])
 STEP = WorkflowStep(step_number=1, concept_id="c1", modality=Modality.READING, objective="Avoid leakage",
@@ -156,7 +157,7 @@ def test_the_next_game_is_asked_to_move_differently(monkeypatch):
     asked = {}
     monkeypatch.setattr(play_tool, "complete_json", lambda system, user, schema, **kw: asked.update(user=user))
     play_tool.write_play(STEP, CONCEPT, LEARNER, seen=("levels", "piles"))
-    assert "levels, piles" in asked["user"]
+    assert "levels; piles" in asked["user"]
 
 
 def test_someone_who_comes_back_looks_the_same():
@@ -164,6 +165,70 @@ def test_someone_who_comes_back_looks_the_same():
         for i, b in enumerate(s["beats"]):
             b.update(name="Sam", who=i)
     assert {b.who for b in Play.model_validate(broken(change)).beats} == {0}
+
+
+# ---- a picture the agent made up ----
+def drawing(change):
+    b = copy.deepcopy(DRAWN["beats"][0])
+    change(b["stage"], b["options"])
+    return b
+
+
+def moves(option):
+    return option["after"]["moves"]
+
+
+@pytest.mark.parametrize("change, why", [
+    (lambda s, o: s.update(effect="moon"), "effect names"),
+    (lambda s, o: s.pop("idea"), "idea"),
+    (lambda s, o: s["parts"].append(dict(s["parts"][1])), "same id"),
+    (lambda s, o: s["parts"].append({"id": "l", "shape": "line", "ends": ["ball", "moon"]}), "not a part"),
+    (lambda s, o: s["parts"].append({"id": "l", "shape": "arrow"}), "needs the two parts"),
+    (lambda s, o: s["parts"][1].update(shape="script"), "shape"),
+    (lambda s, o: s["parts"][1].update(color="url(x)"), "color"),
+    (lambda s, o: s["parts"][1].update(x=108), "off the edge"),
+    (lambda s, o: moves(o[0]).append({"part": "ball", "at": 0.9, "x": 118}), "off the edge"),
+    (lambda s, o: moves(o[0]).append({"part": "moon", "x": 3}), "not a part"),
+    (lambda s, o: o[0].update(after=o[1]["after"]), "look the same"),
+    (lambda s, o: o[0]["after"].update(moves=[{"part": "ball", "color": "red"}]), "changes nothing"),
+    (lambda s, o: o[0].update(after=[1, 0]), "needs moves"),
+    (lambda s, o: s.update(effect="valley"), "must show on it"),
+    (lambda s, o: s["parts"].extend({"id": i, "shape": "text", "x": 50, "y": 10, "label": "words here"} for i in "ab"), "cover"),
+    (lambda s, o: (s["parts"].extend({"id": i, "shape": "circle"} for i in "abcd"),
+                   moves(o[0]).extend({"part": i, "at": 0, "y": 20} for i in "abcd")), "at once"),
+], ids=["no such effect", "no plan", "same id", "line to nowhere", "arrow alone", "unknown shape", "unknown colour",
+        "starts outside", "ends outside", "moves nothing", "same movement, other words", "only a colour", "numbers",
+        "the wrong part changes", "words on words", "a crowd moves"])
+def test_a_drawing_that_would_not_teach_is_refused(change, why):
+    with pytest.raises(ValidationError, match=why):
+        PlayBeat.model_validate(drawing(change))
+
+
+def test_the_example_in_the_prompt_passes_our_own_checks():
+    text = play_tool.PLAY_SYSTEM
+    stage, end = json.JSONDecoder().raw_decode(text, text.index('{"kind":"drawn"'))
+    wrong, right = (json.JSONDecoder().raw_decode(text, text.index("{", text.index(mark, end)))[0] for mark in ("wrong:", "right:"))
+    assert PlayBeat.model_validate(beat(stage, wrong, right))
+
+
+def test_the_page_ends_a_drawing_where_the_check_says_it_ends():
+    for b in DRAWN["beats"]:
+        stage = PlayBeat.model_validate(b).stage
+        for o in PlayBeat.model_validate(b).options:
+            for name, part in drawn_after(stage, o.after).items():
+                here = play_js(f"Stages.pose({part.model_validate(next(p for p in stage.parts if p.id == name)).model_dump_json()}, {o.after.model_dump_json()}.moves, 1)")
+                assert all(abs(here[f] - getattr(part, f)) < 0.01 for f in ("x", "y", "w", "h", "turn", "show"))
+
+
+def test_a_drawing_shows_the_choice_with_its_words_hidden_and_keeps_names_as_text():
+    b = drawing(lambda s, o: s["parts"][1].update(label="<img src=x>"))
+    stage = PlayBeat.model_validate(b).stage.model_dump_json()
+    ends = [json.dumps(o["after"]) for o in b["options"]]
+    draw = "Stages.draw({}, {{moves: []}}, {}, 1, {{mute: {}}})"
+    first, second = (play_js(draw.format(stage, e, "true")) for e in ends)
+    assert first != second and "<text" not in first + second
+    shown = play_js(draw.format(stage, ends[0], "false"))
+    assert "<img" not in shown and "&lt;img" in shown
 
 
 # ---- the agent writes it ----
@@ -182,7 +247,7 @@ def test_the_scene_comes_from_the_lessons_own_content(monkeypatch):
     assert "refund" not in seen["system"].lower()  # nothing names a course or a topic
 
 
-def test_a_bad_scene_is_retried_once_then_dropped(monkeypatch):
+def test_a_bad_scene_is_repaired_then_tried_once_more_then_dropped(monkeypatch):
     calls = []
 
     def fake(label, *a, **kw):
@@ -190,7 +255,20 @@ def test_a_bad_scene_is_retried_once_then_dropped(monkeypatch):
         return json.dumps(broken(lambda s: s.update(place="spaceship"))), "", {"input_tokens": 1, "output_tokens": 1}
     monkeypatch.setattr(llm, "_traced", fake)
     assert play_tool.write_play(STEP, CONCEPT, LEARNER) is None
-    assert calls == ["generate:play", "generate:play:repair"]
+    assert calls == ["generate:play", "generate:play:repair", "generate:play_simple", "generate:play_simple:repair"]
+
+
+def test_the_second_try_uses_the_ready_made_stages_only(monkeypatch):
+    asked = []
+
+    def fake(system, user, schema, **kw):
+        asked.append(user)
+        if len(asked) == 1:
+            raise ValueError("ball is off the edge")
+        return Play.model_validate(ML)
+    monkeypatch.setattr(play_tool, "complete_json", fake)
+    assert play_tool.write_play(STEP, CONCEPT, LEARNER).title == ML["title"]
+    assert "not drawn" not in asked[0] and "not drawn" in asked[1]
 
 
 def test_the_reason_for_a_missing_scene_is_logged(monkeypatch, caplog):
@@ -321,21 +399,38 @@ def test_the_eval_counts_how_many_ways_the_games_move():
     from evals import play_eval
     games = [Play.model_validate_json(p.read_text(encoding="utf-8")) for p in SCENES]
     same = [Play.model_validate(ML)] * 4
-    assert play_eval.variety(games)["stages"] >= 5
-    assert play_eval.variety(same) == {"stages": 2, "different_games": 1, "games": 4}
+    assert play_eval.variety(games)["movements"] >= 7
+    assert play_eval.variety(same) == {"movements": 2, "beats": 8, "drawn": 0, "different_games": 1, "games": 4}
 
 
-def test_the_blind_check_never_shows_the_judge_the_answer(monkeypatch):
+def test_two_drawings_that_move_the_same_way_count_as_one_movement():
+    valley, window = (PlayBeat.model_validate(b) for b in DRAWN["beats"])
+    renamed = copy.deepcopy(DRAWN["beats"][0])
+    renamed["stage"]["parts"][1].update(label="Cost", color="green")
+    assert movement(valley) == movement(PlayBeat.model_validate(renamed)) != movement(window)
+
+
+def test_the_swapped_game_has_every_picture_in_the_wrong_place():
     from evals import play_eval
-    prompts = []
+    game = Play.model_validate(DRAWN)
+    trap = play_eval.swapped(game)
+    for a, b in zip(game.beats, trap.beats):
+        assert all(x.after != y.after for x, y in zip(a.options, b.options))
+
+
+@pytest.mark.parametrize("scene", ["ML", "DRAWN"])
+def test_the_blind_check_never_shows_the_judge_the_answer(monkeypatch, scene):
+    from evals import play_eval
+    scene, prompts = {"ML": ML, "DRAWN": DRAWN}[scene], []
 
     def judge(system, user, schema, **kw):
         prompts.append(user)
         return schema(outcomes=[1, 0])
     monkeypatch.setattr(play_eval, "complete_json", judge)
-    game = Play.model_validate(ML)
+    game = Play.model_validate(scene)
     matched, total = play_eval.blind_match(game)
     assert total == 4 and 0 <= matched <= total
     for b in game.beats:
         for o in b.options:
             assert all(o.happens not in p for p in prompts)
+        assert b.stage.kind != "drawn" or all(b.stage.idea not in p for p in prompts)

@@ -119,10 +119,66 @@
   };
   const near = d => lerp(720, 214, (d - 1) / 4); // 1 close to 5 far
 
-  const DRAW = { piles, links, gate, levels, bridge, bond };
-  const begin = st => st.kind === "gate" ? st.items.map(() => false) : st.kind === "bridge" ? st.steps.map(() => false) : st.start;
+  // ---- drawn: a picture the agent made up, from shapes, words and people ----
+  const U = (R - L + 44) / 100, OX = L - 22, OY = 118, PAINT = { pale: PALE, orange: KIND[1], blue: KIND[2], yellow: KIND[3], green: "#4F9D78", red: "#C9503C", grey: "#6F8590", dark: "#0E171C" };
+  const EASE = {
+    smooth: t => t * t * (3 - 2 * t), land: t => 1 - (1 - t) ** 3, fall: t => t * t,
+    bounce: t => { const u = 1 - (1 - t) ** 2; return u + Math.sin(t * Math.PI * 3) * (1 - t) * 0.16; },
+  };
+  const mix = (a, b, t) => { const c = [1, 3, 5].map(i => Math.round(lerp(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), clamp(t, 0, 1)))); return "#" + c.map(v => v.toString(16).padStart(2, "0")).join(""); };
+  // A part at time k. `turnOf` (0 to 1) is a repeated thing's place in line.
+  function pose(p, moves, k, turnOf = 0) {
+    const s = { ...p, paint: PAINT[p.color] };
+    for (const m of moves) {
+      if (m.part !== p.id) continue;
+      const t = clamp((k - m.at - (m.spread || 0) * turnOf) / Math.min(m.lasts, Math.max(0.05, 1 - m.at - (m.spread || 0))), 0, 1);
+      if (t <= 0) continue;
+      const e = EASE[m.ease || "smooth"](t);
+      for (const f of ["x", "y", "w", "h", "turn", "thick", "show"]) if (m[f] !== null && m[f] !== undefined) s[f] = lerp(s[f], m[f], f === "show" ? t : e);
+      if (m.color) s.paint = mix(s.paint, PAINT[m.color], t);
+      if (m.mood && t > 0.15) s.mood = m.mood;
+    }
+    return s;
+  }
+  function drawn(st, from, to, k, o) {
+    const moves = to && to.moves ? [...to.moves].sort((a, b) => a.at - b.at) : [], X = x => OX + x * U, Y = y => OY + y * U, by = {};
+    st.parts.forEach(p => { by[p.id] = pose(p, moves, k); });
+    const dark = c => c === PAINT.dark || c === PAINT.grey;
+    return [...st.parts].sort((a, b) => (b.ends ? 1 : 0) - (a.ends ? 1 : 0)).map(p => {
+      const s = by[p.id];
+      if (s.show < 0.02) return "";
+      if (p.ends) {
+        const a = by[p.ends[0]], b = by[p.ends[1]], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+        // It stops at the edge of what it joins.
+        const cut = q => q.shape === "circle" ? q.w / 2 : Math.min(q.w / 2 / Math.max(Math.abs(dx / d), 0.01), q.h / 2 / Math.max(Math.abs(dy / d), 0.01));
+        const ca = cut(a), cb = cut(b) + (p.shape === "arrow" ? s.thick * 0.6 + 1 : 0);
+        if (d < ca + cb || s.thick < 0.05) return "";
+        const x0 = X(a.x + dx / d * ca), y0 = Y(a.y + dy / d * ca), x1 = X(b.x - dx / d * cb), y1 = Y(b.y - dy / d * cb), th = s.thick * U * 0.6;
+        const head = p.shape === "arrow" ? `<path transform="translate(${n1(x1)} ${n1(y1)}) rotate(${n1(Math.atan2(dy, dx) * 180 / Math.PI)})" d="M0 ${n1(-6 - th)}L${n1(9 + th)} 0L0 ${n1(6 + th)}Z" fill="${s.paint}"/>` : "";
+        return `<g opacity="${n1(s.show * 10) / 10}"><path d="M${n1(x0)} ${n1(y0)}L${n1(x1)} ${n1(y1)}" stroke="${s.paint}" stroke-width="${n1(th + 1)}"/>${head}</g>`;
+      }
+      const n = p.cols * p.rows;
+      return Array.from({ length: n }, (_, i) => {
+        const q = n > 1 ? pose(p, moves, k, i / (n - 1)) : s, w = q.w * U, h = q.h * U, c = i % p.cols, r = Math.floor(i / p.cols);
+        const cw = w / p.cols, ch = h / p.rows, px = X(q.x) + (c - (p.cols - 1) / 2) * cw, py = Y(q.y) + (r - (p.rows - 1) / 2) * ch, gap = n > 1 ? 0.78 : 1;
+        let art = "";
+        if (p.shape === "circle") art = `<ellipse rx="${n1((n > 1 ? Math.min(cw, ch) : w) / 2 * gap)}" ry="${n1((n > 1 ? Math.min(cw, ch) : h) / 2 * gap)}" fill="${q.paint}"/>`;
+        else if (p.shape === "polygon") art = `<path d="M${p.points.map(([a, b]) => `${n1(a * U * q.w / p.w)} ${n1(b * U * q.h / p.h)}`).join("L")}Z" fill="${q.paint}"/>`;
+        else if (p.shape === "person") art = o.person ? o.person(p.who, q.mood) : "";
+        else if (p.shape !== "text") art = rect(-cw / 2 * gap, -ch / 2 * gap, cw * gap, ch * gap, q.paint);
+        const tall = p.h, room = p.shape === "text" ? 260 : Math.max(w - 8, 40), inside = p.shape !== "text" && p.shape !== "person" && n === 1 && tall < 14;
+        const words = p.label && i === 0 ? label(0, inside ? 6 : p.shape === "text" ? 6 : h / 2 + 20, p.label, inside ? room : 200, { ...o, size: 19, fill: inside && !dark(q.paint) ? INK : PALE }) : "";
+        const tail = n > 1 && words ? `<g transform="translate(${n1(X(q.x))} ${n1(Y(q.y))})" opacity="${n1(q.show * 10) / 10}">${words}</g>` : "";
+        return `<g transform="translate(${n1(px)} ${n1(py)}) rotate(${n1(q.turn)})" opacity="${n1(q.show * 10) / 10}">${art}${n > 1 ? "" : words}</g>${tail}`;
+      }).join("");
+    }).join("");
+  }
+
+  const DRAW = { drawn, piles, links, gate, levels, bridge, bond };
+  const begin = st => st.kind === "gate" ? st.items.map(() => false) : st.kind === "bridge" ? st.steps.map(() => false) : st.kind === "drawn" ? { moves: [] } : st.start;
   // Words hidden, does the picture differ? The same numbers the page draws from, so it can't pass on text.
   function change(kind, a, b) {
+    if (kind === "drawn") return NaN; // only the server measures these (src/schemas.py), before they are sent
     const d = (x, y) => Array.isArray(x) ? x.reduce((s, v, i) => s + d(v, y[i]), 0) : Math.abs(Number(x) - Number(y));
     if (kind === "bond") return Math.abs(a.distance - b.distance) + (a.mood !== b.mood ? 1 : 0);
     return d(a, b);
@@ -133,5 +189,5 @@
     const w = span(st), gap = to.findIndex(v => !v);
     return gap < 0 ? { x: L - 40, across: true } : { x: R - w * (gap + 0.35), across: false };
   }
-  return { KINDS: Object.keys(DRAW), MOODS: Object.keys(MOOD), MOOD, begin, change, draw, near, crossing };
+  return { pose, KINDS: Object.keys(DRAW), MOODS: Object.keys(MOOD), MOOD, begin, change, draw, near, crossing };
 });

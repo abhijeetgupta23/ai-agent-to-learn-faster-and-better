@@ -3,25 +3,30 @@
     python -m evals.play_eval [--model claude-haiku-5-5]
 
 Code measures time, cost, whether the format held, and how many different ways the games move (variety).
+Variety means a different kind of consequence moves differently, not that every game looks new.
 A stronger model scores what code can't: is the right choice right, are the consequences true, is it this
 lesson's idea. It also takes a blind test of impact: shown only the choices and the end pictures, in
 another order and without the words that explain them, can it tell which choice caused which picture?
+The same test runs on a hand-written game with its end pictures swapped: a test that passes that is broken.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 
 import src.tools.play as play_tool
 from src.harness import cost
 from src.llm import JUDGE_MODEL, complete_json
-from src.schemas import ConceptNode, LearnerModel, Modality, Play, WorkflowStep
+from src.schemas import ConceptNode, DrawnState, LearnerModel, Modality, Play, PlayBeat, WorkflowStep, drawn_after, movement
 
+SAMPLE = Path(__file__).parent / "golden" / "scenes" / "training.json"
 LESSONS = {
     "coding tool": ("Validating tool inputs", "An agent's tool must check its own inputs, because the model passes on whatever the user typed.",
                     "Write a tool that refuses bad input with a clear error"),
@@ -62,18 +67,43 @@ class BlindGuess(BaseModel):
     outcomes: list[int]  # for each choice in order, the number of the end picture it caused
 
 
+def picture(beat: PlayBeat, state) -> str:
+    """What the learner sees at that moment, as data, without the agent's own plan, ids or colours' meaning."""
+    if not isinstance(state, DrawnState):
+        return json.dumps(state if isinstance(state, list) else state.model_dump())
+    return drawing(drawn_after(beat.stage, state).values())
+
+
+def drawing(parts) -> str:
+    seen = [p for p in parts if p.show >= 0.2 and p.ends is None]
+    return "; ".join(f"{p.color} {p.shape} {p.label!r} at {p.x:g},{p.y:g} size {p.w:g}x{p.h:g} turned {p.turn:g}"
+                     + (f" looks {p.mood}" if p.shape == "person" else "") for p in seen)
+
+
+def swapped(play: Play) -> Play:
+    """The same game with the wrong picture after each choice. Nobody should be able to match it."""
+    trap = play.model_copy(deep=True)
+    for beat in trap.beats:
+        ends = [o.after for o in beat.options]
+        for o, end in zip(beat.options, ends[1:] + ends[:1]):
+            o.after = end
+    return trap
+
+
 def blind_match(play: Play) -> tuple[int, int]:
     """(choices matched to their end picture, choices) with the explanations and right answers hidden."""
     matched = total = 0
     for i, beat in enumerate(play.beats):
         n = len(beat.options)
         shown = [(j + 1 + i) % n for j in range(n)]  # another order in each beat
-        pictures = [beat.options[j].after for j in shown]
+        pictures = [picture(beat, beat.options[j].after) for j in shown]
+        stage = (f"drawn, 100 wide and 60 high, 0,0 at the top left: {drawing(beat.stage.parts)}"
+                 if beat.stage.kind == "drawn" else beat.stage.model_dump_json())
         guess = complete_json(
             "Match each choice in a small learning game to the end picture it caused. Pictures are given as data.",
-            f"Situation: {beat.situation}\nStage: {beat.stage.model_dump_json()}\n"
+            f"Situation: {beat.situation}\nStage: {stage}\n"
             + "\n".join(f"Choice {j}: {o.text}" for j, o in enumerate(beat.options)) + "\n"
-            + "\n".join(f"Picture {j}: {p if isinstance(p, list) else p.model_dump()}" for j, p in enumerate(pictures)),
+            + "\n".join(f"Picture {j}: {p}" for j, p in enumerate(pictures)),
             BlindGuess, label="judge:play_blind", model=JUDGE_MODEL, max_tokens=3000).outcomes
         total += n
         matched += sum(0 <= g < n and shown[g] == j for j, g in enumerate(guess[:n]))
@@ -81,9 +111,11 @@ def blind_match(play: Play) -> tuple[int, int]:
 
 
 def variety(plays: list[Play]) -> dict:
-    """How many kinds of movement a set of games uses, and how many games differ from every other."""
-    kinds = [tuple(b.stage.kind for b in p.beats) for p in plays]
-    return {"stages": len({k for game in kinds for k in game}), "different_games": len(set(kinds)), "games": len(kinds)}
+    """How many kinds of movement a set of games uses, how many games differ, and how many beats the agent drew."""
+    kinds = [tuple(movement(b) for b in p.beats) for p in plays]
+    beats = [k for game in kinds for k in game]
+    return {"movements": len(set(beats)), "beats": len(beats), "drawn": sum(k.startswith("drawn") for k in beats),
+            "different_games": len(set(kinds)), "games": len(kinds)}
 
 
 def run_topic(topic: str) -> dict:
@@ -115,7 +147,7 @@ def table(rows: list[dict]) -> str:
         s = r["score"]
         marks = [str(getattr(s, p)) if s else "-" for p in POINTS]
         out.append(f"| {r['topic']} | {'yes' if r['play'] else 'dropped'} | "
-                   f"{', '.join(b.stage.kind for b in r['play'].beats) if r['play'] else '-'} | "
+                   f"{'; '.join(movement(b) for b in r['play'].beats) if r['play'] else '-'} | "
                    f"{'{} of {}'.format(*r['blind']) if r['blind'] else '-'} | {r['calls']} | {r['seconds']:.1f} | "
                    f"${r['usd']:.4f} | " + " | ".join(marks) + f" | {s.worst if s else '-'} |")
     return "\n".join(out)
@@ -129,7 +161,12 @@ def main() -> int:
         rows = list(pool.map(run_topic, LESSONS))
     print(f"## {date.today().isoformat()} games for any lesson: {play_tool.PLAY_MODEL}\n\n{table(rows)}\n")
     v = variety([r["play"] for r in rows if r["play"]])
-    print(f"Variety: {v['stages']} of 6 kinds of movement, {v['different_games']} of {v['games']} games move differently\n")
+    print(f"Variety: {v['movements']} different movements in {v['beats']} beats ({v['drawn']} drawn by the agent), "
+          f"{v['different_games']} of {v['games']} games move differently\n")
+    sample = Play.model_validate_json(SAMPLE.read_text(encoding="utf-8"))
+    (good, total), (fooled, _) = blind_match(sample), blind_match(swapped(sample))
+    print(f"Is the blind test any good? Hand-written game: {good} of {total} matched. "
+          f"Same game, pictures swapped: {fooled} of {total} (should be near 0)\n")
     for r in rows:
         if r["play"]:
             print(f"### {r['topic']}\n{r['play'].model_dump_json(indent=1)}\n")

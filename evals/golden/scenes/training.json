@@ -1,0 +1,276 @@
+{
+ "title": "You are training a model",
+ "role": "The model is a ball on a hill. The lower it gets, the fewer mistakes it makes. You set how far it steps.",
+ "place": "workshop",
+ "beats": [
+  {
+   "who": 3,
+   "name": "Ines",
+   "says": "It’s too slow. Bigger steps?",
+   "situation": "The ball is high on the left. Each step moves it downhill from where it stands.",
+   "stage": {
+    "kind": "drawn",
+    "idea": "When the learner takes big steps, the ball jumps past the lowest point, because each step overshoots.",
+    "effect": "ball",
+    "parts": [
+     {
+      "id": "valley",
+      "shape": "polygon",
+      "x": 50,
+      "y": 45,
+      "w": 100,
+      "h": 36,
+      "color": "blue",
+      "points": [
+       [
+        -50,
+        -26
+       ],
+       [
+        -30,
+        -8
+       ],
+       [
+        -20,
+        1
+       ],
+       [
+        -10,
+        8
+       ],
+       [
+        0,
+        11
+       ],
+       [
+        10,
+        8
+       ],
+       [
+        20,
+        1
+       ],
+       [
+        30,
+        -8
+       ],
+       [
+        40,
+        -17
+       ],
+       [
+        50,
+        -26
+       ],
+       [
+        50,
+        16
+       ],
+       [
+        -50,
+        16
+       ]
+      ]
+     },
+     {
+      "id": "ball",
+      "shape": "circle",
+      "x": 10,
+      "y": 24,
+      "w": 7,
+      "h": 7,
+      "color": "orange"
+     }
+    ]
+   },
+   "options": [
+    {
+     "text": "Take the biggest steps",
+     "right": false,
+     "happens": "Each step jumps past the bottom and lands higher on the other side. The mistakes grow until it flies out.",
+     "after": {
+      "moves": [
+       {
+        "part": "ball",
+        "at": 0,
+        "lasts": 0.2,
+        "x": 84,
+        "y": 32
+       },
+       {
+        "part": "ball",
+        "at": 0.25,
+        "lasts": 0.2,
+        "x": 12,
+        "y": 20
+       },
+       {
+        "part": "ball",
+        "at": 0.5,
+        "lasts": 0.2,
+        "x": 92,
+        "y": 12
+       },
+       {
+        "part": "ball",
+        "at": 0.75,
+        "lasts": 0.25,
+        "x": 70,
+        "y": 2,
+        "ease": "land"
+       }
+      ]
+     }
+    },
+    {
+     "text": "Take medium, steady steps",
+     "right": true,
+     "happens": "Each step goes down a little, and the steps shrink near the bottom. It settles where the mistakes are fewest.",
+     "after": {
+      "moves": [
+       {
+        "part": "ball",
+        "at": 0,
+        "lasts": 0.2,
+        "x": 24,
+        "y": 37
+       },
+       {
+        "part": "ball",
+        "at": 0.25,
+        "lasts": 0.2,
+        "x": 35,
+        "y": 46
+       },
+       {
+        "part": "ball",
+        "at": 0.5,
+        "lasts": 0.2,
+        "x": 44,
+        "y": 51
+       },
+       {
+        "part": "ball",
+        "at": 0.75,
+        "lasts": 0.25,
+        "x": 50,
+        "y": 52.5,
+        "ease": "land"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "who": 4,
+   "name": "Lena",
+   "says": "It forgot my first rule!",
+   "situation": "The model can only see what fits inside the window. Your rule went in first, and a long file is waiting.",
+   "stage": {
+    "kind": "drawn",
+    "idea": "When the learner pastes too much, their rule is pushed out, because the window only holds so much.",
+    "effect": "rule",
+    "parts": [
+     {
+      "id": "window",
+      "shape": "box",
+      "x": 62,
+      "y": 30,
+      "w": 62,
+      "h": 34,
+      "color": "dark",
+      "label": "What it can see"
+     },
+     {
+      "id": "rule",
+      "shape": "card",
+      "x": 46,
+      "y": 22,
+      "w": 22,
+      "h": 11,
+      "color": "yellow",
+      "label": "Your rule"
+     },
+     {
+      "id": "file",
+      "shape": "box",
+      "x": 14,
+      "y": 30,
+      "w": 22,
+      "h": 28,
+      "cols": 4,
+      "rows": 5,
+      "color": "pale"
+     }
+    ]
+   },
+   "options": [
+    {
+     "text": "Paste the whole file",
+     "right": false,
+     "happens": "The file fills the window and pushes your rule out. The model never sees it again.",
+     "after": {
+      "moves": [
+       {
+        "part": "file",
+        "at": 0,
+        "lasts": 0.6,
+        "x": 62,
+        "y": 30,
+        "w": 56,
+        "h": 28,
+        "spread": 0.4
+       },
+       {
+        "part": "rule",
+        "at": 0.4,
+        "lasts": 0.4,
+        "x": 104,
+        "y": 52,
+        "turn": 60,
+        "ease": "fall"
+       },
+       {
+        "part": "rule",
+        "at": 0.7,
+        "lasts": 0.25,
+        "show": 0
+       }
+      ]
+     }
+    },
+    {
+     "text": "Paste only the part you need",
+     "right": true,
+     "happens": "The useful part fits beside your rule, so the model sees both when it answers.",
+     "after": {
+      "moves": [
+       {
+        "part": "file",
+        "at": 0.1,
+        "lasts": 0.5,
+        "x": 74,
+        "y": 36,
+        "w": 26,
+        "h": 16,
+        "spread": 0.2
+       },
+       {
+        "part": "rule",
+        "at": 0.5,
+        "lasts": 0.3,
+        "x": 46,
+        "y": 30,
+        "w": 26,
+        "h": 14,
+        "ease": "bounce"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "ending": "Small, steady steps learn. And a model only follows what it can still see."
+}

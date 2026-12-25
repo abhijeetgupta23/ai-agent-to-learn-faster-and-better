@@ -8,7 +8,7 @@
   "use strict";
   const { clamp, n1, Person, bubble, faceOf, OWNERS, OWNER_KEY, NAME_MAX, readOwner, still } = People;
   const PLACES = ["counter", "office", "workshop", "classroom"];
-  const DOOR = 40, GUEST = 232, ME = 920, ACT = 1.7, RED = "#D8432E", GREEN = "#2E8B65";
+  const DOOR = 40, GUEST = 232, ME = 920, ACT = 1.7, DRAWN = 3, RED = "#D8432E", GREEN = "#2E8B65";
   const INK = "#1C2523", PALE = "#F3EDE1", WOOD_D = "#6B482D";
 
   // Two lines of about `max` letters each, for a bubble.
@@ -54,7 +54,7 @@
     host.textContent = ""; host.className = "play";
     const title = el("h2", "play-title", play.title), role = el("p", "play-role", play.role);
     const stage = el("div", "play-stage"), say = el("p", "play-say"), choices = el("div", "play-choices"), toLesson = el("button", "play-do play-lesson", "Read the lesson"), step = el("p", "play-step"), pick = el("form", "play-pick");
-    say.setAttribute("role", "status"); choices.setAttribute("role", "group"); choices.setAttribute("aria-label", "What do you do?");
+    say.setAttribute("role", "status"); say.tabIndex = -1; choices.setAttribute("role", "group"); choices.setAttribute("aria-label", "What do you do?");
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("preserveAspectRatio", "xMidYMid slice"); svg.setAttribute("aria-hidden", "true"); // the words below say it all
     stage.appendChild(svg); toLesson.type = "button"; toLesson.hidden = true;
@@ -65,12 +65,14 @@
     const settle = () => { while (queue.length) { const [t, fn] = queue.shift(); now = Math.max(now, t); fn(); } [me, them].forEach(p => { Object.assign(p.cur, p.goal); p.walk = null; }); if (running) k = 1; glow.a = glow.to; draw(); };
     const go = () => { if (still()) settle(); };
 
+    // A person the agent put inside its own drawing: smaller, standing on the spot it chose.
+    const standIn = (who, mood) => { const p = new Person(0, -1); Object.assign(p.cur, p.goal, Stages.MOOD[mood], { dir: 1 }); return `<g transform="scale(.42) translate(0 -421)">${p.draw(ART.people[who], now)}</g>`; };
     function draw() {
       const small = (svg.clientWidth || 999) < 600;
       svg.setAttribute("viewBox", small ? "160 6 830 450" : "108 12 980 442");
       const b = play.beats[Math.min(beat, play.beats.length - 1)], mx = me.x(now), tx = them.x(now), shadow = x => `<ellipse cx="${n1(x)}" cy="421" rx="56" ry="7" fill="#0E1A22" opacity=".18"/>`;
       let o = room(play.place) + `<rect width="1100" height="400" fill="${tint}" opacity="${n1(glow.a * 100) / 100}"/>`;
-      if (from) o += Stages.draw(b.stage, from, to, k, { big: small });
+      if (from) o += Stages.draw(b.stage, from, to, k, { big: small, person: standIn });
       o += (fall ? "" : shadow(mx)) + `<g transform="translate(0 ${n1(fall * 190)}) rotate(${n1(-fall * 38)} ${n1(mx)} 300)">${me.draw(ART.owners[owner.who], now)}</g>`;
       if (fall) o += `<rect x="350" y="414" width="468" height="60" fill="#0E171C"/>`;
       o += shadow(tx) + them.draw(ART.people[b.who], now);
@@ -83,12 +85,13 @@
       last = t; now += dt;
       while (queue.length && queue[0][0] <= now) queue.shift()[1]();
       me.step(dt); them.step(dt);
-      if (running) k = Math.min(1, k + dt / ACT);
+      if (running) k = Math.min(1, k + dt / span());
       glow.a += (glow.to - glow.a) * (1 - Math.exp(-9 * dt));
       if (svg.getBoundingClientRect().bottom > 0) draw(); // off screen it costs nothing to draw
       requestAnimationFrame(tick);
     };
 
+    const span = () => play.beats[beat].stage.kind === "drawn" ? DRAWN : ACT; // a drawing can have three steps, about a second each
     const reset = () => { const st = play.beats[beat].stage; from = to = Stages.begin(st); k = 0; running = false; fall = 0; glow.to = 0; me.put(ME, -1); };
     function arrive() {
       const b = play.beats[beat], near = b.stage.kind === "bond" ? Stages.near(b.stage.start.distance) : GUEST;
@@ -111,12 +114,15 @@
     }
     // The choice moves the stage first; the words come once it has been seen.
     function choose(o, button) {
-      const b = play.beats[beat], kind = b.stage.kind;
       busy = true; tries++; them.goal.bubble = 0; them.talk = 0;
       [...choices.children].forEach(c => { c.disabled = true; }); button.classList.add(o.right ? "good" : "bad");
       if (o.right && tries === 1) firstTry++;
+      act(o);
+    }
+    function act(o) {
+      const b = play.beats[beat], kind = b.stage.kind;
       say.textContent = `You: ${o.text}`; to = o.after; k = 0; running = true; me.pose("point");
-      let seen = ACT;
+      let seen = span();
       if (kind === "bond") {
         me.pose(o.right ? "ask" : "point"); them.pose("idle", Stages.MOOD[to.mood]);
         const x = Stages.near(to.distance), there = them.x(now);
@@ -134,9 +140,18 @@
         if (!fall) me.pose(o.right ? "watch" : "shrug", o.right ? { smile: 1 } : {});
         say.textContent = o.happens;
         const next = el("button", "play-do play-next", !o.right ? "Try again" : beat + 1 < play.beats.length ? "Next" : "Finish");
-        next.type = "button"; next.addEventListener("click", o.right ? leave : again); choices.appendChild(next); if (host.contains(document.activeElement)) next.focus({ preventScroll: true });
+        next.type = "button"; next.addEventListener("click", o.right ? leave : again); choices.appendChild(next);
+        if (!still()) { const more = el("button", "play-do", "Watch again"); more.type = "button"; more.addEventListener("click", () => watch(o)); choices.appendChild(more); }
+        if (host.contains(document.activeElement)) next.focus({ preventScroll: true });
       });
       go();
+    }
+    // A short scene is gone before everyone has followed it, so it can be seen again.
+    function watch(o) {
+      const b = play.beats[beat];
+      [...choices.children].slice(b.options.length).forEach(c => c.remove());
+      reset(); me.pose("watch"); them.pose("ask"); if (b.stage.kind === "bond") them.put(Stages.near(b.stage.start.distance), 1);
+      at(0.6, () => act(o)); say.focus({ preventScroll: true });
     }
     function again() {
       const b = play.beats[beat];
