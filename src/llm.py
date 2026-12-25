@@ -127,7 +127,7 @@ def get_client() -> anthropic.Anthropic:
     return _client
 
 
-def _generate(*, model: str, max_tokens: int, system: str, user: str) -> tuple[str, str, dict]:
+def _generate(*, model: str, max_tokens: int, system: str, user: str, effort: str | None = None) -> tuple[str, str, dict]:
     """
     One LLM round-trip, streamed; provider chosen by model name. Streaming
     (vs create) avoids HTTP timeouts on long generations and lets us forward
@@ -137,10 +137,10 @@ def _generate(*, model: str, max_tokens: int, system: str, user: str) -> tuple[s
     """
     if model.startswith("deepseek"):
         return _generate_deepseek(model=model, max_tokens=max_tokens, system=system, user=user)
-    return _generate_anthropic(model=model, max_tokens=max_tokens, system=system, user=user)
+    return _generate_anthropic(model=model, max_tokens=max_tokens, system=system, user=user, effort=effort)
 
 
-def _generate_anthropic(*, model: str, max_tokens: int, system: str, user: str) -> tuple[str, str, dict]:
+def _generate_anthropic(*, model: str, max_tokens: int, system: str, user: str, effort: str | None = None) -> tuple[str, str, dict]:
     sink = _thinking_sink.get()
     # Cache the system block: it's constant across every call with this label
     # (e.g. all six diagnose calls share one system prompt), so from the second
@@ -151,6 +151,7 @@ def _generate_anthropic(*, model: str, max_tokens: int, system: str, user: str) 
         model=model,
         max_tokens=max_tokens,
         thinking={"type": "disabled"} if _ping_mode.get() else _THINKING,
+        **({"output_config": {"effort": effort}} if effort else {}),
         system=system_blocks,
         messages=[{"role": "user", "content": user}],
     ) as stream:
@@ -271,12 +272,12 @@ def _usage_dict(response) -> dict:
     }
 
 
-def _traced(label: str, system: str, user: str, *, model: str, max_tokens: int) -> tuple[str, str, dict]:
+def _traced(label: str, system: str, user: str, *, model: str, max_tokens: int, effort: str | None = None) -> tuple[str, str, dict]:
     """`_generate` with retries, inside a span; inside an agent loop LangSmith gets the text too."""
     with tracing.span(label, agent=tracing.in_agent(), model=model) as span:
         span.content(prompt=tracing.transcript([("system", system), ("user", user)]))
         text, thinking, usage = call_with_retries(
-            lambda: _generate(model=model, max_tokens=max_tokens, system=system, user=user),
+            lambda: _generate(model=model, max_tokens=max_tokens, system=system, user=user, **({"effort": effort} if effort else {})),
             label=f"llm:{label}",
         )
         span.content(reply=text)
@@ -293,6 +294,7 @@ def complete_json(
     label: str = "llm_call",
     model: str = DEFAULT_MODEL,
     max_tokens: int = 8000,
+    effort: str | None = None,
 ) -> T:
     """
     Ask Claude for JSON conforming to a Pydantic schema.
@@ -303,7 +305,8 @@ def complete_json(
     Fails fast only after that.
 
     `label` identifies which decision this call drives (e.g. "diagnose",
-    "plan") and shows up in the trace.
+    "plan") and shows up in the trace. `effort` ("low" to "max") sets how much a Claude model thinks;
+    None leaves the model's own default.
     """
     schema_json = json.dumps(schema.model_json_schema(), indent=2)
     system_full = (
@@ -319,7 +322,7 @@ def complete_json(
         # Retries transient API failures (timeout/429/5xx) twice with linear
         # backoff; wraps permanent ones in ExternalCallError. See src/harness/retry.py.
         text, thinking, usage = _traced(
-            f"{label}{attempt}", system_full, attempt_user, model=model, max_tokens=max_tokens)
+            f"{label}{attempt}", system_full, attempt_user, model=model, max_tokens=max_tokens, **({"effort": effort} if effort else {}))
         elapsed_ms = (time.perf_counter() - t0) * 1000
         cost.record(model, usage)  # feeds per-session + daily budget caps
 

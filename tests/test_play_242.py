@@ -19,6 +19,7 @@ from pydantic import ValidationError
 import src.agent.autonomous as autonomous
 from src import llm
 from src.harness import cost
+from src.harness.retry import ExternalCallError
 from src.schemas import (
     ConceptNode,
     DrawnPart,
@@ -654,3 +655,56 @@ def test_a_game_that_took_a_second_try_says_why_the_first_was_refused(teach):
         return Play.model_validate(ML)
     events = teach(write=write)
     assert next(p for t, p in events if t == "play")["refused"] == ["refused: two labels touch"]
+
+
+# ---- room to draw (#254) ----
+def test_a_game_that_runs_out_of_room_gets_the_simpler_second_try(monkeypatch):
+    calls, why = [], []
+
+    def fake(system, user, schema, **kw):
+        calls.append(kw)
+        if len(calls) == 1:
+            raise ExternalCallError("llm:generate:play", 1, False, ValueError("LLM output truncated at max_tokens"))
+        return Play.model_validate(ML)
+    monkeypatch.setattr(play_tool, "complete_json", fake)
+    assert play_tool.write_play(STEP, CONCEPT, LEARNER, why=why).title == ML["title"]
+    assert [c["label"] for c in calls] == ["generate:play", "generate:play_simple"]
+    assert why == ["refused: LLM output truncated at max_tokens"]
+
+
+def test_a_model_that_cannot_be_reached_is_not_asked_again(monkeypatch):
+    calls, why = [], []
+
+    def fake(*a, **kw):
+        calls.append(kw)
+        raise ExternalCallError("llm:generate:play", 3, True, ConnectionError("secret detail"))
+    monkeypatch.setattr(play_tool, "complete_json", fake)
+    assert play_tool.write_play(STEP, CONCEPT, LEARNER, why=why) is None
+    assert len(calls) == 1 and why == ["failed: ConnectionError"]
+
+
+def test_the_effort_reaches_the_model_only_when_it_is_set(monkeypatch):
+    sent = []
+
+    def fake(**kw):
+        sent.append(kw)
+        return json.dumps(ML), "", {"input_tokens": 1, "output_tokens": 1}
+    monkeypatch.setattr(llm, "_generate", fake)
+    assert play_tool.write_play(STEP, CONCEPT, LEARNER)
+    llm.complete_json("s", "u", Play)
+    assert sent[0]["effort"] == "low" and sent[0]["max_tokens"] == 20_000 and "effort" not in sent[1]
+
+
+def test_the_effort_goes_in_the_request_where_the_api_reads_it(monkeypatch):
+    asked = {}
+
+    class Client:
+        class messages:
+            @staticmethod
+            def stream(**kw):
+                asked.update(kw)
+                raise RuntimeError("sent")
+    monkeypatch.setattr(llm, "get_client", lambda: Client)
+    with pytest.raises(RuntimeError, match="sent"):
+        llm._generate(model="claude-haiku-5-5", max_tokens=9, system="s", user="u", effort="low")
+    assert asked["output_config"] == {"effort": "low"} and asked["thinking"]["type"] == "adaptive"
