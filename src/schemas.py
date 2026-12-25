@@ -7,6 +7,7 @@ errors rather than swallowing malformed LLM output.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from datetime import datetime, timezone
@@ -918,7 +919,33 @@ def drawn_after(stage: DrawnStage, state: DrawnState) -> dict[str, DrawnPart]:
             value = getattr(move, name)
             if value is not None:
                 setattr(parts[move.part], name, value)
+    for p in stage.parts:  # points stretch with their part, as the page draws them
+        end = parts[p.id]
+        end.points = [(x * end.w / p.w, y * end.h / p.h) for x, y in p.points]
     return parts
+
+
+def _outline(p: DrawnPart) -> list[list[tuple[float, float]]]:
+    """The edge of each copy of a part as the page draws it, measured from the part's middle."""
+    if p.shape == "person":
+        flat = [(0, 0), (0, -20)]  # people are drawn at one size
+    elif p.shape in ("polygon", "curve"):
+        flat = p.points
+    cw, ch, copies = p.w / p.cols, p.h / p.rows, p.cols * p.rows
+    if p.shape == "circle":  # repeated circles stay round, so the shorter side sets their size
+        rx, ry = (min(cw, ch) / 2,) * 2 if copies > 1 else (cw / 2, ch / 2)
+        flat = [(rx * math.cos(i * math.pi / 8), ry * math.sin(i * math.pi / 8)) for i in range(16)]
+    elif p.shape not in ("person", "polygon", "curve"):
+        flat = [(x * cw / 2, y * ch / 2) for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y]
+    cos, sin = math.cos(math.radians(p.turn)), math.sin(math.radians(p.turn))
+    return [[((c - (p.cols - 1) / 2) * cw + x * cos - y * sin, (r - (p.rows - 1) / 2) * ch + x * sin + y * cos) for x, y in flat]
+            for r in range(p.rows) for c in range(p.cols)]
+
+
+def _reshaped(p: DrawnPart, q: DrawnPart) -> float:
+    """How far the drawn edge of a part has moved, apart from the part itself moving: 0 if it looks the same."""
+    return max(min(math.dist(a, b) for b in other) for one, two in zip(_outline(p), _outline(q))
+               for this, other in ((one, two), (two, one)) for a in this)
 
 
 def _drawn_change(a: dict[str, DrawnPart], b: dict[str, DrawnPart]) -> float:
@@ -928,12 +955,11 @@ def _drawn_change(a: dict[str, DrawnPart], b: dict[str, DrawnPart]) -> float:
         q = b[name]
         if p.shape == "text" or max(p.show, q.show) < 0.2:
             continue
-        moved = abs(p.x - q.x) + abs(p.y - q.y) if p.ends is None else 0
-        size = abs(p.w - q.w) + abs(p.h - q.h) if p.ends is None else 3 * abs(p.thick - q.thick)
-        if p.shape == "person":
-            size = 0  # people are drawn at one size
-        total += moved / 10 + size / 10 + abs(p.show - q.show) + (p.mood != q.mood and p.shape == "person")
-        total += min(abs(p.turn - q.turn), 90) / 45 if p.shape not in ("circle",) and p.ends is None else 0
+        if p.ends is None:
+            total += (abs(p.x - q.x) + abs(p.y - q.y)) / 10 + _reshaped(p, q) / 5
+        else:
+            total += 3 * abs(p.thick - q.thick) / 10
+        total += abs(p.show - q.show) + (p.mood != q.mood and p.shape == "person")
     return total
 
 
@@ -1006,7 +1032,7 @@ def movement(beat: "PlayBeat") -> str:
                                               ("thick", 0.7, "thicker", "thinner"), ("show", 0.5, "appears", "vanishes"))
            for end, choice in ((b, ""), (c, "wrong: "))
            for gap in (getattr(end, name) - getattr(a, name),)
-           if abs(gap) >= least and not (a.shape == "person" and name in ("w", "h"))
+           if abs(gap) >= least and not (name in ("w", "h", "turn") and _reshaped(a, end) < 1)
            for word in (choice + (up if gap > 0 else down),)]
     how += [f"{choice}{end.mood}" for end, choice in ((b, ""), (c, "wrong: ")) if a.shape == "person" and end.mood != a.mood]
     return f"drawn {a.shape}: " + ", ".join(sorted(how))

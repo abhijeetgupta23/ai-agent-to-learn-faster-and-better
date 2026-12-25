@@ -244,6 +244,28 @@ def test_every_change_the_check_counts_is_one_the_page_draws(shape):
     assert counted or shape == "text"
 
 
+@pytest.mark.parametrize("part, one, two", [
+    ({"shape": "circle", "rows": 2, "w": 8, "h": 12}, {"w": 28}, {"w": 48}),  # repeated circles stay round
+    ({"shape": "box", "w": 30, "h": 6}, {"turn": 0}, {"turn": 180}),
+    ({"shape": "circle", "w": 20, "h": 20}, {"turn": 0}, {"turn": 90}),
+    ({"shape": "curve", "points": [[-9, 0], [9, 0]]}, {"h": 8}, {"h": 60}),  # a flat line has no height to stretch
+    ({"shape": "person"}, {"w": 10}, {"w": 60}),
+])
+def test_two_ends_the_page_draws_alike_count_as_no_change(part, one, two):
+    """Codex, PR 243: two choices could pass as different and still give the learner the same picture."""
+    stage = DrawnStage(kind="drawn", idea="x", effect="p", parts=[{"id": "p", "label": "p", **part}, {"id": "q", "shape": "box"}])
+    a, b = (drawn_after(stage, DrawnState(moves=[{"part": "p", **end}])) for end in (one, two))
+    assert _drawn_change(a, b) < 0.1
+
+
+@pytest.mark.parametrize("at, lasts, spread", [(0.8, 0.1, 0.5), (0.95, 1, 0.8), (0.3, 0.4, 0.8), (0, 0.4, 0.4)])
+def test_the_last_of_a_repeated_part_arrives_before_the_clock_stops(at, lasts, spread):
+    """Codex, PR 243: with a late start and a long spread, the last copies never moved."""
+    move = json.dumps([{"part": "p", "at": at, "lasts": lasts, "spread": spread, "x": 80}])
+    here = play_js(f'[0, 0.5, 1].map(turn => Stages.pose({{id: "p", x: 10, color: "blue"}}, {move}, 1, turn).x)')
+    assert here == pytest.approx([80, 80, 80])
+
+
 def test_the_example_in_the_prompt_passes_our_own_checks():
     text = play_tool.PLAY_SYSTEM
     stage, end = json.JSONDecoder().raw_decode(text, text.index('{"kind":"drawn"'))

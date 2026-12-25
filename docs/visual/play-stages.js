@@ -137,7 +137,8 @@
     const s = { ...p, paint: PAINT[p.color] };
     for (const m of moves) {
       if (m.part !== p.id) continue;
-      const t = clamp((k - m.at - (m.spread || 0) * turnOf) / Math.min(m.lasts, Math.max(0.05, 1 - m.at - (m.spread || 0))), 0, 1);
+      // The last one in line still has to arrive before the clock stops at 1.
+      const wait = Math.min(m.spread || 0, 0.95 - m.at), t = clamp((k - m.at - wait * turnOf) / Math.min(m.lasts, 1 - m.at - wait), 0, 1);
       if (t <= 0) continue;
       const e = EASE[m.ease || "smooth"](t);
       for (const f of ["x", "y", "w", "h", "turn", "thick", "show"]) if (m[f] !== null && m[f] !== undefined) s[f] = lerp(s[f], m[f], f === "show" ? t : e);
