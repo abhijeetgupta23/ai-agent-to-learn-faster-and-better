@@ -53,7 +53,7 @@ _LABELS = {
     "grader_placement_questions": "Placement questions", "grader_placement": "Placement grading",
     "session_store": "Saved work",
     "browser": "Learner's page", "request": "Request", "gateway": "Project code's model call",
-    "giveaway_score": "Scoring the reply", "learner_history": "Saved work, past pieces",
+    "giveaway_score": "Scoring the reply", "discord_alert": "Discord alert", "learner_history": "Saved work, past pieces",
     "evidence": "Learning record", "teacher_tools": "Tutor's tools",
     "teacher_tool": "Tutor's tools", "tool": "Tutor asked for an unknown tool",
     "tool:latest_run": "Tutor looked at the latest Run",
@@ -151,7 +151,7 @@ def overview() -> dict:
 
     used = bool(asked) or any(p["state"] != "quiet" for p in parts)
     newest = next((e for e in reversed(recent) if e["outcome"] == "failed"), None)
-    detail = (f"Newest failure: {_label(newest['step'])}, {newest['reason']}." if newest
+    detail = (f"Newest failure: {label(newest['step'])}, {newest['reason']}." if newest
               else "No failures in the last 24 hours.")
     return {
         "headline": _headline(parts, len(failed_requests), used),
@@ -226,14 +226,14 @@ def requests(result: str | None = None, before: str | None = None, limit: int = 
 # ---- one request -------------------------------------------------------------
 
 
-def _label(name: str) -> str:
+def label(name: str) -> str:
     if name.startswith("tool:") and name not in _LABELS:
         return f"Lesson step: {name[5:].replace('_', ' ')}"
     return _LABELS.get(name) or name.replace("_", " ").replace(":", ", ").capitalize()
 
 
 def _step(name, start_ms, ms, outcome, reason="", detail="", model=None, cost_usd=None) -> dict:
-    return {"name": name, "label": _label(name), "start_ms": max(0, start_ms), "ms": ms,
+    return {"name": name, "label": label(name), "start_ms": max(0, start_ms), "ms": ms,
             "outcome": outcome, "reason": reason, "detail": detail, "model": model,
             "cost_usd": cost_usd}
 

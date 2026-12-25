@@ -336,3 +336,9 @@ How to use it:
 - replaces: D-002 and D-004 on the course screen only; home, lessons and check-ins keep board and paper
 - affects: `docs/visual/index.html`, `docs/visual/shop.js`, `docs/visual/shop-art.js`
 - why: In plain words: the learner is the main character. They pick one of four people, run a small shop and own the bot at the desk. On the refund milestone each hidden test is a customer who is paid or refused by the code the learner really ran, so a failing test is something you see happen. On the first Run the learner picks what the bot should do before it acts, because watching alone teaches little. The scene says a refund was "let through" only when the test reports the code did not refuse it; anything else "broke". Every result is also plain text under the picture. It is one look for everyone, not a theme picker (D-001 stands). The drawings are our own shapes in code, so nothing is downloaded. The character and name stay on the learner's device.
+
+## D-055 · Discord tells the owner when a learner hits an error
+- date: 2026-12-25 · status: active · source: owner (story #235)
+- replaces: none
+- affects: `src/server/` (`alerts`, `app`, `panel`), `src/harness/` (`events`, `tracing`)
+- why: In plain words: a failure used to wait for the 6-hourly check or for someone to open the panel. Every `failed` row now sends one Discord message with the step, the error class, who refused and a link to that request in the panel. Discord needs only a webhook address, so there is no email service to set up. A fallback sends nothing, because the learner still got a reply. The same step and reason is sent at most once an hour, remembered on disk because the server sleeps. The error's own text stays out: it can quote a learner. It is sent in the background, and a Discord problem is only a fallback row.
