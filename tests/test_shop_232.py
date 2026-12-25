@@ -35,16 +35,18 @@ def rows(**bad):
 
 
 def outcomes(rs, **kw):
-    return shop_js(f"Shop.outcomes({json.dumps(NAMES)}, {json.dumps(rs)}, {json.dumps(kw)})")
+    return shop_js(f"Shop.outcomes(Shop.sceneFor({json.dumps(REFUND)}), {json.dumps(rs)}, {json.dumps(kw)})")
 
 
 @node
-def test_only_a_milestone_with_these_tests_has_a_shop():
-    assert shop_js(f"Shop.sceneFor({json.dumps(NAMES)}).length") == 5
-    other = next(m for m in COURSE["milestones"] if m["id"] != "refund_tool")["test_names"]
-    assert shop_js(f"Shop.sceneFor({json.dumps(other)})") is None
-    assert shop_js(f"Shop.sceneFor({json.dumps(NAMES[:4])})") is None
-    assert shop_js(f"Shop.sceneFor({json.dumps(NAMES + ['test_new'])})") is None  # no test goes unseen
+def test_a_scene_plays_only_when_it_covers_the_milestones_tests():  # the cast comes from the course (#233)
+    def cast(milestone):
+        return shop_js(f"Shop.sceneFor({json.dumps(milestone)})")
+    assert len(cast(REFUND)) == 5
+    assert cast({**REFUND, "scene": None}) is None
+    assert cast({**REFUND, "scene": {**REFUND["scene"], "place": "moon"}}) is None
+    assert cast({**REFUND, "test_names": NAMES[:4]}) is None
+    assert cast({**REFUND, "test_names": NAMES + ["test_new"]}) is None  # no test goes unseen
 
 
 @node
@@ -78,8 +80,8 @@ def test_code_that_did_not_load_or_timed_out_judges_no_customer():
 @node
 def test_later_runs_replay_only_failures_and_changes():
     first, second = rows(over=DID_NOT, twice=DID_NOT), rows(twice=DID_NOT)
-    js = (f"(() => {{ const a = Shop.outcomes({json.dumps(NAMES)}, {json.dumps(first)}, {{}});"
-          f"const b = Shop.outcomes({json.dumps(NAMES)}, {json.dumps(second)}, {{}});"
+    js = (f"(() => {{ const c = Shop.sceneFor({json.dumps(REFUND)}), a = Shop.outcomes(c, {json.dumps(first)}, {{}});"
+          f"const b = Shop.outcomes(c, {json.dumps(second)}, {{}});"
           "return [Shop.toPlay(a, null), Shop.toPlay(b, a), Shop.toPlay(b, b)]; })()")
     assert shop_js(js) == [[0, 1, 2, 3, 4], [1, 2], [2]]
 
@@ -117,10 +119,12 @@ def test_without_the_shop_script_a_run_works_as_before():
 
 
 @node
-def test_shop_shows_on_refund_and_stays_hidden_elsewhere():
+def test_shop_shows_on_every_milestone_with_a_scene():
     look = 'await page.open(); return page.shown("shop");'
     assert in_shop(look) is True
-    assert in_shop(look, view=COURSE) is False  # opens on milestone 1
+    assert in_shop(look, view=COURSE) is True  # opens on milestone 1, which has its own cast (#233)
+    bare = {**REFUND, "scene": None}
+    assert in_shop(look, view={**COURSE, "milestones": [bare]}) is False
 
 
 @node
