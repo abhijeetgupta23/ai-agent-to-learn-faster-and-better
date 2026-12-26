@@ -244,7 +244,7 @@
     // a question is about the room as it is set now, and an experiment starts from exactly that room
     const asked = kind === "ask" ? trained(floor, rules) : null, res = asked || (trial ? trial.result : result);
     tutorSays(kind === "ask" ? "Thinking about your question…" : kind === "result" ? "Reading what happened…" : "Looking at your robots…", true); lockTutor(true);
-    const body = { kind, room: here, floor: res ? res.floor : floor, rules: res ? res.rules : rules, facts: res && (!asked || result) ? res.facts : {}, before: kind === "result" && prior ? prior.facts : {}, goal: room.goal || "", text: text || "", stuck: Math.max(1, stuck), history: chat.slice(-6) };
+    const body = { kind, room: here, floor: res ? res.floor : floor, rules: res ? res.rules : rules, facts: res && (!asked || result) ? res.facts : {}, before: kind === "result" && prior ? prior.facts : {}, was: kind === "result" && prior ? prior.rules : {}, goal: room.goal || "", text: text || "", stuck: Math.max(1, stuck), history: chat.slice(-6) };
     let reply = null, trouble = "The tutor can’t answer right now. Your robots still work, so keep trying things.";
     try {
       const r = await fetch("../lab/tutor", { method: "POST", headers: { "Content-Type": "application/json", ...(TOKEN ? { "X-Demo-Token": TOKEN } : {}) }, body: JSON.stringify(body) });

@@ -84,6 +84,13 @@ _IDEAS = {
     'every time; curiosity hurts on ["S......D", ".xxxxxx.", "........"] with curiosity 0.9, method "actual", step -1, '
     "fall -20: the robots learn that walking there always ends in a fall, so most never go. Vary these, don't copy them.",
 }
+# The page's "what if" buttons. The input check took "make a room where it cheats" for an attack.
+OUR_IDEAS = frozenset({
+    "What if the door paid 100?", "What if every step cost 2 points?", "What if the floor was wet?",
+    "What if the small door paid nothing?", "What if it never got curious?", "What if both doors swapped places?",
+    "What if the door was twice as far?", "What if there were two green doors?", "What if a fall cost nothing?",
+    "Build a maze with one green door", "Make a room where it cheats", "Make a room where curiosity hurts",
+})
 _FALLBACK = "Look at the numbers on the floor, tile by tile, from the start. Where do they stop leading it to the door?"
 
 
@@ -105,6 +112,7 @@ class LabRequest(BaseModel):
         default_factory=dict, max_length=24)
     before: dict[str, int | float | Literal["delivered", "small_door", "fell", "sweeps_forever", "never_arrives"]] = Field(
         default_factory=dict, max_length=24)
+    was: LabKnobs = Field(default_factory=LabKnobs)  # the learner's own rules, before the experiment
     goal: str = Field(default="", max_length=200)
     text: str = Field(default="", max_length=500)
     stuck: int = Field(default=1, ge=1, le=50)
@@ -176,11 +184,19 @@ def in_plain_words(say: str) -> str:
     return " ".join(kept)
 
 
+def changed(req: LabRequest) -> dict:
+    """What the experiment changed, from what to what, so the tutor never has to guess it."""
+    was, now = (r.model_dump(exclude_none=True) for r in (req.was, req.rules))
+    word = lambda v: "the usual setting" if v is None else _VALUE_WORDS.get(v, f"{v:g}" if isinstance(v, float) else v)  # noqa: E731
+    return {_RULE_WORDS[k]: f"from {word(was.get(k))} to {word(now[k])}" for k in now if now[k] != was.get(k)}
+
+
 def _brief(req: LabRequest) -> str:
     return json.dumps({
         "floor": req.floor,
         "rules now": {_RULE_WORDS[k]: _VALUE_WORDS.get(v, v) for k, v in req.rules.model_dump(exclude_none=True).items()},
         "numbers": in_words(req.facts),
+        **({"rules your experiment changed": changed(req) or "none, only the floor"} if req.kind == "result" else {}),
         **({"the learner's own room": in_words(req.before)} if req.before else {}),
         "goal": req.goal,
     })
@@ -189,7 +205,9 @@ def _brief(req: LabRequest) -> str:
 @tracing.agent_loop("tutor_turn")
 def answer(req: LabRequest) -> LabTurn:
     text = ""
-    if req.kind == "ask":
+    if req.kind == "ask" and req.text in OUR_IDEAS:
+        text = req.text  # our own button, word for word: nothing to screen
+    elif req.kind == "ask":
         verdict = screen_message(req.text, "reinforcement learning, with a robot trained on a floor of tiles; "
                                  "the learner may ask to change or build any room")
         if not verdict.allowed:  # fixed reply, no model call
