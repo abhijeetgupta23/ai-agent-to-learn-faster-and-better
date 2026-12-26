@@ -34,7 +34,7 @@ from src.schemas import (
 
 log = logging.getLogger(__name__)
 
-WRITERS = 2
+WRITERS = 4  # drafts at once: with 2, about one lesson in four had no game (#301)
 REVIEW_TOKENS = 8000  # its thinking counts toward this
 REVIEW_EFFORT = "low"  # the learner is waiting: it compares pictures with words, it solves nothing
 # The most a review can cost, a call and its repair.
