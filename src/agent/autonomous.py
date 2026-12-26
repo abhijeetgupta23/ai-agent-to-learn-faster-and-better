@@ -37,6 +37,7 @@ from src.schemas import (
     movement,
 )
 import src.tools.play_review as play_review
+from src import course_graph
 from src.tools import diagnose_learner, generate_artifact, make_play, plan_workflow, update_learner_model
 
 log = logging.getLogger(__name__)
@@ -239,20 +240,27 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
     shown as it is, unless the review already called it false. One still being written is given up, and the session is charged the most it can still cost, because its real bill comes too late.
     """
     stop, why, running = threading.Event(), [], play_review.Running()
+    notes = ""  # the private course map's part for this topic, once `work` has looked it up
     told = threading.Lock()  # taken once, by whoever tells the page first: this thread or `finish`
 
     def tell(play) -> None:
         if not told.acquire(blocking=False):
             return
+        why[:] = [w for w in why if not course_graph.copied(w, notes)]
+        if play is not None and play_review.copies(play, notes):  # the last gate before the page
+            why.append("refused: too close to the private notes")
+            play = None
         if play is None:
             return emit("no_play", {"step_number": step.step_number, "why": list(why)})
         state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
         emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"),
-                      **({"refused": list(why)} if why else {})})
+                      **({"refused": list(why)} if why else {}), **({"from_map": True} if notes else {})})
 
     def work():
-        _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream
-        play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why, running)
+        nonlocal notes
+        _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream, private notes included
+        notes = course_graph.for_concept(concept.name, concept.description)  # "" when no saved map has this topic
+        play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why, running, notes=notes)
         if not stop.is_set():
             tell(play)
 

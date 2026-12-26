@@ -134,3 +134,7 @@ def copied(say: str, private: str) -> bool:
         if any(tuple(held[i:i + RUN]) in runs for i in range(len(held) - RUN + 1)):
             return True
     return False
+
+
+def for_concept(name: str, description: str = "") -> str:
+    return ""  # STAND-IN: the real one comes from the course map branch
