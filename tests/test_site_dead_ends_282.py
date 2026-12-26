@@ -247,10 +247,18 @@ def test_a_replay_is_a_recording_and_leaves_the_visitors_lesson_alone():
 
 
 @pytest.mark.parametrize("i", [0, 1, 2])
-def test_each_replay_is_a_whole_recorded_lesson(i):
+def test_each_replay_holds_what_the_page_needs(i):
     events = json.loads((REPLAYS / f"{i}.json").read_text())
     names = [e[0] for e in events]
-    assert names[:5] == ["graph", "learner", "gap", "workflow", "artifact"]
+    assert names[:4] == ["graph", "learner", "gap", "workflow"]
     target = events[2][1]["gap"]["target_concept_id"]
     assert target in {n["id"] for n in events[0][1]["nodes"]}
-    assert events[4][1]["artifact"]["title"]
+    assert names[4:5] in ([], ["artifact"])
+
+
+@node
+def test_a_recording_without_a_lesson_still_ends_with_a_way_on():
+    got = play("""runFeatured(2); await new Promise(r => setTimeout(r, 200));
+        return { feed: page.byId("feed").textContent, journey: !!page.byId("journey") };""",
+               replay=[["graph", {"nodes": []}]])
+    assert "Start my own lesson" in got["feed"] and "Back to home" in got["feed"] and not got["journey"]

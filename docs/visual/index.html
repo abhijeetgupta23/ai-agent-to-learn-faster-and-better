@@ -2708,15 +2708,19 @@ async function playReplay(i) {
       dispatch(event, data);
     }
     setStatus("Replay");
+    if (document.getElementById("journey")) { // this recording holds the tutor's decision, not the lesson
+      document.getElementById("feed").innerHTML = "";
+      replayEnd("Alice’s map, the reason and her new plan are what the tutor decided here. Her lesson isn’t in this recording.");
+    }
   } catch (e) {
     if (gen === restoreGen) showStopped("The recording couldn’t be loaded. Go home and pick another.");
   }
 }
 const REPLAY_PAUSE = { gap: 1200, workflow: 1200, artifact: 1200, play: 400 };
-function replayEnd() {
+function replayEnd(line = "This is where Alice answers, and her answer decides what comes next.") {
   const end = document.createElement("div");
   end.className = "replay-end";
-  end.innerHTML = `<p>This is where Alice answers, and her answer decides what comes next.</p>
+  end.innerHTML = `<p>${esc(line)}</p>
     <div class="btns"><button type="button" class="good" onclick="goHome(); startSession()">Start my own lesson</button>
       <button type="button" class="quiet" onclick="goHome()">Back to home</button></div>`;
   document.getElementById("feed").appendChild(end); // after the lesson and its game

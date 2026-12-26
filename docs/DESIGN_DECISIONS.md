@@ -450,3 +450,9 @@ How to use it:
 - replaces: the live session behind "Watch this replay"; the old reset on the logo
 - affects: `docs/visual/index.html`, `docs/visual/replays/`, `src/server/app.py`, `src/agent/autonomous.py`
 - why: In plain words: walking the live site, a lesson froze for good when the server restarted, "I'm stuck" failed while the lesson's game was still being written, and the logo did nothing. Now the session is saved and ready the moment the lesson shows. The server pings every 15 seconds while it writes, so a page that hears nothing for a minute stops waiting and offers "Try again" and "Back to home". Home keeps the open lesson and offers it back. "Watch this replay" plays the events of a real session run on 26 December 2026 and stops where Alice would answer: it costs nothing and never touches the visitor's own lesson. The words beside each replay match what the tutor chose in it. "Why this lesson" is written by code from the map and the learner's record, because the model's own reason was full of rule numbers and ids; that one is still under "See how the tutor decided". The home page now says when the tests last ran, instead of "on every change", which was not true. Page layout: the two columns line up with the header, and robot and project doors sit beside the subject list instead of below it.
+
+## D-066f · A small difference is drawn as a thing of its own
+- date: 2026-12-26 · status: active · source: seventeenth live run of the games, story #278
+- replaces: nothing; extends D-066e
+- affects: `src/tools/play.py`, `src/tools/play_review.py`
+- why: In plain words: in the bat-and-ball puzzle the wrong answer is 10 cents and the right one is 5. Drawn as they are, the two look the same, so our own check refused every try and the lesson got no game. The writer is now told to show the difference itself, such as a bar called "Too much" that stays empty when the sum is right. An earlier live game with an "Extra cents" bar passed this way.
