@@ -12,8 +12,9 @@ import os
 import re
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+from src import llm
 from src.agent import giveaway
 from src.harness import cost, events, traces
 from src.server import guards
@@ -24,6 +25,7 @@ PARTS = {
     "safety": "safety check",
     "teacher": "teacher",
     "giveaway": "giveaway check",
+    "game": "game maker",
     "run": "Run box",
     "reviewer": "reviewer",
     "storage": "saved work",
@@ -33,14 +35,35 @@ _EVENT_PART = {
     "teacher_gate": "teacher", "leak_check": "giveaway", "sandbox": "run", "judge": "reviewer",
     "pressure_check": "reviewer", "session_store": "storage", "learner_history": "storage", "evidence": "storage",
     "teacher_tools": "teacher", "giveaway_score": "giveaway", "grader": "reviewer",
+    "game": "game",
 }
+# Here "request" means the model did not answer, so the learner's page is fine.
+_TEACHING = re.compile(r"/lab/tutor|/agent/sessions/(start_stream|[^/]+/respond_stream)")
 _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
     "jev_screen": "safety", "teacher": "teacher", "teacher_backup": "teacher", "orchestrator": "teacher",
     "leak_check": "giveaway", "sandbox": "run", "jev_pressure": "reviewer",
     "judge_scorer": "reviewer", "judge_stronger": "reviewer",
     "grader_question": "reviewer", "grader_verdict": "reviewer",
     "grader_placement_questions": "reviewer", "grader_placement": "reviewer",
+    "lab_tutor": "teacher", "map_pick": "teacher", "diagnose": "teacher", "plan": "teacher", "generate:reading": "teacher",
+    "generate:interactive": "teacher", "generate:socratic": "teacher", "plan:play": "game",
+    "generate:play": "game", "generate:play_simple": "game", "generate:play_fixed": "game", "review:play": "game",
 }
+_AGAIN = (":grounded", ":repair")  # endings of the same step: with the learner's own source, and asked again
+# What the money went on: the first match wins, on a step's name without those endings.
+_KINDS = (
+    ("Lesson games", re.compile(r"(plan|generate|review):play")),
+    ("Writing lessons", re.compile(r"orchestrator|map_pick|diagnose|plan|generate:|extract_graph|chart")),
+    ("Robot lesson", re.compile(r"lab_tutor")),
+    ("Cake shop lesson", re.compile(r"order_desk")),
+    ("Tutor's replies", re.compile(r"teacher")),
+    ("Reviews and check-ins", re.compile(r"judge_|grader_|method_check")),
+    ("Safety and giveaway checks", re.compile(r"jev_|leak_check|giveaway_score")),
+    ("Learners' project code", re.compile(r"gateway")),
+    ("Checking the models still answer", re.compile(r"model_check")),
+)
+_OTHER = "Everything else"
+SPEND_DAYS = 7
 _WRAPPERS = ("tutor_turn", "lesson_build")  # they only hold other steps
 _LABELS = {
     "jev_screen": "Safety check", "input_check": "Safety check", "teacher": "Teacher",
@@ -56,6 +79,13 @@ _LABELS = {
     "giveaway_score": "Scoring the reply", "discord_alert": "Discord alert", "learner_history": "Saved work, past pieces",
     "evidence": "Learning record", "teacher_tools": "Tutor's tools",
     "teacher_tool": "Tutor's tools", "tool": "Tutor asked for an unknown tool",
+    "lab_tutor": "Robot tutor", "order_desk": "Cake shop AI", "map_pick": "Looked for the topic in your course maps", "chart": "Drew the Run chart", "extract_graph": "Read the learner's source",
+    "model_check": "Checked that a model answers", "method_check": "Checked the method",
+    "diagnose": "Found the learner's gap", "plan": "Planned the lessons",
+    "generate:reading": "Wrote the lesson", "generate:interactive": "Wrote the lesson",
+    "generate:socratic": "Wrote the lesson", "game": "Lesson game", "plan:play": "Planned the game",
+    "generate:play": "Wrote the game", "generate:play_simple": "Wrote a simpler game",
+    "generate:play_fixed": "Fixed the game", "review:play": "Looked at the game's pictures",
     "tool:latest_run": "Tutor looked at the latest Run",
     "tool:latest_code": "Tutor looked at the latest code",
     "tool:learner_history": "Tutor looked at past work",
@@ -89,7 +119,81 @@ def _rate() -> dict:
             "checked": giveaway.AGREEMENT is not None, "agreement": giveaway.AGREEMENT}
 
 
+# ---- spend and credit (#288) ---------------------------------------------------
+
+# Account -> (where credit is added, the models it pays for as an SQL LIKE pattern).
+_ACCOUNTS = {
+    "Claude": ("https://platform.claude.com/settings/billing", "claude%"),
+    "OpenRouter": ("https://openrouter.ai/settings/credits", "%/%"),
+    "DeepSeek": ("https://platform.deepseek.com/top_up", "deepseek-%"),
+}
+
+
+def credit_fix(reason: str) -> dict | None:
+    """What to tell the owner about a failure that means an account is empty; None for any other."""
+    account = reason.removesuffix(events.OUT_OF_CREDIT)
+    if account == reason or account not in _ACCOUNTS:
+        return None
+    return {"headline": f"The site ran out of {account} credit", "text": f"Add {account} credit",
+            "url": _ACCOUNTS[account][0], "account": account}
+
+
+def _paid_by(account: str) -> tuple[str, str]:
+    """Two LIKE patterns for the models this account pays for. Jev's steps say "jev-latest" whoever
+    serves it, and that is OpenRouter unless there is a TypeSafe key (llm.jev_client_and_model)."""
+    models = _ACCOUNTS[account][1]
+    jev = account == "OpenRouter" and not os.environ.get("TYPESAFE_API_KEY", "").strip()
+    return models, llm.JEV_MODEL if jev else models
+
+
+def _empty_account() -> dict | None:
+    """The newest account that ran out and has not answered a paid call since, however long ago."""
+    for reason, at in events.EVENTS.spent_credit():
+        fix = credit_fix(reason)
+        if fix and not traces.TRACES.query(
+                "SELECT 1 FROM spans WHERE start > ? AND outcome = 'ok' AND cost_usd > 0 "
+                "AND (json_extract(attrs, '$.model') LIKE ? OR json_extract(attrs, '$.model') LIKE ?) LIMIT 1",
+                (_ns(at), *_paid_by(fix["account"]))):
+            return fix
+    return None
+
+
+def _base(name: str) -> str:
+    for ending in reversed(_AGAIN):
+        name = name.removesuffix(ending)
+    return name
+
+
+def _spend() -> dict:
+    """Today against the cap, then the last 7 days (UTC, like the cap) from the saved steps."""
+    today = datetime.now(timezone.utc).date()
+    dates = [(today - timedelta(days=n)).isoformat() for n in reversed(range(SPEND_DAYS))]
+    since = _ns(f"{dates[0]}T00:00:00+00:00")
+    days, kinds = dict.fromkeys(dates, 0.0), {}
+    for day, name, usd in traces.TRACES.query(
+            "SELECT date(start / 1000000000, 'unixepoch'), name, SUM(cost_usd) FROM spans "
+            "WHERE start >= ? AND cost_usd > 0 GROUP BY 1, 2", (since,)):
+        kind = next((label for label, names in _KINDS if names.match(_base(name))), _OTHER)
+        kinds[kind] = kinds.get(kind, 0.0) + usd
+        if day in days:
+            days[day] += usd
+    return {"today_usd": cost.DAILY.today_usd(), "cap_usd": guards.DAILY_USD_CAP,
+            "days": [{"date": d, "usd": round(usd, 6)} for d, usd in days.items()],
+            "kinds": [{"label": k, "usd": round(usd, 6)}
+                      for k, usd in sorted(kinds.items(), key=lambda found: -found[1])]}
+
+
 # ---- overview ----------------------------------------------------------------
+
+
+def _event_part(event: dict) -> str | None:
+    if event["step"] == "request" and _TEACHING.fullmatch(event["path"]) and not event["reason"].startswith("HTTP"):
+        return "teacher"
+    return _EVENT_PART.get(event["step"])
+
+
+def _span_part(name: str) -> str | None:
+    return _SPAN_PART.get(_base(name)) or ("teacher" if name.startswith("tool:") else None)
 
 
 def _headline(parts: list[dict], failed_requests: int, used: bool) -> str:
@@ -110,18 +214,18 @@ def overview() -> dict:
     broke: dict[str, set[str]] = {}  # trace id -> the parts that failed in it
     failed_requests = set()
     for n, event in enumerate(recent):
-        part = _EVENT_PART.get(event["step"])
+        part = _event_part(event)
         if part:
             signals[part].append((_ns(event["at"]), event["outcome"]))
         if event["outcome"] == "failed":
             failed_requests.add(event["trace_id"] or n)
             broke.setdefault(event["trace_id"], set()).add(part)
 
-    marks = ", ".join("?" * len(_SPAN_PART))
     for name, at in traces.TRACES.query(
-            f"SELECT name, MAX(end) FROM spans WHERE start >= ? AND outcome = 'ok' "
-            f"AND name IN ({marks}) GROUP BY name", (since, *_SPAN_PART)):
-        signals[_SPAN_PART[name]].append((at, "ok"))
+            "SELECT name, MAX(end) FROM spans WHERE start >= ? AND outcome = 'ok' GROUP BY name", (since,)):
+        part = _SPAN_PART.get(_base(name))
+        if part:
+            signals[part].append((at, "ok"))
 
     asked = traces.TRACES.query(
         "SELECT trace_id, end, status, action FROM spans WHERE action != '' AND start >= ? "
@@ -153,11 +257,15 @@ def overview() -> dict:
     newest = next((e for e in reversed(recent) if e["outcome"] == "failed"), None)
     detail = (f"Newest failure: {label(newest['step'])}, {newest['reason']}." if newest
               else "No failures in the last 24 hours.")
+    fix = _empty_account()
+    if fix:
+        detail = f"No {fix['account']} answer has worked since. Add credit, then ask the tutor something to check."
     return {
-        "headline": _headline(parts, len(failed_requests), used),
+        "headline": fix["headline"] if fix else _headline(parts, len(failed_requests), used),
+        "fix": fix and {"text": fix["text"], "url": fix["url"]},
         "detail": detail,
         "last_failure_at": events.EVENTS.last_failed_at(),
-        "spend": {"today_usd": cost.DAILY.today_usd(), "cap_usd": guards.DAILY_USD_CAP},
+        "spend": _spend(),
         "parts": parts,
         "giveaway": _rate(),
     }
@@ -184,6 +292,7 @@ def _rows(found: list[tuple], failed: set[str], fallback: set[str]) -> list[dict
     gave = dict(traces.TRACES.query(
         f"SELECT trace_id, score >= ? FROM scores WHERE trace_id IN "
         f"({', '.join('?' * len(ids))})", (giveaway.THRESHOLD, *ids))) if ids else {}
+    gameless = events.EVENTS.with_step("game", ids)
     rows = []
     for trace_id, start, end, status, action in found:
         if trace_id in failed or status >= 500:
@@ -195,6 +304,7 @@ def _rows(found: list[tuple], failed: set[str], fallback: set[str]) -> list[dict
         rows.append({"trace_id": trace_id, "at": _iso(start), "action": traces.ACTIONS[action],
                      "result": result, "ms": (end - start) // 1_000_000,
                      "cost_usd": round(spent.get(trace_id) or 0.0, 6),
+                     "no_game": trace_id in gameless,
                      "gave_away": bool(gave[trace_id]) if trace_id in gave else None})
     return rows
 
@@ -227,13 +337,19 @@ def requests(result: str | None = None, before: str | None = None, limit: int = 
 
 
 def label(name: str) -> str:
+    again, name = name.endswith(":repair"), _base(name)
+    said = _label(name)
+    return f"{said}, second try" if again else said
+
+
+def _label(name: str) -> str:
     if name.startswith("tool:") and name not in _LABELS:
         return f"Lesson step: {name[5:].replace('_', ' ')}"
     return _LABELS.get(name) or name.replace("_", " ").replace(":", ", ").capitalize()
 
 
-def _step(name, start_ms, ms, outcome, reason="", detail="", model=None, cost_usd=None) -> dict:
-    return {"name": name, "label": label(name), "start_ms": max(0, start_ms), "ms": ms,
+def _step(name, part, start_ms, ms, outcome, reason="", detail="", model=None, cost_usd=None) -> dict:
+    return {"name": name, "part": part, "label": label(name), "start_ms": max(0, start_ms), "ms": ms,
             "outcome": outcome, "reason": reason, "detail": detail, "model": model,
             "cost_usd": cost_usd}
 
@@ -266,11 +382,11 @@ def request(trace_id: str) -> dict | None:
             run_id = uuid.UUID(hex=span_id.zfill(32))
         if action or name in _WRAPPERS:
             continue
-        steps.append(_step(name, (start - began) // 1_000_000, (end - start) // 1_000_000,
+        steps.append(_step(name, _span_part(name), (start - began) // 1_000_000, (end - start) // 1_000_000,
                            attrs.get("outcome", ""),
                            attrs.get("reason") or attrs.get("error_type", ""),
                            model=attrs.get("model"), cost_usd=attrs.get("cost_usd")))
-    steps += [_step(e["step"], (_ns(e["at"]) - began) // 1_000_000, None, e["outcome"],
+    steps += [_step(e["step"], "teacher" if e["step"] == "teacher_tool" else _event_part(e), (_ns(e["at"]) - began) // 1_000_000, None, e["outcome"],
                     e["reason"], e["detail"]) for e in saved]
     for step in steps:
         if step["name"] == "giveaway_score":  # it runs after the reply: keep it on the request's time line

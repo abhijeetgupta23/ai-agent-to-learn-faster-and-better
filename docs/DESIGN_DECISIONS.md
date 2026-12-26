@@ -20,7 +20,7 @@ How to use it:
 - why: four outfits made the app feel inconsistent, and the main one was the generic purple of AI-made apps.
 
 ## D-002 · Board + paper
-- date: 2026-10-20 · status: replaced by D-071 · source: owner (#65)
+- date: 2026-10-20 · status: replaced by D-072 · source: owner (#65)
 - replaces: —
 - affects: `--board` (header, tutor's brain), `--bg` / `--paper` (page, lessons)
 - why: chalkboard green gives the classroom identity; lessons sit on light paper because dark-on-light text is read more accurately (Piepenbrock, Mayr & Buchner). The green is the brand, not a learning claim: evidence that a specific hue helps learning is weak.
@@ -32,7 +32,7 @@ How to use it:
 - why: pointing at the essential part helps memory when used sparingly (signaling meta-analyses: Schneider et al. 2018, Richter et al. 2016). Large yellow areas would dilute it.
 
 ## D-004 · Cool paper, not warm cream
-- date: 2026-10-20 · status: replaced by D-071 · source: owner (#65)
+- date: 2026-10-20 · status: replaced by D-072 · source: owner (#65)
 - replaces: warm cream `--bg: #f3eee0` (first paint in `25fa5ef`)
 - affects: `--bg`, `--paper`, `--border`, `--tint`
 - why: warm cream is one of the common looks of AI-made pages (frontend-design skill). A cool, slightly green-grey paper (`#f3f5f2`) matches the board.
@@ -469,7 +469,13 @@ How to use it:
 - affects: `src/course_graph.py`, `src/agent/lab_tutor.py`, `src/tools/generate.py`, `src/agent/teacher.py`, `src/server/admin.py`, `src/server/admin.html`
 - why: In plain words: the map of what people usually get wrong is what makes the tutor aim well, and this code is public. So the owner adds the map on the private panel, the server keeps it, and the tutor reads one room's part. Any other lesson gets the one topic that is about the same thing, or nothing: a wrong topic does more harm than none. A check stops any reply that copies it. It cannot stop a reply that says the same thing in other words: teaching is doing that.
 
-## D-071 · One evening look on every page, and nothing moves unless you moved it
+## D-071 · The panel shows spend by day, names an empty account, and a test keeps it from falling behind
+- date: 2026-12-26 · status: active · source: owner ("Admin panel needs updates???"), story #288
+- replaces: nothing; extends D-048 and D-055
+- affects: `src/server/` (`admin.html`, `panel`, `alerts`), `src/harness/` (`events`, `retry`, `traces`), `src/agent/autonomous.py`
+- why: In plain words: games and the robot lesson arrived after the panel, so it did not list robot questions or say when a lesson had no game. On 26 December the Claude account ran dry and the panel could only have said "BadRequestError". Now the top line says which account is empty, with one button to add credit, until that account answers again; Discord says it once an hour, also when a backup hid it. Spend is seven bars and a ranked list, because "how much" and "on what" are two questions. A missing game is its own mark and not a failure: the lesson still came. The cause of the gap is fixed too: a test reads every step name and visitor route in the code, and fails when the panel has no name for one. The page no longer keeps its own copy of which step belongs to which part.
+
+## D-072 · One evening look on every page, and nothing moves unless you moved it
 - date: 2026-12-26 · status: active · source: owner ("Notice how the webpage changes on click"; look C, 25 December), story #296
 - replaces: D-002 and D-004 (green board, light paper); the separate palette D-054 gave the course screen, which is now everyone's
 - affects: `docs/visual/index.html`, `docs/visual/lab.html`, `docs/visual/note.html`, font caching in `src/server/app.py`

@@ -156,7 +156,7 @@ def test_header_and_footer_use_the_board_colour():
         assert _uses_var(_bg(sel), board) or _resolve(_bg(sel)) == BOARD()[1], sel
 
 
-def test_page_and_lesson_use_the_evening_ground():  # D-071 replaces the light paper of D-002
+def test_page_and_lesson_use_the_evening_ground():  # D-072 replaces the light paper of D-002
     for sel in ("body", ".lesson"):
         h = _resolve(_bg(sel))
         assert h, f"{sel} background not a plain colour/var"

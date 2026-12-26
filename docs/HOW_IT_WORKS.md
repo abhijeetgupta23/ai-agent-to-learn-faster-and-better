@@ -559,14 +559,15 @@ Lesson building is the other agent loop (`lesson_build`: each model and tool cal
 ```
 steps (traces.sqlite) ┐
 failures (events.sqlite) ├─► panel.py ─► /admin/api/* (signed in) ─► admin.html
-today's spend ┘
+spend ┘
 ```
 
 | On the page | What it shows |
 |---|---|
-| Top | one sentence, the last failure with its date, how many replies of the last 7 days gave away the answer, today's spend against the cap |
+| Top | one sentence, the last failure with its date, how many replies of the last 7 days gave away the answer, today's spend against the cap. When a model account has no credit left it says which one, with a link to add some |
+| Spend | what each of the last 7 days (UTC) cost, and what it went on |
 | Map | each part with a word for its last 24 hours; picking a request lights the parts it went through |
-| List | what learners did, newest first; a reply that gave away the answer says so; filter to failed or backup; "Show older" |
+| List | what learners did, newest first; a reply that gave away the answer and a lesson that came without a game say so; filter to failed or backup; "Show older" |
 | One request | each step with its time; a broken one with a plain sentence and the raw reason; links to Logfire and LangSmith, or the trace number to copy |
 
 Set `ADMIN_TOKEN` to turn it on. It refreshes every 30 seconds while the tab is visible. No learner text or code is on it. Code: `src/server/admin.py`, `src/server/panel.py`, `src/server/admin.html`.

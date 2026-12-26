@@ -159,6 +159,21 @@ def refusal(exc: BaseException) -> dict:
     return {}
 
 
+_ACCOUNTS = {"api.anthropic.com": "Claude", "openrouter.ai": "OpenRouter", "api.deepseek.com": "DeepSeek"}
+
+
+def out_of_credit(exc: BaseException) -> str:
+    """The account whose credit is spent ("Claude", "OpenRouter" or "DeepSeek"), or "" for any other error (#288).
+
+    Anthropic answers a spent balance with a 400, the others with a 402.
+    """
+    response = getattr(exc, "response", None)
+    host = getattr(getattr(getattr(response, "request", None), "url", None), "host", None)
+    status = getattr(response, "status_code", None)
+    spent = status == 402 or (status == 400 and "credit balance is too low" in str(exc).lower())
+    return _ACCOUNTS.get(host, "") if spent else ""
+
+
 def host_message(exc: BaseException) -> str:
     """The host's own words about a refusal, or "". Never for a trace: it can hold any text."""
     raw = _metadata(exc).get("raw")

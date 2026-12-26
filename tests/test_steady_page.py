@@ -1,4 +1,4 @@
-"""Nothing on the page moves by itself (D-071): static checks on what the click film showed."""
+"""Nothing on the page moves by itself (D-072): static checks on what the click film showed."""
 
 import re
 from pathlib import Path

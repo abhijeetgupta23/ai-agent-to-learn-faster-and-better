@@ -240,7 +240,7 @@ def test_idea_count_matches_the_number_of_concepts_in_the_domain():
 
 
 def test_subject_button_shows_its_count_as_ideas_and_phone_hides_it():
-    body = "".join(re.findall(r'<button type="button" class="chip".*?</button>', HTML))  # in the page since D-071
+    body = "".join(re.findall(r'<button type="button" class="chip".*?</button>', HTML))  # in the page since D-072
     assert re.search(r"\bideas?\b", body), "each subject must print its count with the word 'ideas'"
     classes = set(re.findall(r"""(?:className\s*=|classList\.add\()\s*["']([\w -]+)["']""", body)) - {"chip"}
     classes |= {c for chunk in re.findall(r"""class=["']([\w -]+)["']""", body) for c in chunk.split()}
@@ -358,7 +358,7 @@ def test_header_links_are_44px_tall_and_visible_at_390px():
     nav = [d for d in links if d.attrs.get("id") in ("nav-learn", "nav-evals") or "watch a lesson" in _text(d).lower()]
     assert len(nav) == 3
     rules = _phone_effective_rules()
-    # On a phone the bar is one row (D-071): the recorded lessons are reached by scrolling home.
+    # On a phone the bar is one row (D-072): the recorded lessons are reached by scrolling home.
     for el in [d for d in nav if d.attrs.get("id") != "nav-replays"]:
         p = _props_of(el, rules)
         assert p.get("display") != "none", _text(el)
