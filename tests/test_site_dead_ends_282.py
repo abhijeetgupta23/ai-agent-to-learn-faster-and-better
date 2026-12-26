@@ -284,7 +284,7 @@ def test_each_replay_holds_what_the_page_needs(i):
     assert names[:4] == ["graph", "learner", "gap", "workflow"]
     target = events[2][1]["gap"]["target_concept_id"]
     assert target in {n["id"] for n in events[0][1]["nodes"]}
-    assert names[4:5] in ([], ["artifact"])
+    assert names[4] == "artifact"
 
 
 @node

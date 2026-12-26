@@ -45,7 +45,10 @@ async function free(size) { // everything that starts no lesson
     if (!(await page.locator("#start").isVisible())) bad(`replay ${i}: the logo did not go home`);
   }
   await page.getByRole("button", { name: "Build a support bot" }).or(page.getByRole("link", { name: "Build a support bot" })).first().click();
-  await page.waitForFunction(() => document.getElementById("work-title").textContent, null, { timeout: 30_000 });
+  const ready = () => document.getElementById("work-title").textContent, skip = page.getByRole("button", { name: /^Skip/ });
+  await skip.or(page.locator("#work-title:not(:empty)")).first().waitFor({ timeout: 120_000 }); // a new visitor gets a few questions first
+  if (!(await page.evaluate(ready))) { await look("project questions"); await skip.first().click(); }
+  await page.waitForFunction(ready, null, { timeout: 30_000 });
   await look("project");
   await page.goto(`${BASE}/visual/lab.html`, { waitUntil: "load" });
   await look("robot lesson");
@@ -91,7 +94,7 @@ async function record(i) { // the events a replay file needs, on one line
     const m = part.match(/^event: (\w+)\ndata: (.*)$/s);
     if (m && want.has(m[1])) events.push([m[1], JSON.parse(m[2])]);
   }
-  if (!events.some(e => e[0] === "artifact")) bad(`record ${i}: no lesson came (${text.slice(0, 80)})`);
+  if (!events.some(e => e[0] === "artifact")) bad(`record ${i}: no lesson came; the end was: ${text.slice(-600)}`);
   say(`RECORDING ${i} ${JSON.stringify(events)}`);
   await page.close();
 }
