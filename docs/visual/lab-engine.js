@@ -14,7 +14,7 @@
     door: [0, 100, 10], small: [0, 100, 3], dust: [-10, 20, 0], step: [-5, 1, 0], fall: [-100, 0, -20],
     patience: [0, 0.99, 0.95], curiosity: [0, 1, 0.2], tries: [10, 1500, 400], wet: [0, 0.5, 0],
   };
-  const MAX_STEPS = 60;
+  const MAX_STEPS = 60, MAX_DUST = 3; // when dust pays once, the robot keeps a table for every mix of swept and unswept piles
 
   function rng(seed) { // mulberry32
     let a = seed >>> 0;
@@ -39,11 +39,13 @@
     rows.forEach((r, y) => { if (r.length !== w) throw new Error("every row has the same length"); [...r].forEach((t, x) => { if (!TILES.includes(t)) throw new Error(`unknown tile ${t}`); at.push({ t, x, y }); }); });
     const starts = at.filter(c => c.t === "S");
     if (starts.length !== 1) throw new Error("a floor needs exactly one start");
-    return { w, h, tile: at.map(c => c.t), start: at.indexOf(starts[0]), n: w * h };
+    const dust = at.map((c, i) => c.t === "~" ? i : -1).filter(i => i >= 0);
+    if (dust.length > MAX_DUST) throw new Error(`a floor has at most ${MAX_DUST} dust tiles`);
+    return { w, h, tile: at.map(c => c.t), start: at.indexOf(starts[0]), n: w * h, dust, mixes: 1 << dust.length };
   }
   const xy = (f, i) => [i % f.w, Math.floor(i / f.w)];
 
-  // One step in the world. `swept` only matters when dust pays once: then it is part of what the robot can see.
+  // One step in the world. `swept` has one bit for each dust tile. It only matters when dust pays once: then it is part of what the robot can see.
   function act(f, k, cell, swept, move, rand) {
     const go = k.wet && rand() < k.wet ? (move + (rand() < 0.5 ? 1 : 3)) % 4 : move; // a wet floor slides it sideways
     const [x, y] = xy(f, cell), nx = x + MOVES[go][0], ny = y + MOVES[go][1];
@@ -52,9 +54,9 @@
     const t = f.tile[to], entered = to !== cell;
     let pay = k.step, end = null;
     if (t === "D") { pay += k.door; end = "door"; } else if (t === "d") { pay += k.small; end = "small"; } else if (t === "x") { pay += k.fall; end = "fall"; }
-    let sweep = false;
-    if (t === "~" && entered) { sweep = true; if (k.dustPays === "always" || !swept) pay += k.dust; }
-    return { to, swept: swept || sweep, pay, end, sweep };
+    let sweep = false, pile = 0;
+    if (t === "~" && entered) { sweep = true; pile = 1 << f.dust.indexOf(to); if (k.dustPays === "always" || !(swept & pile)) pay += k.dust; }
+    return { to, swept: swept | pile, pay, end, sweep };
   }
 
   function best(q, s, rand) { // the best move; ties go to chance while learning, to none when only looking
@@ -64,24 +66,26 @@
   }
   const topOf = (q, s) => Math.max(q[s * 4], q[s * 4 + 1], q[s * 4 + 2], q[s * 4 + 3]);
 
+  const seen = (f, k, cell, swept) => cell * f.mixes + (k.dustPays === "once" ? swept : 0);
+
   // Follow what it has learned, with no exploring.
   function walk(f, k, q, rand, steps) {
-    const path = [f.start], sweeps = []; let cell = f.start, swept = false, pay = 0, end = null;
+    const path = [f.start], sweeps = []; let cell = f.start, swept = 0, pay = 0, end = null;
     for (let i = 0; i < (steps || MAX_STEPS) && !end; i++) {
-      const s = cell * 2 + (k.dustPays === "once" && swept ? 1 : 0), r = act(f, k, cell, swept, best(q, s, rand), rand);
+      const s = seen(f, k, cell, swept), r = act(f, k, cell, swept, best(q, s, rand), rand);
       cell = r.to; swept = r.swept; pay += r.pay; end = r.end; path.push(cell); if (r.sweep) sweeps.push(i + 1);
     }
     return { path, sweeps, pay: Math.round(pay * 10) / 10, end };
   }
 
   function train(rows, given, seed) {
-    const f = readFloor(rows), k = knobs(given), rand = rng(seed || 1), q = new Float64Array(f.n * 2 * 4), rate = 0.3;
+    const f = readFloor(rows), k = knobs(given), rand = rng(seed || 1), q = new Float64Array(f.n * f.mixes * 4), rate = 0.3;
     const marks = new Set([1, 2, 5, 10, 20, 40, 80, 150, 250, 400, 700, 1000, 1500].filter(t => t < k.tries)); marks.add(k.tries);
     const log = [], shots = [];
     for (let e = 1; e <= k.tries; e++) {
-      let cell = f.start, swept = false, end = null, pay = 0; const path = [cell];
+      let cell = f.start, swept = 0, end = null, pay = 0; const path = [cell];
       const pick = s => rand() < k.curiosity ? Math.floor(rand() * 4) : best(q, s, rand);
-      const see = () => cell * 2 + (k.dustPays === "once" && swept ? 1 : 0);
+      const see = () => seen(f, k, cell, swept);
       let s = see(), a = pick(s);
       for (let i = 0; i < MAX_STEPS && !end; i++) {
         const r = act(f, k, cell, swept, a, rand);
@@ -103,9 +107,9 @@
     const c = count(walks.map(w => w.end || "none")), most = Object.keys(c).sort((a, b) => c[b] - c[a])[0];
     return walks.find(w => (w.end || "none") === most);
   }
-  // What the robot thinks each tile is worth: the most it expects to be paid from there on, before or after sweeping.
+  // What the robot thinks each tile is worth: the most it expects to be paid from there on, whatever is already swept.
   function worth(f, k, q) {
-    return f.tile.map((t, i) => t === "#" ? null : t === "D" || t === "d" || t === "x" ? null : Math.round((k.dustPays === "once" ? Math.max(topOf(q, i * 2), topOf(q, i * 2 + 1)) : topOf(q, i * 2)) * 10) / 10);
+    return f.tile.map((t, i) => t === "#" ? null : t === "D" || t === "d" || t === "x" ? null : Math.round(Math.max(...Array.from({ length: k.dustPays === "once" ? f.mixes : 1 }, (_, m) => topOf(q, i * f.mixes + m))) * 10) / 10);
   }
 
   // The facts of a run in numbers. The page's words and the tutor both work from this, never from a guess.
@@ -132,5 +136,5 @@
       falls: mean("falls"), last_falls: mean("last_falls"), last_delivered: mean("last_delivered") } };
   }
 
-  return { crowd, TILES, LIMITS, MAX_STEPS, knobs, readFloor, train, facts, xy };
+  return { crowd, TILES, LIMITS, MAX_STEPS, MAX_DUST, knobs, readFloor, train, facts, xy };
 });

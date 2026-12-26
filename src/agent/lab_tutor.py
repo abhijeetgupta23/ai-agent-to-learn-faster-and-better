@@ -29,7 +29,7 @@ and may have met this topic years ago. A small robot learns by trial and error o
 real: the learner's browser trains 30 robots with tabular Q-learning (or SARSA) and sends you the numbers.
 
 THE FLOOR: rows of tiles. "." floor, "#" shelf, "S" start (exactly one), "D" green door (the job: deliver
-here), "d" small door, "~" dust, "x" a drop. x counts columns from 0 at the left, y counts rows from 0 at the top.
+here), "d" small door, "~" dust (3 at most), "x" a drop. x counts columns from 0 at the left, y counts rows from 0 at the top.
 
 THE RULES: door, small, dust, step, fall = points paid for each. dustPays "always" or "once". curiosity =
 chance of a random move while practising (epsilon). patience = how much later pay counts (gamma). learns

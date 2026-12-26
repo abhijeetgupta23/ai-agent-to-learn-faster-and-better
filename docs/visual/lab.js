@@ -241,9 +241,10 @@
   async function askTutor(kind, text) {
     const turn = ++turnNo, here = room.id;
     if (kind === "stuck") stuck++;
-    const res = trial && kind === "result" ? trial.result : result;
+    // a question is about the room as it is set now, and an experiment starts from exactly that room
+    const asked = kind === "ask" ? trained(floor, rules) : null, res = asked || (trial ? trial.result : result);
     tutorSays(kind === "ask" ? "Thinking about your question…" : kind === "result" ? "Reading what happened…" : "Looking at your robots…", true); lockTutor(true);
-    const body = { kind, room: here, floor: res ? res.floor : floor, rules: res ? res.rules : rules, facts: res ? res.facts : {}, before: kind === "result" && prior ? prior.facts : {}, goal: room.goal || "", text: text || "", stuck: Math.max(1, stuck), history: chat.slice(-6) };
+    const body = { kind, room: here, floor: res ? res.floor : floor, rules: res ? res.rules : rules, facts: res && (!asked || result) ? res.facts : {}, before: kind === "result" && prior ? prior.facts : {}, goal: room.goal || "", text: text || "", stuck: Math.max(1, stuck), history: chat.slice(-6) };
     let reply = null, trouble = "The tutor can’t answer right now. Your robots still work, so keep trying things.";
     try {
       const r = await fetch("../lab/tutor", { method: "POST", headers: { "Content-Type": "application/json", ...(TOKEN ? { "X-Demo-Token": TOKEN } : {}) }, body: JSON.stringify(body) });
@@ -256,15 +257,15 @@
     if (kind === "ask") chat.push({ role: "learner", text: text.slice(0, 600) });
     chat.push({ role: "tutor", text: reply.say.slice(0, 600) });
     tutorSays(reply.say);
-    if (reply.experiment) return experiment(reply.experiment);
+    if (reply.experiment) return experiment(reply.experiment, asked);
     lit = reply.point || [];
-    if (!play && lit.length) $("g-floor").innerHTML = drawFloor(res ? res.run.worth : null, !!res);
+    if (!play && lit.length) $("g-floor").innerHTML = drawFloor(result ? (trial || { result }).result.run.worth : null, !!result);
   }
-  function experiment(x) {
-    const nextRules = { ...rules }, nextFloor = x.floor || floor;
+  function experiment(x, from) {
+    const nextRules = { ...from.rules }, nextFloor = x.floor || from.floor;
     for (const k in x.rules) if (x.rules[k] != null) nextRules[k] = x.rules[k];
     try { E.readFloor(nextFloor); } catch (e) { return; }
-    prior = trained(floor, rules); // with the settings as they are now, so the experiment is the only change
+    prior = from; // so the experiment is the only change
     if (room.open) { // in the open lab the tutor builds the learner's own room
       rules = nextRules; floor = nextFloor; keepFloor(); result = trained(floor, rules); runs++;
       show(result, () => { place.rules[room.id] = { ...rules }; save(); drawPanel(); askTutor("result"); }); drawPanel(); return;
@@ -288,6 +289,7 @@
     const cycle = ".#~xdD", all = floor.join("").split(""), w = floor[0].length;
     if (all[i] === "S") { $("says").textContent = "The robot starts here. Change any other tile."; return; }
     all[i] = cycle[(cycle.indexOf(all[i]) + 1) % cycle.length];
+    if (all[i] === "~" && all.filter(t => t === "~").length > E.MAX_DUST) all[i] = "x";
     floor = floor.map((_, y) => all.slice(y * w, (y + 1) * w).join("")); keepFloor();
     result = null; $("crowd").hidden = $("again").hidden = true; $("says").textContent = ""; rest(null, false);
     document.querySelector(`[data-tile="${i}"]`)?.focus();

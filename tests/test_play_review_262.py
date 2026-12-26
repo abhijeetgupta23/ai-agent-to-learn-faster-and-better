@@ -193,3 +193,12 @@ def test_every_paid_step_is_open_while_it_runs_and_closed_after(make):
     writer = [(play_tool.PLAY_MODEL, play_tool.WORST_USAGE)]
     assert seen == {"plan": writer, "write": writer, "review": [(llm.JUDGE_MODEL, play_review.WORST_REVIEW)], "fix": writer}
     assert running.open() == []  # also after a step that failed
+
+
+def test_the_fix_has_to_change_a_wrong_picture_and_not_only_its_words(monkeypatch):
+    """Eleventh live run, #266: "100 tokens" beside 10 cards became "each block stands for several tokens"."""
+    sent = {}
+    monkeypatch.setattr(play_review, "complete_json", lambda system, user, *a, **k: sent.update(user=user))
+    play_review.fix_play("ABOUT", Play.model_validate(GAME) if isinstance(GAME, dict) else GAME,
+                         [play_review.PlayProblem(beat=1, problem="10 cards, not 100", fix="draw them", misleads=True)])
+    assert "change the picture" in sent["user"] and "10 cards, not 100" in sent["user"]

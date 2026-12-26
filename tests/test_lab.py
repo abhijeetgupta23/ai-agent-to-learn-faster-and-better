@@ -13,7 +13,7 @@ import src.server.app as app_mod
 import src.server.lab as lab_route
 from src.agent.guard_in import InputVerdict
 from src.harness import ExternalCallError
-from src.schemas import LabExperiment, LabKnobs, LabTurn
+from src.schemas import LAB_MAX_DUST, LabExperiment, LabKnobs, LabTurn, check_lab_floor
 from src.server.guards import RateLimiter
 
 VISUAL = Path(__file__).resolve().parents[1] / "docs" / "visual"
@@ -83,6 +83,7 @@ def test_the_page_and_the_server_share_the_same_limits():
         number = next(o for o in fields[name]["anyOf"] if o["type"] != "null")
         assert (number["minimum"], number["maximum"]) == (low, high), name
     assert node("E.TILES") == ".#SDd~x"
+    assert node("E.MAX_DUST") == LAB_MAX_DUST
 
 
 # ---- the tutor ----
@@ -214,12 +215,13 @@ def test_a_saved_demo_token_reaches_the_tutor():
     assert 'localStorage.getItem("demo_token")' in js
 
 
-def test_the_run_before_an_experiment_is_kept_first():
-    """The tutor compares its experiment with the learner's own run, so that run is saved before the open lab
-    replaces it (Codex on PR 269)."""
+def test_an_experiment_starts_from_the_room_the_question_was_about():
+    """The question's own floor and rules are what the experiment changes and what it is compared with, whatever
+    the learner has moved since (Codex on PR 269)."""
     js = (VISUAL / "lab.js").read_text()
     body = js[js.index("function experiment("):js.index("function backToMine(")]
-    assert body.index("prior = trained(floor, rules)") < body.index("; result = trained(")
+    assert "{ ...from.rules }" in body and "x.floor || from.floor" in body and "prior = from" in body
+    assert "experiment(reply.experiment, asked)" in js
     assert 'kind === "result" && prior ? prior.facts' in js
 
 
@@ -227,4 +229,13 @@ def test_the_tutor_gets_the_settings_that_made_the_numbers():
     """A slider moved after a run must not be sent as if it had made that run (Codex on PR 269)."""
     js = (VISUAL / "lab.js").read_text()
     assert js.count("E.crowd(") == 1  # every run goes through trained(), which keeps its floor and rules
-    assert "floor: res ? res.floor : floor, rules: res ? res.rules : rules, facts: res ? res.facts" in js
+    assert "floor: res ? res.floor : floor, rules: res ? res.rules : rules, facts: res && (!asked || result) ? res.facts" in js
+
+
+def test_every_dust_pile_pays_once():
+    """Two piles, each marked "once", pay twice in all: 3 + 3 + 10 for the door, less 3 steps (Codex on PR 269)."""
+    run = "E.crowd(['S~~D', '####'], { dust: 3, dustPays: 'once', door: 10, step: -1 }).facts"
+    assert node(f"{run}.pay") == 13
+    assert node(f"{run}.sweeps") == 2
+    with pytest.raises(ValueError):
+        check_lab_floor(["S~~D", "~~.."])
