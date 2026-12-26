@@ -15,6 +15,7 @@ import src.server.app as app_mod
 import src.tools.generate as generate
 from src import course_graph, llm
 from src.agent.teacher_state import TeacherState
+from src.agent.tools import TurnTools
 from src.memory.store import MemoryStore
 from src.schemas import ConceptNode, LabTurn, LearnerModel, LearningGraph, ReadingArtifact, WorkflowStep
 
@@ -250,25 +251,29 @@ def test_a_lesson_that_copies_the_notes_is_written_again_without_them(monkeypatc
     assert SECRET not in calls[1][1]
 
 
-def test_the_tutor_reads_the_notes_and_never_repeats_them(monkeypatch):
+@pytest.mark.parametrize("by_tool", [False, True])  # in the reply itself, or in the check question a tool call asks
+def test_the_tutor_reads_the_notes_and_never_repeats_them(monkeypatch, by_tool):
     course_graph.save(json.dumps(MAP).encode())
     picks(monkeypatch, "1")
     graph = LearningGraph(domain_id="d", domain_title="D", source_hash="h", nodes=[CONCEPT], edges=[])
     state = app_mod._noted({"current_step": STEP, "graph": graph}, TeacherState(piece_id="c"))
     assert SECRET in state.notes and SECRET not in json.dumps(state.to_dict())  # not saved with the session
-    replies = [SECRET, "What did you count?"]
+    replies = ["What did you notice?" if by_tool else SECRET, "What did you count?"]
+    tools = TurnTools({"state": {}}, kind="lesson") if by_tool else None
     seen = []
 
     def fake(st, m=None, tools=None):
         class Agent:
             def invoke(self, given):
                 seen.append(str(given))
+                if by_tool and len(seen) == 1:
+                    tools.question = SECRET
                 return {"messages": [AIMessage(content=json.dumps({"feedback": "", "action": "ask", "rung": 1, "text": replies.pop(0)}))]}
         return Agent()
 
     monkeypatch.setattr(teacher, "build_teacher", fake)
-    turn = teacher.run_teacher_turn(state, "hello", model=object())
-    assert turn.text == "What did you count?"
+    turn = teacher.run_teacher_turn(state, "hello", model=object(), tools=tools)
+    assert turn.text == "What did you count?" and not (tools and tools.question)
     assert SECRET in seen[0] and SECRET not in seen[1] and SECRET not in str(state.history)
 
 
