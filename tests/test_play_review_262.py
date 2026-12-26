@@ -9,7 +9,7 @@ import pytest
 
 from src import llm
 from src.harness.retry import ExternalCallError
-from src.schemas import ConceptNode, LearnerModel, Modality, Play, PlayPlan, PlayReview, WorkflowStep
+from src.schemas import ConceptNode, LearnerModel, Modality, PlainPlay, Play, PlayPlan, PlayReview, WorkflowStep
 from src.tools import play as play_tool
 from src.tools import play_review
 
@@ -214,3 +214,47 @@ def test_the_game_to_show_meanwhile_is_the_written_one_unless_it_was_called_fals
          review__play=at("review", {"problems": [{**FALSE, "misleads": misleads}]}))
     assert seen["write"] is None and seen["review"].title == GAME["title"]
     assert (seen["fix"] is None) == misleads
+
+
+# ---- #278: games on different topics must not look alike ----
+def planned(*stages):
+    return {**PLAN, "beats": [{**PLAN["beats"][0], "stage": s} for s in stages]}
+
+
+def test_a_plan_may_not_use_both_a_bridge_and_a_gate():
+    """Fifteenth live run: psychology and a maths proof both got a bridge and then a gate."""
+    with pytest.raises(ValueError, match="both planned"):
+        PlayPlan.model_validate(planned("bridge", "gate", "links"))
+    for one in (("bridge", "levels"), ("gate", "drawn")):
+        assert PlayPlan.model_validate(planned(*one))
+
+
+def gate_game(*names):
+    game = json.loads((SCENES / "coding_tool.json").read_text(encoding="utf-8"))
+    for item, name in zip(game["beats"][0]["stage"]["items"], names, strict=True):
+        item["name"] = name
+    return game
+
+
+@pytest.mark.parametrize("name", ["Candidate 1", "option B", "Answer 2", "Choice a"])
+def test_a_name_on_a_picture_says_what_the_thing_is(name):
+    with pytest.raises(ValueError, match="says nothing"):
+        Play.model_validate(gate_game(name, "$40"))
+    assert PlainPlay.model_validate(gate_game(name, "$40")), "the last try is still better than no game"
+
+
+def test_names_that_say_something_pass():
+    assert Play.model_validate(gate_game("2(m + n)", "10 cents"))
+
+
+def test_an_empty_name_is_found_on_a_drawing_too():
+    game = json.loads(json.dumps(GAME))
+    next(p for p in game["beats"][0]["stage"]["parts"] if p.get("label"))["label"] = "Option A"
+    with pytest.raises(ValueError, match="'Option A' on a picture says nothing"):
+        Play.model_validate(game)
+
+
+def test_both_prompts_keep_the_gate_for_real_checks_and_objects_do_not_act():
+    for prompt in (play_review.PLAN_SYSTEM, play_tool.PLAY_SYSTEM):
+        assert "permission that really exists" in " ".join(prompt.split())
+    assert "Only people act." in play_tool.PLAY_SYSTEM

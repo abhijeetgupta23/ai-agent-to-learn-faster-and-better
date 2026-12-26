@@ -426,3 +426,9 @@ How to use it:
 - replaces: the part of D-064 that let a slow review cost the lesson its game
 - affects: `src/agent/autonomous.py`, `src/tools/play_review.py`
 - why: In plain words: planning, writing, reviewing and fixing take longer than the lesson waits, so two of four topics had no game at all. A game that passed our own checks is now kept ready from the moment it is written. If the 45 seconds end while the review or a small fix is still running, that one is shown. If the review has already said it would teach something false, it is not.
+
+## D-066d · A gate is only for a real check, and a name on a picture says what the thing is
+- date: 2026-12-26 · status: active · source: fifteenth live run of the games, story #278; owner on object wording
+- replaces: the "one bridge and one gate" rule of story #252, for plans: now one of the two; extends D-064
+- affects: `src/schemas.py`, `src/tools/play.py`, `src/tools/play_review.py`
+- why: In plain words: a psychology game and a maths proof game both had the learner cross a bridge and then guard a gate. The gate had become a way to say "this answer is right, that one is wrong", which fits every lesson, so it showed nothing about either. Now a gate is for lessons about a check that really exists, a bridge is for a job done step by step, and a plan with both is sent back. A plan costs seconds to repair, so the rule sits there and not on the finished game. The gate also hid the two formulas behind "Candidate 1" and "Candidate 2", so a name like that is refused, except on the last try (D-063). And the words may not let an object act like a person: the owner pointed out that a door can't pay.

@@ -51,10 +51,15 @@ learner is the main character: they decide something, and a simple moving pictur
   - question: what the learner must decide, with every fact and number needed to decide it.
   - stage: how it is shown. drawn: the thing itself, from simple shapes, when it can be put on paper (a text cut
     into pieces, a table, a graph, a sum). piles: things move between places. links: how strongly one thing
-    takes from others. gate: some things get through a check, some don't. levels: amounts rise and fall,
-    with a line for a limit if there is one.
-    bridge: steps someone really carries out in order. bond: how near a person stands, only in lessons about dealing
-    with people. At most one gate and one bridge in a game.
+    takes from others. levels: amounts rise and fall, with a line for a limit if there is one.
+    gate: some things get through a check, some don't. Only when the lesson itself is about a check, a filter or a
+    permission that really exists, such as input validation or a spam filter. Never to sort right answers, reasons or
+    lines of a proof from wrong ones: that fits every lesson, so it shows nothing about this one.
+    bridge: steps someone really carries out in order, such as a recipe or a release. Never a proof, a sum or an argument.
+    bond: how near a person stands, only in lessons about dealing with people.
+    A game has a gate or a bridge once, never both.
+    For a sum, show the amounts it gives next to the amount they must match (levels or drawn). For a proof or an
+    argument, write out its lines and show what the next line joins or fails to join (drawn).
   - after_right, after_wrong: what someone would SEE on the picture then, in concrete terms: which thing,
     how many, how big, where. If a word is cut into three pieces, say three pieces and what is in each. If the
     wrong choice makes 15 pieces, say 15. The two must look clearly different with all words hidden,
