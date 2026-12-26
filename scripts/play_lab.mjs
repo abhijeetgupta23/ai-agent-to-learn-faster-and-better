@@ -21,7 +21,9 @@ async function play(size, withTutor) {
     if (!withTutor) return act();
     const t0 = Date.now(), reply = page.waitForResponse(r => r.url().endsWith("/lab/tutor"), { timeout: 60_000 });
     await act();
-    const r = await reply, d = await r.json().catch(() => ({}));
+    const r = await reply, d = await r.json().catch(() => ({})), sent = r.request().postDataJSON();
+    if (sent.kind === "result" && !Object.keys(sent.before).length) bad(`${what}: the tutor had no earlier run to compare with`);
+    if (sent.kind === "result" && JSON.stringify(sent.before) === JSON.stringify(sent.facts)) say(`   NOTE ${what}: the experiment and the earlier run have the same numbers`);
     say(`TUTOR ${what} (${((Date.now() - t0) / 1000).toFixed(1)} s, ${r.status()}): ${d.say || d.message || JSON.stringify(d.detail)}${d.experiment ? `\n   EXPERIMENT ${JSON.stringify(d.experiment)}` : ""}`);
     if (!r.ok()) bad(`${what}: the tutor failed with ${r.status()}`);
     return d;

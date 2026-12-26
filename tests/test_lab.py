@@ -205,3 +205,19 @@ def test_the_tutors_words_are_never_put_on_the_page_as_html():
     js = (VISUAL / "lab.js").read_text()
     assert '$("tutor-says").textContent = words' in js
     assert "esc(trial.title" in js
+
+
+def test_a_saved_demo_token_reaches_the_tutor():
+    """The home page's link carries no token, so the lab reads the one the home page saved (Codex on PR 269)."""
+    js, home = (VISUAL / "lab.js").read_text(), (VISUAL / "index.html").read_text()
+    assert 'localStorage.setItem("demo_token"' in home
+    assert 'localStorage.getItem("demo_token")' in js
+
+
+def test_the_run_before_an_experiment_is_kept_first():
+    """The tutor compares its experiment with the learner's own run, so that run is saved before the open lab
+    replaces it (Codex on PR 269)."""
+    js = (VISUAL / "lab.js").read_text()
+    body = js[js.index("function experiment("):js.index("function backToMine(")]
+    assert body.index("prior = result") < body.index("result = E.crowd(")
+    assert 'kind === "result" && prior ? prior.facts' in js

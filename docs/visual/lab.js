@@ -4,9 +4,14 @@
   "use strict";
   const E = window.LabEngine, { ROOMS, KNOBS } = window.LabRooms, P = window.People, esc = P.escape;
   const $ = id => document.getElementById(id);
-  const KEEP = "lf_lab", TOKEN = new URLSearchParams(location.search).get("token") || "";
+  const KEEP = "lf_lab", TOKEN = demoToken();
   const STILL = P.still(), W = 1000, H = 470, GRID = { x: 236, y: 22, w: 744, h: 426 };
   const PHONE = matchMedia("(max-width: 600px)"), big = n => PHONE.matches ? n * 1.55 : n; // on a phone the floor fills the width, its words grow, and the person stands below
+
+  function demoToken() { // from the link, or the one the home page kept
+    const here = new URLSearchParams(location.search).get("token") || "";
+    try { if (here) localStorage.setItem("demo_token", here); return here || localStorage.getItem("demo_token") || ""; } catch (e) { return here; }
+  }
 
   // ---- the learner's place ----
   function load() { try { return JSON.parse(localStorage.getItem(KEEP) || "null") || {}; } catch (e) { return {}; } }
@@ -14,6 +19,7 @@
   function save() { try { localStorage.setItem(KEEP, JSON.stringify(place)); } catch (e) { /* storage off: this visit only */ } }
 
   let room, rules, floor, result = null, mine = null, guess = null, phase = "guess", missed = 0, stuck = 0, runs = 0, chat = [], lit = [], trial = null, checked = null;
+  let prior = null; // the learner's own run, for the tutor to compare its experiment with
   let play = null, turnNo = 0, learner = null, lastFrame = 0;
 
   const pct = v => `${Math.round(v * 100)}%`;
@@ -236,7 +242,7 @@
     if (kind === "stuck") stuck++;
     const res = trial && kind === "result" ? trial.result : result;
     tutorSays(kind === "ask" ? "Thinking about your question…" : kind === "result" ? "Reading what happened…" : "Looking at your robots…", true); lockTutor(true);
-    const body = { kind, room: here, floor, rules, facts: res ? res.facts : {}, before: kind === "result" && result ? result.facts : {}, goal: room.goal || "", text: text || "", stuck: Math.max(1, stuck), history: chat.slice(-6) };
+    const body = { kind, room: here, floor, rules, facts: res ? res.facts : {}, before: kind === "result" && prior ? prior.facts : {}, goal: room.goal || "", text: text || "", stuck: Math.max(1, stuck), history: chat.slice(-6) };
     let reply = null, trouble = "The tutor can’t answer right now. Your robots still work, so keep trying things.";
     try {
       const r = await fetch("../lab/tutor", { method: "POST", headers: { "Content-Type": "application/json", ...(TOKEN ? { "X-Demo-Token": TOKEN } : {}) }, body: JSON.stringify(body) });
@@ -257,6 +263,7 @@
     const nextRules = { ...rules }, nextFloor = x.floor || floor;
     for (const k in x.rules) if (x.rules[k] != null) nextRules[k] = x.rules[k];
     try { E.readFloor(nextFloor); } catch (e) { return; }
+    prior = result || E.crowd(floor, rules);
     if (room.open) { // in the open lab the tutor builds the learner's own room
       rules = nextRules; floor = nextFloor; keepFloor(); result = E.crowd(floor, rules); runs++;
       show(result, () => { place.rules[room.id] = { ...rules }; save(); drawPanel(); askTutor("result"); }); drawPanel(); return;
