@@ -79,6 +79,16 @@ def test_a_copied_line_is_written_again_and_never_shown(monkeypatch):
     assert "teapots" not in ask_tutor().say.lower() and len(sent) == 2
 
 
+@pytest.mark.parametrize("say", [
+    f"Remember: {SECRET.replace('always', 'always (1, 1)')}.",  # the clean-up takes the tile out and joins the words again
+    "Read about the great big book of teapots.",  # a topic's name
+])
+def test_the_finished_reply_is_checked_too(monkeypatch, say):
+    course_graph.save(json.dumps({**MAP, "topics": [{**MAP["topics"][0], "name": "The great big book of teapots"}]}).encode())
+    tutor_says(monkeypatch, {"say": say})
+    assert "teapots" not in ask_tutor().say.lower()
+
+
 def test_an_experiments_title_cannot_carry_the_map_out(monkeypatch):
     course_graph.save(json.dumps(MAP).encode())
     monkeypatch.setattr(lab, "OUR_IDEAS", {"why?"})

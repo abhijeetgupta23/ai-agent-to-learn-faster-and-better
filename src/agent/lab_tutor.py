@@ -283,6 +283,8 @@ def answer(req: LabRequest) -> LabTurn:
     if req.kind != "ask":
         turn.experiment = None  # only a question from the learner may change the room
         turn.say = only_real_numbers(turn.say, f"{brief} {talk}") or _FALLBACK
+    if course_graph.copied(turn.say, notes):  # on the finished words: the clean-up above can join a split copy again
+        turn.say = _FALLBACK
     height, width = len(req.floor), len(req.floor[0])
     turn.point = [p for p in turn.point if 0 <= p[0] < width and 0 <= p[1] < height][:3]
     return turn

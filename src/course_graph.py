@@ -108,7 +108,7 @@ def copied(say: str, private: str) -> bool:
     said = _words(say)
     runs = {tuple(said[i:i + RUN]) for i in range(len(said) - RUN + 1)}
     for topic in json.loads(private):
-        for text in [topic["idea"], *(v for m in topic["mistakes"] for v in m.values())]:
+        for text in [topic["name"], topic["idea"], *(v for m in topic["mistakes"] for v in m.values())]:
             held = _words(text)
             if any(tuple(held[i:i + RUN]) in runs for i in range(len(held) - RUN + 1)):
                 return True
