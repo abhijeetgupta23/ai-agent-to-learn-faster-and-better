@@ -7,8 +7,8 @@ import pytest
 from src import course_graph
 from src.schemas import Play
 from src.tools import play_review
-from tests.test_play_242 import GRAPH, ML, teach  # noqa: F401  (teach is a fixture)
-from tests.test_play_review_262 import FALSE, GAME, PLAN, labels, make  # noqa: F401
+from test_play_242 import GRAPH, ML, teach  # noqa: F401  (teach is a fixture)
+from test_play_review_262 import FALSE, GAME, PLAN, labels, make  # noqa: F401
 
 SECRET = "People think that seven purple kettles always boil together."
 NOTES = json.dumps([{"name": "Kettles", "idea": "Each kettle has its own switch.", "mistakes": [
