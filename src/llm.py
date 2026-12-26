@@ -253,6 +253,35 @@ def _extract_json(text: str) -> str:
     return text
 
 
+def _mended(text: str) -> str:
+    """The same JSON with a lost or spare bracket put right, or `text` as it was when that can't be done.
+
+    A small model writing deeply nested JSON sometimes drops one "]" or "}", and does it again when asked to
+    repair it. The parser says where it got lost, so only the few edits that could explain that place are tried.
+    The caller still checks the result against its schema.
+    """
+    tries, seen = [(text, 0)], {text}
+    while tries and len(seen) < 200:
+        now, edits = tries.pop(0)
+        try:
+            json.loads(now)
+            return now
+        except json.JSONDecodeError as e:
+            at = e.pos
+        if edits == 3:
+            continue
+        # A ":" where a list should go on means the list was never closed: that belongs before the last comma.
+        comma = now.rfind(",", 0, at) if now[at:at + 1] == ":" else -1
+        cuts = [now[:p] + b + now[p:] for p in ([comma] if comma >= 0 else [at]) for b in "]}"]
+        if now[at:at + 1] and now[at] in "]}":
+            cuts.append(now[:at] + now[at + 1:])
+        for c in cuts:
+            if c not in seen:
+                seen.add(c)
+                tries.append((c, edits + 1))
+    return text
+
+
 def _split_blocks(response) -> tuple[str, str]:
     """Return (text, summarized_thinking) from a response's content blocks."""
     text = "".join(b.text for b in response.content if b.type == "text")
@@ -329,7 +358,7 @@ def complete_json(
         parsed: T | None = None
         error = None
         try:
-            parsed = schema.model_validate_json(_extract_json(text))
+            parsed = schema.model_validate_json(_mended(_extract_json(text)))
         except ValidationError as e:
             error = e
 

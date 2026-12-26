@@ -492,3 +492,9 @@ How to use it:
 - replaces: D-002 and D-004 (green board, light paper); the separate palette D-054 gave the course screen, which is now everyone's
 - affects: `docs/visual/index.html`, `docs/visual/lab.html`, `docs/visual/note.html`, font caching in `src/server/app.py`
 - why: In plain words: filmed frame by frame, one click changed the colours, the logo's place, the menu's place and sometimes how far the page was scrolled. So the site felt like several sites. Now there is one palette in `:root` and one top bar: same height, same edges (`--edge`), menu links that never come and go. The changing status text sits to the left of the menu, so it cannot push it. Anything that arrives later has its place kept, and a new lesson opens at its first line. Fonts are kept by the browser, because re-checking them on every page made the letters change shape. Lamp yellow still marks only what to press and where you are (D-003). On a phone the bar is one row, so "Watch a lesson" is reached by scrolling home.
+
+## D-066h · Four drafts of a game at once, and a lost bracket is mended in code
+- date: 2026-12-26 · status: active · source: live runs, story #301
+- replaces: the number of writers in D-065; the checks and the review stay as they are
+- affects: `src/tools/play_review.py`, `src/llm.py`
+- why: In plain words: about one lesson in four had no game, because both drafts were refused by our own checks. The checks are right, so there are more drafts instead of weaker checks. A draft is written by the small model and costs about 2 cents at the very most, repair included; the first good one wins and the others start nothing new. The small model also loses a bracket now and then, and again when asked to repair it. Code now tries the few edits that could explain the place where the parser stopped. The result must still pass the form: in our sample games every mend gave the same game back or was refused.
