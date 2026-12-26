@@ -236,7 +236,9 @@ def fix_play(about: str, play: Play, problems: list[PlayProblem]) -> Play:
     return complete_json(
         play_tool.PLAY_SYSTEM,
         f"{about}\nYour game:\n{play.model_dump_json()}\n\nSomeone looked at the finished pictures and found:\n{found}\n\n"
-        "Send the whole game again with these put right. Change nothing else.",
+        "Send the whole game again with these put right. Change nothing else.\n"
+        "Where a picture is wrong, change the picture. New words that excuse a wrong picture are not a fix. If a number "
+        "is too big to draw, use a smaller true one everywhere in that scene: in the words, and in the picture after every choice.",
         type(play), label="generate:play_fixed", model=play_tool.PLAY_MODEL, max_tokens=play_tool.MAX_TOKENS, effort=play_tool.EFFORT)
 
 

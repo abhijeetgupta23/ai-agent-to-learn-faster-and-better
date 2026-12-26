@@ -82,7 +82,10 @@ Your own picture:
     that isn't obvious. polygon and curve: points measured from its middle; a curve is an open line,
     for graphs, and "thick" sets its width. line and arrow: "ends", the two parts
     they join, and "thick" 0 to 8; they follow those parts. cols and rows repeat a part, for many of the
-    same thing. When the words give a number of things, draw that many separate things, never one long box.
+    same thing: w and h are then the size of the whole group, so 4 circles of 6 across need w 24. When the words
+    give a number of things, draw that many separate things, never one long box. A part repeats at most 8 by 5,
+    so choose true numbers small enough to draw: 40 characters and 10 tokens, not 400 and 100. When the words name
+    the pieces, each piece is its own card with its name on it.
     person: who 0 to 4 and a mood; they stand on y, so give them y 45 or more. People keep one size.
     show 0 hides a part until a move shows it.
   - no start. after: {"moves": [...]}, for each option. A move has part, at (when it starts), lasts (both

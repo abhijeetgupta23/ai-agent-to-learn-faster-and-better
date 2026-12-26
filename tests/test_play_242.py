@@ -181,6 +181,22 @@ def test_a_limit_is_named_as_plain_text_and_stays_on_the_bars():
             PlayBeat.model_validate(beat({**LEVELS, "limit": limit}, [10, 3], [7, 7]))
 
 
+def test_repeated_things_too_small_to_see_are_drawn_one_by_one_at_the_size_given():
+    """Eleventh live run, #266: 28 letters were squeezed into the space of one."""
+    stage = {"kind": "drawn", "idea": "x", "effect": "tokens", "parts": [
+        {"id": "letters", "shape": "circle", "x": 50, "y": 30, "w": 6, "h": 6, "cols": 7, "rows": 4},
+        {"id": "tokens", "shape": "box", "x": 50, "y": 30, "w": 12, "h": 14, "cols": 6, "show": 0},
+        {"id": "wide", "shape": "box", "x": 50, "y": 4, "w": 40, "h": 4, "cols": 4, "color": "grey"}]}
+    grown = PlayBeat.model_validate(beat(
+        stage, {"moves": [{"part": "letters", "y": 44}]},
+        {"moves": [{"part": "letters", "show": 0}, {"part": "tokens", "at": 0.4, "show": 1, "w": 6, "h": 8}]}))
+    size = {p.id: (p.w, p.h) for p in grown.stage.parts}
+    assert size == {"letters": (42, 24), "tokens": (72, 14), "wide": (40, 4)}
+    shown = next(o for o in grown.options if o.right).after.moves[1]
+    assert (shown.w, shown.h) == (36, 8)
+    assert PlayBeat.model_validate(grown.model_dump()) == grown  # a saved game opens as it was
+
+
 def test_the_page_and_the_check_measure_the_same_change():
     pairs = [[s["kind"], w, r] for s, w, r in GOOD]
     beats = [PlayBeat.model_validate(beat(*g)) for g in GOOD]

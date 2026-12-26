@@ -408,3 +408,9 @@ How to use it:
 - replaces: nothing; extends D-058
 - affects: `src/schemas.py`, `src/tools/play.py`, `src/tools/play_review.py`, `docs/visual/play-stages.js`
 - why: In plain words: a document "over the 200,000 limit" was drawn as a bar well inside its frame, so the picture said it fits. The bars had no way to show a limit. Now a scene can add one named line. The part of a bar above it turns red, gets stripes and sticks out of the frame, so it can be told apart without colour. The writer is told to use it when the words name a most that must not be passed, never for a minimum or a goal, because going over is drawn as bad, and the reviewer is told to object when they do and the picture doesn't.
+
+## D-066b · Repeated things are big enough to count, and a wrong picture is redrawn
+- date: 2026-12-26 · status: active · source: eleventh live run of the games, story #266
+- replaces: nothing; extends D-062 and D-064
+- affects: `src/schemas.py`, `src/tools/play.py`, `src/tools/play_review.py`
+- why: In plain words: 28 letters were drawn as a patch of dots too small to read. The writer had given the size of one letter where the page expected the size of the whole group, and nobody had told it which was meant. Now it is told, and code reads a size that would make each thing under 3 units across as the size of one. When the reviewer found 10 cards beside the words "100 tokens", the writer kept the cards and changed the words. The fix now has to change the picture, with a smaller true number when the real one is too big to draw. (Numbered 066b because the next numbers are in use on another branch.)
