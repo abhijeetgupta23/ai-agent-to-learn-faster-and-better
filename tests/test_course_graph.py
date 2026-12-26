@@ -4,10 +4,13 @@ Every map here is invented. The real one is never in this public repo."""
 # ruff: noqa: F811  (fixtures imported from other tests are named again as arguments)
 
 import json
+import re
 
 import pytest
 
 import src.agent.lab_tutor as lab
+import src.server.app as app_mod
+from src.memory.store import MemoryStore
 from src import course_graph
 from src.schemas import LabTurn
 
@@ -61,8 +64,8 @@ def test_a_rooms_tutor_reads_only_its_own_part(monkeypatch):
 def test_the_lesson_works_without_a_map_or_with_a_broken_one(monkeypatch, tmp_path):
     sent = tutor_says(monkeypatch, {"say": "Look at the dust."})
     assert ask_tutor().say == "Look at the dust."
-    (tmp_path / "graphs").mkdir()
-    (tmp_path / "graphs" / "reinforcement-learning.json").write_text("{half a fi")
+    (tmp_path / "course_maps").mkdir()
+    (tmp_path / "course_maps" / "reinforcement-learning.json").write_text("{half a fi")
     assert ask_tutor().say == "Look at the dust." and "PRIVATE NOTES:" not in "".join(sent)
     assert course_graph.saved() == []
 
@@ -131,3 +134,16 @@ def test_the_panel_says_which_maps_the_tutor_has(log):
     text = str(play(served().text, "await page.tick(); await page.tick(); return page.visible();",
                     [*api(overview()), ["GET", "/admin/api/graphs$", 200, got]]))
     assert "Map 198: 24 topics, 34 usual mistakes" in text
+
+
+def test_no_public_route_reads_or_serves_a_map(log, monkeypatch):
+    """GET /graphs serves its own folder to anyone: a map kept there broke it and could have been read."""
+    monkeypatch.setattr(app_mod, "store", MemoryStore())  # the app picks its folder when it starts
+    course_graph.save(json.dumps(MAP).encode())
+    paths = [r.path for r in app_mod.app.routes if "GET" in (getattr(r, "methods", None) or ())]
+    public = [p for p in paths if "graph" in p and not p.startswith("/admin")]
+    assert "/graphs" in public
+    for path in public:
+        r = site().get(re.sub(r"{[^}]+}", MAP["id"], path), headers=hdr())
+        assert r.status_code < 500 and "teapots always" not in r.text, path
+    assert site().get("/graphs", headers=hdr()).status_code == 200

@@ -44,7 +44,7 @@ class CourseGraph(BaseModel):
 
 
 def _folder() -> Path:
-    return Path(os.environ.get("ADAPTIVE_LEARNING_STORE_DIR", "./data/store")) / "graphs"
+    return Path(os.environ.get("ADAPTIVE_LEARNING_STORE_DIR", "./data/store")) / "course_maps"  # not graphs/: GET /graphs reads and serves that one
 
 
 def _about(graph: CourseGraph, saved: float) -> dict:
