@@ -1253,6 +1253,16 @@ class PlayBeat(_Strict):
 
 
 _ONCE = ("bridge", "gate")  # the same fall or the same crash twice is one scene with new words
+_EMPTY_NAME = re.compile(r"(candidate|option|choice|answer)\s*(\d+|[a-d])", re.IGNORECASE)  # says which, not what
+
+
+def _names_shown(stage: Stage) -> list[str]:
+    """Every name the picture carries, whatever the stage."""
+    found = []
+    for value in stage.model_dump(exclude={"kind", "idea", "effect"}).values():
+        for v in value if isinstance(value, list) else [value]:
+            found.append((v.get("name") or v.get("label")) if isinstance(v, dict) else v)
+    return [v for v in found if isinstance(v, str)]
 
 
 class Play(_Strict):
@@ -1276,6 +1286,9 @@ class Play(_Strict):
         for kind in _ONCE:
             if kinds.count(kind) > 1 and not self.may_repeat:
                 raise ValueError(f"{kind} is used {kinds.count(kind)} times: use it once, and show the other beat another way")
+        empty = [n for beat in self.beats for n in _names_shown(beat.stage) if _EMPTY_NAME.fullmatch(n.strip())]
+        if empty and not self.may_repeat:
+            raise ValueError(f"{', '.join(map(repr, dict.fromkeys(empty)))} on a picture says nothing: write the thing itself there")
         looks: dict[str, int] = {}
         for beat in self.beats:  # someone who comes back looks the same
             beat.who = looks.setdefault(_bare(beat.name), beat.who)
@@ -1305,6 +1318,8 @@ class PlayPlan(_Strict):
         for kind in _ONCE:
             if sum(b.stage == kind for b in self.beats) > 1:
                 raise ValueError(f"{kind} is planned twice: use it once, and show the other beat another way")
+        if {b.stage for b in self.beats} >= set(_ONCE):  # two lessons in a row looked the same this way (#278)
+            raise ValueError("a bridge and a gate are both planned: keep the one the lesson is really about, and show the other beat as itself")
         return self
 
 
@@ -1332,7 +1347,7 @@ class PlayReview(_Strict):
 
 
 class PlainPlay(Play):
-    """The last try at a game: two scenes that move alike beat no game at all."""
+    """The last try at a game: a dull picture beats no game at all."""
 
     may_repeat: ClassVar[bool] = True
 
