@@ -28,7 +28,8 @@
   // A tile glows by how much pay the robot expects from there: the room lights up as it learns.
   function glow(v, top, low) { return v > 0 ? mix("#2b414d", "#c98a3c", Math.min(1, Math.pow(v / (top || 1), 0.7))) : v < 0 ? mix("#2b414d", "#7a3b36", Math.min(1, v / (low || -1))) : "#2b414d"; }
 
-  const inkOn = c => parseInt(c.slice(1, 3), 16) * 0.3 + parseInt(c.slice(3, 5), 16) * 0.59 + parseInt(c.slice(5), 16) * 0.11 > 112 ? "#0b1419" : "#fff";
+  // Black or white, whichever reads better: this cut-off keeps every tile at 4.5:1 or more.
+  const inkOn = c => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => { const v = parseInt(c.slice(1 + 2 * i, 3 + 2 * i), 16) / 255; return sum + w * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0) > 0.179 ? "#000000" : "#ffffff";
 
   function thing(t, x, y, s, on) {
     const c = x + s / 2, m = y + s / 2, u = s / 100, tag = (words, fill) => `<text x="${c}" y="${y + s - 9 * u}" text-anchor="middle" font-size="${Math.max(15, 17 * u)}" font-weight="700" fill="${fill}">${esc(words)}</text>`;
@@ -184,7 +185,9 @@
         + `<button type="button" class="go" data-do="train"${busy ? " disabled" : ""}>Train 30 robots</button>`
         + (missed && !room.alone && !room.open && !place.done[room.id] ? `<div class="rowed"><button type="button" class="plain" data-do="stuck">I’m stuck</button>${later()}</div>` : later());
     }
+    const held = el.contains(document.activeElement); // redrawing drops the pressed button: keep a keyboard user here
     el.innerHTML = h;
+    if (held) el.focus({ preventScroll: true });
     $("tutor").hidden = !!room.alone || phase === "guess" || phase === "watch" && !trial && !room.open;
     $("back").hidden = !trial || !!play;
     $("ideas").innerHTML = trial || !room.ideas ? "" : room.ideas.map(t => `<button type="button" data-idea="${esc(t)}">${esc(t)}</button>`).join("");
