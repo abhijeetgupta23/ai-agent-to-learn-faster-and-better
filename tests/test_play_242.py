@@ -528,6 +528,30 @@ def test_the_writer_that_lost_is_paid_for_when_the_turn_closes(teach):
     assert charged == pytest.approx(cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL))
 
 
+def _still_reviewing(ready):
+    """A make_play whose review outlasts the lesson's wait, with this game to show meanwhile."""
+    def write(*a):
+        a[-1].ready = ready
+        time.sleep(0.6)
+        return Play.model_validate(ML)
+    return write
+
+
+def test_a_finished_game_is_shown_when_its_review_takes_too_long(teach, monkeypatch):
+    """Twelfth live run, #266: two of four topics lost their game to the clock."""
+    monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.1)
+    events = teach(write=_still_reviewing(Play.model_validate(ML)))
+    time.sleep(0.8)  # the reviewed one comes too late and is not sent as well
+    assert [t for t, _ in events] == ["artifact", "play"]
+    assert "before its review ended" in events[1][1]["refused"][-1]
+
+
+def test_a_game_that_is_not_ready_or_was_called_false_is_not_shown_late(teach, monkeypatch):
+    monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.1)
+    events = teach(write=_still_reviewing(None))
+    assert [t for t, _ in events] == ["artifact", "no_play"] and "not ready" in events[1][1]["why"][-1]
+
+
 def test_a_failed_lesson_does_not_wait_for_its_game_but_still_pays_for_it(teach):
     started = time.monotonic()
     with cost.meter() as meter, pytest.raises(RuntimeError):

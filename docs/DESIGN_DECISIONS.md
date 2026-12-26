@@ -420,3 +420,9 @@ How to use it:
 - replaces: nothing; sits beside the written lessons (D-058)
 - affects: `docs/visual/lab*.{html,js}`, `docs/visual/index.html`, `src/server/lab.py`, `src/agent/lab_tutor.py`, `src/schemas.py` (`LabTurn`)
 - why: In plain words: a lesson took one to three minutes to appear, and its scenes were written in advance. Here thirty small robots really learn in the learner's browser, in a fraction of a second, from the rules the learner sets. A bad rule gives real bad behaviour, so the page never has to pretend. The learner guesses, trains, sees it go wrong, reads two lines on why, and fixes it. Asked "what if the floor was wet?", the tutor answers by changing the room; the page runs it, and the tutor explains what happened, not what it expected. Code keeps the tutor in bounds: it changes a room only when asked, "I'm stuck" goes one step at a time, a sentence with a number that isn't in the run is dropped, and the last room has no tutor. Thirty robots and not one, because one can be lucky. This is one hand-made topic, against the owner's "no hardcoding per course": first a lesson worth copying, then an agent that builds others like it. The mistakes people make in this topic are not kept in this public repo.
+
+## D-066c · When time runs out, the finished game is shown before its review ends
+- date: 2026-12-26 · status: active · source: twelfth live run of the games, story #266
+- replaces: the part of D-064 that let a slow review cost the lesson its game
+- affects: `src/agent/autonomous.py`, `src/tools/play_review.py`
+- why: In plain words: planning, writing, reviewing and fixing take longer than the lesson waits, so two of four topics had no game at all. A game that passed our own checks is now kept ready from the moment it is written. If the 45 seconds end while the review or a small fix is still running, that one is shown. If the review has already said it would teach something false, it is not.
