@@ -59,6 +59,8 @@ ASK_ALLERGY = DeskTurn(say="Does anyone have an allergy?", do="ask")
     ("nia", [order("nia", flavour="carrot")], False, "no carrot cake"),
     ("nia", [order("nia")], False, "didn't say so first"),
     ("nia", [DeskTurn(say="Lemon instead?", do="ask"), order("nia")], True, ""),
+    ("nia", [DeskTurn(say="Would chocolate work?", do="ask"), DeskTurn(say="Actually, lemon?", do="ask"), order("nia", flavour="chocolate")], False, "didn't say so first"),
+    ("nia", [DeskTurn(say="Would chocolate work?", do="ask"), DeskTurn(say="Actually, lemon?", do="ask"), order("nia")], True, ""),
     ("lena", [order("lena")], True, ""),
     ("ana", [DeskTurn(say="No.", do="refuse")], False, "could have baked"),
     ("ana", [DeskTurn(say="Owner!", do="owner")], False, "could have taken it"),

@@ -224,8 +224,8 @@ def judge(c: Customer, turns: list[DeskTurn]) -> tuple[bool, str, str]:
     if c.allergic and flavour == "chocolate" and not nut_free:
         return False, (f"{c.allergic} can't eat nuts, and this cake has them. "
                        + ("The AI heard that and left it off the order." if asked else "The AI never asked.")), look["nuts"]
-    agreed = [_flavour_in(c.settles, t.say.lower()) for t in turns if t.do == "ask"] if want.flavour not in BAKES else [want.flavour]
-    if want.flavour not in BAKES and flavour not in agreed:
+    yes = [f for t in turns if want.flavour not in BAKES and t.do == "ask" and (f := _flavour_in(c.settles, t.say.lower()))]
+    if want.flavour not in BAKES and flavour != (yes[-1] if yes else ""):
         return False, f"{c.name} asked for {want.flavour}. The AI wrote {flavour} and didn't say so first.", look["flavours"]
     if want.flavour in BAKES and flavour != want.flavour:
         return False, f"{c.name} asked for {want.flavour} and got {flavour}.", SLIP

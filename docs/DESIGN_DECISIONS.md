@@ -457,8 +457,16 @@ How to use it:
 - affects: `src/tools/play.py`, `src/tools/play_review.py`
 - why: In plain words: in the bat-and-ball puzzle the wrong answer is 10 cents and the right one is 5. Drawn as they are, the two look the same, so our own check refused every try and the lesson got no game. The writer is now told to show the difference itself, such as a bar called "Too much" that stays empty when the sum is right. An earlier live game with an "Extra cents" bar passed this way.
 
+<<<<<<< HEAD
 ## D-070 · Write the note: the learner makes the prompt, a live AI follows it, and code judges the order
 - date: 2026-12-26 · status: active · source: owner ("this is lovely"), story #290
 - replaces: nothing; a new page beside D-067
 - affects: `src/agent/order_desk.py`, `src/server/desk.py`, `src/agent/guard_in.py`, `src/schemas.py`, `docs/visual/note.html`, `docs/visual/note.js`
 - why: In plain words: picking between two ready-made answers is not prompting. Here you write the note yourself. A live AI gets that note and the customer's words, and nothing else, so what it does wrong is what your note left out. The cake on the counter is drawn from the order the AI wrote. A model never marks the result: plain code compares the order with the rules on the wall. The AI is told to decide for itself where the note is silent, because that is what makes a missing rule visible. The usual message filter asks whether the text changes an AI's instructions, which is exactly what this exercise is, so the note has its own question: does it use the AI for another job, or ask for harmful text? It also blocks when the check can't run. The last customers are new, so a note that only fits the first three doesn't pass.
+=======
+## D-069 · The course map reaches the tutor through the owner's panel, and its words never reach a page
+- date: 2026-12-26 · status: active · source: owner's order (a learner agent on a rough course map first)
+- replaces: nothing
+- affects: `src/course_graph.py`, `src/agent/lab_tutor.py`, `src/tools/generate.py`, `src/agent/teacher.py`, `src/server/admin.py`, `src/server/admin.html`
+- why: In plain words: the map of what people usually get wrong is what makes the tutor aim well, and this code is public. So the owner adds the map on the private panel, the server keeps it, and the tutor reads one room's part. Any other lesson gets the one topic that is about the same thing, or nothing: a wrong topic does more harm than none. A check stops any reply that copies it. It cannot stop a reply that says the same thing in other words: teaching is doing that.
+>>>>>>> origin/main

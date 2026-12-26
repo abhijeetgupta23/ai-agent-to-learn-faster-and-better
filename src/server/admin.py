@@ -1,5 +1,5 @@
 """
-/admin: the private panel (#198), its sign-in and its three data routes.
+/admin: the private panel (#198), its sign-in, its data routes and the course map upload.
 
 The owner signs in with ADMIN_TOKEN, read on each request; unset or blank, every route here
 answers 404. A good sign-in gets a cookie holding only its expiry time and an HMAC of it, keyed
@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ValidationError
 
+from src import course_graph
 from src.server import panel
 from src.server.guards import RateLimiter, client_ip
 
@@ -143,5 +144,22 @@ def make_router() -> APIRouter:
         if found is None:
             raise HTTPException(status_code=404, detail="Not Found")
         return found
+
+    @router.get("/api/graphs", dependencies=[Depends(_owner)])
+    def graphs():
+        return {"graphs": course_graph.saved()}
+
+    @router.post("/api/graphs", dependencies=[Depends(_owner)])
+    async def add_graph(request: Request):
+        """Keep a course map. The strict cookie means only this panel can send one; the answer is counts."""
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > course_graph.MAX_BYTES:
+                return JSONResponse(status_code=413, content={"error": "The file is too big."})
+        try:
+            return course_graph.save(bytes(body))
+        except ValueError as e:
+            return JSONResponse(status_code=422, content={"error": str(e)})
 
     return router
