@@ -32,6 +32,7 @@ class TeacherState:
     format_choice: str = "picture_text"  # the learner's own pick (#154); only the format route sets it
     stage: str = "build"  # which stage skill applies (#186); "stuck" only during a stuck turn
     evidence: EvidenceStore | None = None  # default: the shared store dir, made on first use
+    notes: str = ""  # this concept's part of a private course map, for the prompt only; never saved
     unscored: tuple | None = None  # the last reply, waiting for giveaway.later_reply; never saved
 
     def to_dict(self) -> dict:

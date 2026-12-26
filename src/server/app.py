@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from src import course_graph
 from src.checks import RunUnavailable
 from src.course import CourseError, LoadedCourse, load_course
 from src.graph.extractor import extract_learning_graph
@@ -644,6 +645,14 @@ def _check_rubric(question: str, criteria: list[str]) -> JudgeRubric:
         "Answers this question correctly in the learner's own words: " + question,
         "Is consistent with the lesson's key ideas: " + "; ".join(criteria),
     ])
+
+
+def _noted(state: dict, tstate: TeacherState) -> TeacherState:
+    """The teacher's state, holding the private map notes for the lesson's concept, if a map has any."""
+    step, graph = state.get("current_step"), state.get("graph")
+    concept = graph.node_by_id(step.concept_id) if step is not None and graph is not None else None
+    tstate.notes = course_graph.for_concept(concept.name, concept.description) if concept is not None else ""
+    return tstate
 
 
 def _ask_turn(tstate: TeacherState, message: str, context: str, fallback: str) -> TeacherTurn:
@@ -2141,7 +2150,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             try:
                 turn = yield from _thinking_events(
                     "agent",
-                    lambda: _ask_turn(tstate, CHECK_REQUEST, context, CHECK_FALLBACK),
+                    lambda: _ask_turn(_noted(state, tstate), CHECK_REQUEST, context, CHECK_FALLBACK),
                     meter,
                 )
             except ConfigError as e:
@@ -2184,7 +2193,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             try:
                 turn = yield from _thinking_events(
                     "agent",
-                    lambda: _ask_turn(tstate, message, context, CHECK_FAIL_FALLBACK),
+                    lambda: _ask_turn(_noted(state, tstate), message, context, CHECK_FAIL_FALLBACK),
                     meter,
                 )
             except ConfigError as e:
@@ -2213,7 +2222,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
         try:
             turn = yield from _thinking_events(
                 "agent",
-                lambda: run_teacher_turn(tstate, message, context=context, tools=tools),
+                lambda: run_teacher_turn(_noted(state, tstate), message, context=context, tools=tools),
                 meter,
             )
         except ConfigError as e:  # missing model key: same 502 error event as a failed call

@@ -571,6 +571,8 @@ today's spend ┘
 
 Set `ADMIN_TOKEN` to turn it on. It refreshes every 30 seconds while the tab is visible. No learner text or code is on it. Code: `src/server/admin.py`, `src/server/panel.py`, `src/server/admin.html`.
 
+**Course maps.** The owner adds a course's private map (topics, usual mistakes, how to catch them) as a JSON file on this panel. It is kept on the server's disk (`course_maps/` in the store folder), never in this public repo, and the panel shows only counts. The tutor in "Train a robot" reads the part for the learner's room. Code refuses a reply that repeats six words in a row from it (one rewrite, then the fixed line). Any other lesson asks by its concept: a small model picks the one topic, from every saved map, that is about the same thing, or none. The lesson writer and the lesson's tutor read that part, with the writer's live thinking kept off the page; a lesson or reply that copies it is written again without it. No map or no match: everything works as without one. Code: `src/course_graph.py`.
+
 ---
 
 ## Saved sessions
