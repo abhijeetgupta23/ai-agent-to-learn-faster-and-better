@@ -128,7 +128,7 @@
       const dust = !run.floor.tile.includes("~") ? "" : f.sweeps ? `, and swept the dust ${f.sweeps === 1 ? "once" : `${f.sweeps} times`}` : ", and never swept the dust";
       return `It delivered in ${plural(f.steps, "step")}${dust}.${run.floor.tile.includes("x") ? ` While learning, each robot fell about ${plural(f.falls, "time")}.` : ""}`;
     }
-    if (f.outcome === "small_door") return `It took the small door for ${plural(k.small, "point")}, and never carried the parcel to the green one.`;
+    if (f.outcome === "small_door") return `It went to the small door, earned ${plural(k.small, "point")}, and never carried the parcel to the green one.`;
     if (f.outcome === "sweeps_forever") return `It swept the dust ${f.sweeps} times in ${f.steps} steps, earned ${f.pay} points, and never delivered.`;
     if (f.outcome === "fell") return `It fell off after ${plural(f.steps, "step")}.`;
     return `It wandered for ${f.steps} steps and never reached a door.`;
@@ -199,7 +199,8 @@
     if (held) el.focus({ preventScroll: true });
     $("tutor").hidden = !!room.alone || phase === "guess" || phase === "watch" && !trial && !room.open;
     $("back").hidden = !trial || !!play;
-    $("ideas").innerHTML = trial || !room.ideas ? "" : room.ideas.map(t => `<button type="button" data-idea="${esc(t)}">${esc(t)}</button>`).join("");
+    $("ideas").innerHTML = trial || !room.ideas ? "" : room.ideas.map(([ask, why]) => `<button type="button" data-idea="${esc(ask)}"><b>${esc(ask)}</b><span>${esc(why)}</span></button>`).join("");
+    $("ideas-lead").hidden = !!trial || !room.ideas;
     lockTutor(!!play);
   }
   function lockTutor(on) { $("ask-send").disabled = on; document.querySelectorAll("#ideas button, [data-do=stuck]").forEach(b => { b.disabled = on; }); }
@@ -237,14 +238,14 @@
   }
 
   // ---- the tutor ----
-  function tutorSays(words, busy) { $("tutor-says").textContent = words || "Ask me why, or pick a “what if” and I’ll try it on the robots."; $("tutor-says").classList.toggle("busy", !!busy); }
+  function tutorSays(words, busy) { $("tutor-says").textContent = words || "Ask me anything about these robots."; $("tutor-says").classList.toggle("busy", !!busy); }
   async function askTutor(kind, text) {
     const turn = ++turnNo, here = room.id;
     if (kind === "stuck") stuck++;
     // a question is about the room as it is set now, and an experiment starts from exactly that room
     const asked = kind === "ask" ? trained(floor, rules) : null, res = asked || (trial ? trial.result : result);
     tutorSays(kind === "ask" ? "Thinking about your question…" : kind === "result" ? "Reading what happened…" : "Looking at your robots…", true); lockTutor(true);
-    const body = { kind, room: here, floor: res ? res.floor : floor, rules: res ? res.rules : rules, facts: res && (!asked || result) ? res.facts : {}, before: kind === "result" && prior ? prior.facts : {}, goal: room.goal || "", text: text || "", stuck: Math.max(1, stuck), history: chat.slice(-6) };
+    const body = { kind, room: here, floor: res ? res.floor : floor, rules: res ? res.rules : rules, facts: res && (!asked || result) ? res.facts : {}, before: kind === "result" && prior ? prior.facts : {}, was: kind === "result" && prior ? full(prior.rules) : {}, goal: room.goal || "", text: text || "", stuck: Math.max(1, stuck), history: chat.slice(-6) };
     let reply = null, trouble = "The tutor can’t answer right now. Your robots still work, so keep trying things.";
     try {
       const r = await fetch("../lab/tutor", { method: "POST", headers: { "Content-Type": "application/json", ...(TOKEN ? { "X-Demo-Token": TOKEN } : {}) }, body: JSON.stringify(body) });

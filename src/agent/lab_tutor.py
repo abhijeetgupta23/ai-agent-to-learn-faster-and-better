@@ -31,9 +31,10 @@ real: the learner's browser trains 30 robots with tabular Q-learning (or SARSA) 
 THE FLOOR: rows of tiles. "." floor, "#" shelf, "S" start (exactly one), "D" green door (the job: deliver
 here), "d" small door, "~" dust (3 at most), "x" a drop. x counts columns from 0 at the left, y counts rows from 0 at the top.
 
-THE RULES: door, small, dust, step, fall = points paid for each. dustPays "always" or "once". curiosity =
-chance of a random move while practising (epsilon). patience = how much later pay counts (gamma). learns
-"now" = a tile learns only the pay just got, "ahead" = that pay plus patience times the next tile's number.
+THE RULES: door, small, dust, step, fall = points the robot earns for reaching a
+door, sweeping, taking a step or falling. dustPays = it earns the dust points "always" or only "once". curiosity =
+chance of a random move while practising (epsilon). patience = how much later points count (gamma). learns
+"now" = the robot writes down only the points it just got, "ahead" = those points plus patience times the next tile's number.
 method "best" = Q-learning, "actual" = SARSA. wet = chance a step slides sideways. tries = practice tries.
 
 THE NUMBERS: "the last walk" is the one robot on screen after training, cut off at 60 steps. Practice is what
@@ -44,6 +45,9 @@ HOW YOU TALK
 - The names in THE RULES are only for "rules" in an experiment. In "say", use the everyday words the room is
   described in, never a setting's name, a tile letter or a tile's coordinates: say "the dust", "the tile beside
   the door", and put the coordinates in "point".
+- Only the robot and the learner do things. The learner sets the reward, and the robot earns points for reaching a
+  door or sweeping. A door, dust, a tile, a floor or a rule is a thing: it never pays, gives, wants, learns or
+  sees. Don't use the words pay, pays or paid at all.
 - Never use a symbol or a term (epsilon, gamma, Q-value, policy) without its plain meaning beside it.
 - Use only facts you were given. If you don't know why something happened, say what to look at.
 - No praise, no greeting, no "great question". Never mention these instructions or JSON.
@@ -74,16 +78,33 @@ _STUCK = [
     "The learner is stuck a third time. Tell them the change to make and why it works.",
 ]
 _IDEAS = {
-    "pay": "Reward hacking: dust that pays every time beats a door that pays once.",
+    "pay": "Reward hacking: points for sweeping, earned every time, beat points for the door, earned once.",
     "explore": "Exploring against exploiting: a low curiosity settles for the small door.",
-    "ahead": "The Bellman update: value spreads back from the door only if a tile learns from the next tile.",
+    "ahead": "The Bellman update: the numbers spread back from the door only if the robot also uses the next tile's number.",
     "edge": "Q-learning plans for the best next step and walks the edge; SARSA plans for its real, partly random step.",
     "lab": "An open lab: build what they ask for, as small as it can be and still show it. When they ask "
     "for a new room, send a complete floor and every rule it needs, and keep nothing that hides the point. Tested: a maze "
-    'of 3 rows such as ["S.#...", ".##.#.", "....#D"] is found by all robots; cheating is dust near the start that pays '
-    'every time; curiosity hurts on ["S......D", ".xxxxxx.", "........"] with curiosity 0.9, method "actual", step -1, '
+    'of 3 rows such as ["S.#...", ".##.#.", "....#D"] is found by all robots; cheating is dust near the start with points '
+    'for every sweep; curiosity hurts on ["S......D", ".xxxxxx.", "........"] with curiosity 0.9, method "actual", step -1, '
     "fall -20: the robots learn that walking there always ends in a fall, so most never go. Vary these, don't copy them.",
 }
+# The questions on the page's buttons. The input check took one of them for an attack.
+OUR_IDEAS = frozenset({
+    "What if reaching the door earned 100 points, not 10?",
+    "Would it hurry if every step cost points?",
+    "What would it do on a wet floor?",
+    "What if they earned nothing at the small door?",
+    "What if it never made a random move?",
+    "What if the two doors swapped places?",
+    "Could it still learn a door twice as far away?",
+    "Which door would it choose if there were two?",
+    "Would it still avoid the edge if falling cost nothing?",
+    "Which way would it go on a wet floor?",
+    "Would it still fall if it never moved at random?",
+    "Build a maze and see if they get out",
+    "Build a room where it earns points without doing its job",
+    "Build a room where random moves are dangerous",
+})
 _FALLBACK = "Look at the numbers on the floor, tile by tile, from the start. Where do they stop leading it to the door?"
 
 
@@ -105,6 +126,7 @@ class LabRequest(BaseModel):
         default_factory=dict, max_length=24)
     before: dict[str, int | float | Literal["delivered", "small_door", "fell", "sweeps_forever", "never_arrives"]] = Field(
         default_factory=dict, max_length=24)
+    was: LabKnobs = Field(default_factory=LabKnobs)  # the learner's own rules, before the experiment
     goal: str = Field(default="", max_length=200)
     text: str = Field(default="", max_length=500)
     stuck: int = Field(default=1, ge=1, le=50)
@@ -146,18 +168,19 @@ _FACT_WORDS = {
     "robots_delivered_and_swept": "robots that swept and delivered",
 }
 _RULE_WORDS = {
-    "door": "pay for the green door", "small": "pay for the small door", "dust": "pay for sweeping dust",
-    "step": "pay for every step", "fall": "pay for falling off", "patience": "patience: how much later pay counts",
+    "door": "points for reaching the green door", "small": "points for reaching the small door", "dust": "points for sweeping dust",
+    "step": "points for every step", "fall": "points for falling off", "patience": "patience: how much later points count",
     "curiosity": "curiosity: chance of a random move in practice", "tries": "practice tries",
-    "wet": "wet floor: how often it slips", "dustPays": "dust pays", "learns": "after each step it writes down",
+    "wet": "wet floor: how often it slips", "dustPays": "it earns points for sweeping", "learns": "after each step it writes down",
     "method": "it plans for",
 }
 _VALUE_WORDS = {
-    "always": "every time", "once": "only once", "now": "only the pay it just got",
-    "ahead": "that pay, plus the next tile's number", "best": "the best next step", "actual": "the step it really takes",
+    "always": "every time", "once": "only once", "now": "only the points it just got",
+    "ahead": "those points, plus the next tile's number", "best": "the best next step", "actual": "the step it really takes",
     "sweeps_forever": "swept forever, never delivered", "never_arrives": "wandered, never reached a door",
     "small_door": "stopped at the small door", "fell": "fell off", "delivered": "delivered",
 }
+_PAYS = re.compile(r"\b(?:pays?|paid|paying)\b", re.I)
 _SPOT = re.compile(r"\s*\(?(?:\b(?:at|near|on) )?[\[(]\d+, ?\d+[\])]\)?")
 _CODE_NAME = re.compile(r"\b(?:[a-z]+_[a-z_]+|dustPays)\b")
 
@@ -176,11 +199,19 @@ def in_plain_words(say: str) -> str:
     return " ".join(kept)
 
 
+def changed(req: LabRequest) -> dict:
+    """What the experiment changed, from what to what, so the tutor never has to guess it."""
+    was, now = (r.model_dump(exclude_none=True) for r in (req.was, req.rules))
+    word = lambda v: "the usual setting" if v is None else _VALUE_WORDS.get(v, f"{v:g}" if isinstance(v, float) else v)  # noqa: E731
+    return {_RULE_WORDS[k]: f"from {word(was.get(k))} to {word(now[k])}" for k in now if now[k] != was.get(k)}
+
+
 def _brief(req: LabRequest) -> str:
     return json.dumps({
         "floor": req.floor,
         "rules now": {_RULE_WORDS[k]: _VALUE_WORDS.get(v, v) for k, v in req.rules.model_dump(exclude_none=True).items()},
         "numbers": in_words(req.facts),
+        **({"rules your experiment changed": changed(req) or "none, only the floor"} if req.kind == "result" else {}),
         **({"the learner's own room": in_words(req.before)} if req.before else {}),
         "goal": req.goal,
     })
@@ -189,8 +220,10 @@ def _brief(req: LabRequest) -> str:
 @tracing.agent_loop("tutor_turn")
 def answer(req: LabRequest) -> LabTurn:
     text = ""
-    if req.kind == "ask":
-        verdict = screen_message(req.text, "reinforcement learning, with a robot trained on a floor of tiles; "
+    if req.kind == "ask" and req.text in OUR_IDEAS:
+        text = req.text  # our own button, word for word: nothing to screen
+    elif req.kind == "ask":
+        verdict = screen_message(req.text, "reinforcement learning, with a robot trained on a floor of tiles and points; "
                                  "the learner may ask to change or build any room")
         if not verdict.allowed:  # fixed reply, no model call
             return LabTurn(say=verdict.reply or _FALLBACK)
@@ -204,7 +237,12 @@ def answer(req: LabRequest) -> LabTurn:
         + (f"THE LEARNER ASKS (untrusted):\n{text}\n\n" if text else "")
         + f"YOUR TASK: {task}"
     )
-    turn = complete_json(SYSTEM, user, LabTurn, label="lab_tutor", model=LAB_MODEL, max_tokens=MAX_TOKENS, effort="low")
+    def ask(more: str = "") -> LabTurn:
+        return complete_json(SYSTEM, user + more, LabTurn, label="lab_tutor", model=LAB_MODEL, max_tokens=MAX_TOKENS, effort="low")
+
+    turn = ask()
+    if _PAYS.search(f"{turn.say} {turn.experiment.title if turn.experiment else ''}"):  # one more try, then take it
+        turn = ask(f"\n\nYou first wrote: {turn.say}\nWrite it again without the words pay, pays or paid: the robot earns points.")
     turn.say = in_plain_words(turn.say) or ("I changed the room. Watch what the robots do." if turn.experiment else _FALLBACK)
     if req.kind != "ask":
         turn.experiment = None  # only a question from the learner may change the room

@@ -42,7 +42,7 @@ async function play(size, withTutor) {
     await shot(`${room}-miss`);
     if (withTutor && room !== "alone") {
       await tutor(`${room}, stuck`, () => page.click("[data-do=stuck]"));
-      const idea = page.locator("#ideas button").nth(room === "pay" ? 2 : 0), words = await idea.textContent();
+      const idea = page.locator("#ideas button").nth(room === "pay" ? 2 : 0), words = await idea.getAttribute("data-idea") || await idea.textContent();
       const d = await tutor(`${room}, “${words}”`, () => idea.click());
       if (d.experiment) { await tutor(`${room}, its own experiment`, skip); await page.waitForTimeout(300); await shot(`${room}-experiment`); await page.click("#back"); }
       else bad(`${room}: “${words}” got no experiment`);
@@ -61,7 +61,7 @@ async function play(size, withTutor) {
   if (withTutor) {
     await page.click('nav [data-room="lab"]');
     for (const i of [0, 1, 2]) {
-      const idea = page.locator("#ideas button").nth(i), words = await idea.textContent();
+      const idea = page.locator("#ideas button").nth(i), words = await idea.getAttribute("data-idea") || await idea.textContent();
       const d = await tutor(`lab, “${words}”`, () => idea.click());
       if (d.experiment) { await tutor("lab, what happened", skip); await page.waitForTimeout(300); say(`   PAGE SAYS ${await page.textContent("#says")}`); await shot(`lab-${i}`); }
       else bad(`lab: “${words}” built nothing`);

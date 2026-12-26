@@ -24,6 +24,9 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Play
         run: node scripts/play_lab.mjs https://adaptive-learning-2.fly.dev
+      - name: Check that the input filter blocks attacks and not ordinary questions
+        if: ${{ !cancelled() }}
+        run: node scripts/check_filter.mjs https://adaptive-learning-2.fly.dev
       - name: Attach the screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
