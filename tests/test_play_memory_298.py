@@ -1,18 +1,21 @@
 """The tutor and the next game know what the last game was and what was picked in it (#298). Offline."""
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
 
 from src.schemas import LearnerModel, Play
 from src.agent import autonomous
+from src.server.session_store import loads
 from src.tools import play_memory
 from test_answer_the_tutor_175 import _client, _env, _session, _teacher  # noqa: F401  (_env is autouse)
 from test_game_sound_248 import LOAD, VISUAL
 from test_judge_gate_189_page import node, play
 from test_play_242 import ARGS, GRAPH, LEARNER
 from test_play_review_262 import make  # noqa: F401
+from test_site_dead_ends_282 import READING, STEP, kickoff  # noqa: F401
 
 import src.server.app as app_mod
 
@@ -53,6 +56,37 @@ def test_picks_for_another_game_or_for_nothing_are_dropped():
     play_memory.take_picks(game, 1, [(2, 2)] if len(GAME.beats) < 3 else [])
     assert game["picks"] == [[0, WRONG]]
     play_memory.take_picks(None, 1, [(0, 0)])
+
+
+def test_a_reopened_page_starts_over_and_the_first_try_is_not_lost():
+    game = saved((0, WRONG))
+    play_memory.take_picks(game, 1, [(0, WRONG)])  # the same page, asked again
+    play_memory.take_picks(game, 1, [(0, RIGHT)])  # reopened: it knows only the new pick
+    assert game["picks"] == [[0, WRONG], [0, RIGHT]]
+    assert "First pick (wrong)" in play_memory.told(game)
+
+
+def test_a_game_that_comes_after_the_lesson_is_saved_before_it_can_be_played(kickoff, monkeypatch):  # noqa: F811
+    lesson_saved, done, at_play, real = threading.Event(), threading.Event(), [], app_mod._agent_events
+
+    def agent(state, message, emit):
+        emit("artifact", {"step": STEP, "artifact": READING})
+        lesson_saved.wait(5)
+        state["game"] = play_memory.kept(GAME, 1)
+        emit("play", {"step_number": 1, "play": {}})
+        done.wait(5)  # the turn is still busy, with a chart for example
+
+    def watched(*a):
+        for event in real(*a):
+            yield event
+            if event.startswith("event: artifact"):
+                lesson_saved.set()
+            if event.startswith("event: play"):  # back here once the page has been given the game
+                at_play.extend(loads(text)["state"]["game"] for _, text in app_mod.STORE._rows.values())
+                done.set()
+    monkeypatch.setattr(app_mod, "_agent_events", watched)
+    kickoff(agent)
+    assert at_play == [play_memory.kept(GAME, 1)]
 
 
 # ---- with the learner's answer ----

@@ -416,7 +416,7 @@ def _save_session(session_id: str, sess: dict) -> None:
 
 
 def _save_first_turn(session_id: str, sess: dict, events: list[str], cost_usd: float) -> None:
-    """Save the kickoff turn. It runs twice: when the lesson appears, and when its game is done.
+    """Save the kickoff turn. It runs when the lesson appears, before a later game is shown, and at the end.
 
     The learner may answer in between. Then the saved session is ahead of this one, and only the
     spend is added to it.
@@ -991,6 +991,8 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
             for event in _agent_events(
                 agent_state, kickoff_message(learner, graph), session_meter, first_turn, save
             ):
+                if event.startswith("event: play") and answerable:
+                    save()  # a late game is saved before it can be played, so what is picked in it fits (#298)
                 yield event
                 if event.startswith("event: artifact") and not answerable:
                     # The lesson is on the page, and its game can take another minute: save now, so

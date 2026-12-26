@@ -22,8 +22,8 @@ def take_picks(game: dict | None, step_number: int, picks: list[tuple[int, int]]
         return
     scenes = game["scenes"]
     good = [[s, c] for s, c in picks if s < len(scenes) and c < len(scenes[s]["choices"])]
-    if good:
-        game["picks"] = good
+    # The page sends all its picks each time, and starts over when it is reopened: what is already saved stays first.
+    game["picks"] = [list(p) for p in dict.fromkeys((s, c) for s, c in game["picks"] + good)]
 
 
 def told(game: dict | None) -> str:
