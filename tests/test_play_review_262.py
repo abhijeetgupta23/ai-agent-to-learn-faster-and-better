@@ -202,3 +202,15 @@ def test_the_fix_has_to_change_a_wrong_picture_and_not_only_its_words(monkeypatc
     play_review.fix_play("ABOUT", Play.model_validate(GAME) if isinstance(GAME, dict) else GAME,
                          [play_review.PlayProblem(beat=1, problem="10 cards, not 100", fix="draw them", misleads=True)])
     assert "change the picture" in sent["user"] and "10 cards, not 100" in sent["user"]
+
+
+@pytest.mark.parametrize("misleads", [True, False])
+def test_the_game_to_show_meanwhile_is_the_written_one_unless_it_was_called_false(make, misleads):
+    running, seen = play_review.Running(), {}
+
+    def at(step, answer):
+        return lambda: (seen.setdefault(step, running.ready), answer)[1]
+    make(running=running, generate__play=at("write", GAME), generate__play_fixed=at("fix", GAME),
+         review__play=at("review", {"problems": [{**FALSE, "misleads": misleads}]}))
+    assert seen["write"] is None and seen["review"].title == GAME["title"]
+    assert (seen["fix"] is None) == misleads

@@ -143,13 +143,14 @@ def shown(play: Play) -> str:
 
 
 class Running:
-    """The paid steps still open, each with its model and the most it can use.
+    """The paid steps still open, each with its model and the most it can use, and the game to show if time runs out.
 
     When a turn closes, the session pays for what is open: those calls end later, on a bill nobody reads.
     """
 
     def __init__(self):
         self._lock, self._open = threading.Lock(), {}
+        self.ready: Play | None = None  # passed our own checks, and no reviewer has called it false
 
     @contextmanager
     def step(self, model: str, most: dict):
@@ -249,7 +250,8 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
     """The game for this lesson, planned and reviewed, or None. No new step starts once `stop` is set.
 
     A plan or a review that can't be made never costs the lesson its game. A picture that would teach
-    something false does, if it can't be put right. `running` holds the paid steps still open.
+    something false does, if it can't be put right. `running` holds the paid steps still open
+    and, once there is one, the game to show if the lesson can't wait for the rest.
     """
     stop, why, running = stop or threading.Event(), [] if why is None else why, running or Running()
     if stop.is_set():
@@ -260,6 +262,7 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
     play = write_first(stop, why, running, step, concept, learner, source_context, seen, plan)
     if play is None or stop.is_set():
         return play
+    running.ready = play
     try:
         with running.step(JUDGE_MODEL, WORST_REVIEW):
             problems = [p for p in review_play(about, play) if p.beat <= len(play.beats)]
@@ -267,6 +270,8 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
         log.warning("this game was not reviewed: %s: %s", type(e).__name__, str(e)[-300:])
         why.append(f"not reviewed: {_reason(e)}")
         return play
+    if any(p.misleads for p in problems):
+        running.ready = None
     if not problems or stop.is_set():
         return play
     found = " | ".join(f"scene {p.beat}{' (misleads)' if p.misleads else ''}: {p.problem}" for p in problems)[:600]

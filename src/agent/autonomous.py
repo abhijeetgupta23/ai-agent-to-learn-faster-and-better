@@ -235,20 +235,26 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
     """Write the lesson's game in a thread and emit it when it's ready. No game is never an error,
     but a `no_play` event says why, so a live check can tell a slow game from a refused one.
 
-    Returns `finish(wait)`: call it once before the turn closes. A game still being written then is given
-    up, and the session is charged the most it can still cost, because its real bill comes too late.
+    Returns `finish(wait)`: call it once before the turn closes. A game whose review is still running then is
+    shown as it is, unless the review already called it false. One still being written is given up, and the session is charged the most it can still cost, because its real bill comes too late.
     """
     stop, why, running = threading.Event(), [], play_review.Running()
+    told = threading.Lock()  # taken once, by whoever tells the page first: this thread or `finish`
+
+    def tell(play) -> None:
+        if not told.acquire(blocking=False):
+            return
+        if play is None:
+            return emit("no_play", {"step_number": step.step_number, "why": list(why)})
+        state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
+        emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"),
+                      **({"refused": list(why)} if why else {})})
 
     def work():
         _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream
         play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why, running)
-        if play is not None and not stop.is_set():
-            state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
-            emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"),
-                          **({"refused": why} if why else {})})
-        elif play is None and not stop.is_set():
-            emit("no_play", {"step_number": step.step_number, "why": why})
+        if not stop.is_set():
+            tell(play)
 
     thread = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
     thread.start()
@@ -257,8 +263,10 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
         thread.join(wait)
         if thread.is_alive():
             stop.set()
-            log.warning("no game for this lesson: not ready %s s after it", wait)
-            emit("no_play", {"step_number": step.step_number, "why": [*why, f"not ready {wait} s after the lesson"]})
+            play = running.ready if wait else None  # no wait means the lesson itself failed
+            why.append(f"{'shown before its review ended' if play else 'not ready'} {wait} s after the lesson")
+            log.warning("this lesson's game: %s", why[-1])
+            tell(play)
         for model, most in running.open():  # also the writer that lost to a game already on the page
             cost.reserve(model, most)
 
