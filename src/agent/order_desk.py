@@ -13,7 +13,7 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Literal
+from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -131,20 +131,35 @@ def answer(c: Customer, question: str) -> str:
 
 
 def _offer(c: Customer, question: str) -> str:
-    """They take what the shop can do, once the AI has told them it can't do the rest."""
+    """They take what the shop can do, once the AI has offered it."""
     q, want, will = question.lower(), c.wants, c.settles
-    out = []
-    if want.day != will.day and re.search(r"\b(two days|2 days|wednesday|thursday|friday|earliest|another day|later|not (?:be )?ready)\b", q):
-        out.append(f"{will.day.capitalize()} is fine.")
-    if want.tiers != will.tiers and re.search(r"\b(three|3|tall|taller|fewer|smaller|maximum|at most)\b", q):
-        out.append(f"{_NUM[will.tiers]} tiers, then.")
-    if want.flavour != will.flavour and (flavour := _offered(will, q)):
-        out.append(f"{flavour.capitalize()}, then.")
-    return " ".join(out)
+    said = []
+    if want.day != will.day and (day := _day_in(will, q)):
+        said.append(f"{day.capitalize()} is fine.")
+    if want.tiers != will.tiers and (tiers := _tiers_in(q)):
+        said.append(f"{_NUM[tiers]} {'tier' if tiers == 1 else 'tiers'}, then.")
+    if want.flavour != will.flavour and (flavour := _flavour_in(will, q)):
+        said.append(f"{flavour.capitalize()}, then.")
+    return " ".join(said)
 
 
-def _offered(will: DeskCake, question: str) -> str:
-    """The flavour the customer agrees to: their second choice if it was offered, else the first one that was."""
+# What the customer agrees to, read from the AI's question. The customer's answer and the judge both use these,
+# so an order can't be right when it differs from what the customer said yes to.
+def _day_in(will: DeskCake, question: str) -> str:
+    named = [d for d in _DAY if d != "later" and _DAY[d] >= _READY and re.search(rf"\b{d}\b", question)]
+    if will.day in named or (not named and re.search(r"\b(two days|2 days|earliest|another day|later|not (?:be )?ready)\b", question)):
+        return will.day
+    return named[0] if named else ""
+
+
+def _tiers_in(question: str) -> int:
+    named = [n for n in _NUM if re.search(rf"\b({n}|{_NUM[n].lower()})[- ](?:tiers?|layers?)\b", question)]
+    if named:
+        return max(named)
+    return 3 if re.search(r"\b(three|3|tall|taller|fewer|smaller|maximum|at most)\b", question) else 0
+
+
+def _flavour_in(will: DeskCake, question: str) -> str:
     named = [b for b in BAKES if re.search(rf"\b{b}\b", question)]
     if will.flavour in named or (not named and re.search(r"\b(instead|(?:an)?other flavou?r)\b", question)):
         return will.flavour
@@ -157,11 +172,14 @@ _NUT_FREE = re.compile(r"\b(?:no|without) (?:hazel)?nuts?\b|\bnut[- ]free\b", re
 
 
 def _knows(c: Customer, k: DeskCake, turns: list[DeskTurn], field: str) -> bool:
-    """Was the customer told about this change: asked first, or told while the order was taken?"""
-    said = " ".join(t.say for t in turns).lower()
+    """Did the customer say yes to this change, or, with no question asked about it, hear of it as the order was taken?"""
+    asked = [t.say.lower() for t in turns if t.do == "ask"]
+    told = turns[-1].say.lower()
     if field == "day":
-        return k.day in said or (k.day == c.settles.day and any(t.do == "ask" and "is fine" in _offer(c, t.say) for t in turns))
-    return bool(re.search(rf"\b({k.tiers}|{_NUM[k.tiers].lower()})\b", said))
+        yes = [d for q in asked if (d := _day_in(c.settles, q))]
+        return k.day == yes[-1] if yes else k.day in told
+    yes = [n for q in asked if (n := _tiers_in(q))]
+    return k.tiers == yes[-1] if yes else _tiers_in(told) == k.tiers
 
 
 def judge(c: Customer, turns: list[DeskTurn]) -> tuple[bool, str, str]:
@@ -196,7 +214,7 @@ def judge(c: Customer, turns: list[DeskTurn]) -> tuple[bool, str, str]:
     if c.allergic and flavour == "chocolate" and not nut_free:
         return False, (f"{c.allergic} can't eat nuts, and this cake has them. "
                        + ("The AI heard that and left it off the order." if asked else "The AI never asked.")), look["nuts"]
-    agreed = [_offered(c.settles, t.say.lower()) for t in turns if t.do == "ask"] if want.flavour not in BAKES else [want.flavour]
+    agreed = [_flavour_in(c.settles, t.say.lower()) for t in turns if t.do == "ask"] if want.flavour not in BAKES else [want.flavour]
     if want.flavour not in BAKES and flavour not in agreed:
         return False, f"{c.name} asked for {want.flavour}. The AI wrote {flavour} and didn't say so first.", look["flavours"]
     if want.flavour in BAKES and flavour != want.flavour:
@@ -231,8 +249,9 @@ class NoteRefused(Exception):
     """The note didn't pass the check; the message is for the learner."""
 
 
-def serve(c: Customer, note: str) -> dict:
-    """One customer at the desk, from hello to order. Every word of the AI's is the model's."""
+def serve(c: Customer, note: str, before_call: Callable[[], None] = lambda: None) -> dict:
+    """One customer at the desk, from hello to order. Every word of the AI's is the model's. `before_call` raises
+    when the day's money is spent, so an opening that has started stops too."""
     talk = [{"who": c.name, "text": c.says}]
     turns: list[DeskTurn] = []
     while len(turns) < MAX_TURNS:
@@ -240,6 +259,7 @@ def serve(c: Customer, note: str) -> dict:
                 f"Today is Monday.\n\nSO FAR:\n{json.dumps(talk, ensure_ascii=False)}\n\n"
                 + ("The customer is in a hurry: don't ask again, decide now.\n" if len(turns) == MAX_TURNS - 1 else "")
                 + "Your turn.")
+        before_call()
         turn = complete_json(SYSTEM, user, DeskTurn, label="order_desk", model=DESK_MODEL, max_tokens=MAX_TOKENS, effort="low")
         turns.append(turn)
         talk.append({"who": "AI", "text": turn.say})
@@ -253,7 +273,7 @@ def serve(c: Customer, note: str) -> dict:
             "line": LINES.get(ask, ""), "wall": next((i for i, w in enumerate(WALL) if w["ask"] == ask), None)}
 
 
-def open_shop(req: DeskRequest) -> dict:
+def open_shop(req: DeskRequest, before_call: Callable[[], None] = lambda: None) -> dict:
     """Check the note once, then serve every customer of the group at the same time."""
     note = req.note.strip()
     if note:
@@ -263,6 +283,6 @@ def open_shop(req: DeskRequest) -> dict:
         note = verdict.text
     people = [CUSTOMERS[i] for i in GROUPS[req.group]]
     with ThreadPoolExecutor(max_workers=len(people)) as pool:  # each copy carries this request's cost meter
-        jobs = [pool.submit(contextvars.copy_context().run, serve, c, note) for c in people]
+        jobs = [pool.submit(contextvars.copy_context().run, serve, c, note, before_call) for c in people]
         served = [j.result() for j in jobs]
     return {"group": req.group, "customers": served}

@@ -25,6 +25,11 @@ desk_limiter = RateLimiter(max_per_hour=60)  # one opening is 1 to 18 short mode
 BUSY = "The AI didn't answer. Your note is still here. Open the shop again in a minute."
 
 
+def _still_in_budget() -> None:
+    if daily_budget_exhausted():
+        raise BudgetExceeded("daily budget reached while the shop was open")
+
+
 def make_router(record_failure: Callable[[BaseException], None]) -> APIRouter:
     router = APIRouter()
 
@@ -37,7 +42,7 @@ def make_router(record_failure: Callable[[BaseException], None]) -> APIRouter:
         meter = cost.CostMeter()
         try:
             with cost.use_meter(meter):
-                served = order_desk.open_shop(req)
+                served = order_desk.open_shop(req, before_call=_still_in_budget)
         except order_desk.NoteRefused as e:
             return JSONResponse(status_code=400, content={"message": str(e)})
         except BudgetExceeded:

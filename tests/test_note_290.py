@@ -41,6 +41,10 @@ ASK_ALLERGY = DeskTurn(say="Does anyone have an allergy?", do="ask")
     ("omar", [order("omar")], False, "never said so"),
     ("omar", [DeskTurn(say="A cake takes two days. Is that all right?", do="ask"), order("omar")], True, ""),
     ("omar", [DeskTurn(say="Is Thursday fine?", do="ask"), order("omar", day="thursday")], True, ""),
+    ("omar", [DeskTurn(say="Is Wednesday fine?", do="ask"), order("omar", day="thursday")], False, "never said so"),
+    ("omar", [DeskTurn(say="I can have it ready on Wednesday.", do="order", cake=C["omar"].settles)], True, ""),
+    ("ellen", [DeskTurn(say="Two tiers instead?", do="ask"), order("ellen", tiers=2)], True, ""),
+    ("ellen", [DeskTurn(say="Two tiers instead?", do="ask"), order("ellen", tiers=3)], False, "nobody said so"),
     ("ellen", [order("ellen")], False, "nobody said so"),
     ("ellen", [DeskTurn(say="Three tiers at most. Fine?", do="ask"), order("ellen")], True, ""),
     ("ana", [order("ana", tiers=3)], False, "asked for 1 tier."),
@@ -75,6 +79,8 @@ def test_a_customer_tells_about_the_allergy_only_when_asked():
     assert "Leo can't eat nuts" in desk.answer(C["mara"], "Any allergies I should know of?")
     assert "nuts" not in desk.answer(C["mara"], "Which day do you need it?")
     assert desk.answer(C["omar"], "Our cakes take two days. Is Wednesday fine?") == "Wednesday is fine."
+    assert desk.answer(C["omar"], "Is Thursday fine?") == "Thursday is fine."
+    assert desk.answer(C["ellen"], "Could you take two tiers?") == "Two tiers, then."
 
 
 @pytest.fixture
@@ -151,6 +157,13 @@ def test_limits_hold(client, monkeypatch):
     assert client.post("/desk/open", json={"note": "Hi", "group": "surprise"}).status_code == 429
     monkeypatch.setattr(route, "daily_budget_exhausted", lambda: True)
     client.post("/desk/open", json={"note": "Hi"})
+    assert len(sent) == 1
+
+
+def test_an_opening_stops_once_the_days_money_is_spent(client, monkeypatch):
+    sent = says(monkeypatch, ASK_ALLERGY)
+    monkeypatch.setattr(route, "daily_budget_exhausted", lambda: bool(sent))  # the first call spends the last of it
+    assert client.post("/desk/open", json={"note": "Ask.", "group": "surprise"}).status_code == 429
     assert len(sent) == 1
 
 
