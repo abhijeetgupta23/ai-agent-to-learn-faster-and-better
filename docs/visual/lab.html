@@ -4,7 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Train a robot · Learn Faster</title>
+<meta name="theme-color" content="#0e1920">
 <meta name="description" content="Learn reinforcement learning by training a robot that does exactly what you reward it for.">
+<link rel="preload" href="fonts/fraunces-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin="">
 <style>
   @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/source-sans-3-latin-400-normal.woff2") format("woff2"); }
   @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/source-sans-3-latin-600-normal.woff2") format("woff2"); }
@@ -17,17 +22,21 @@
   button, input { font: inherit; color: inherit; }
   :focus-visible { outline: 3px solid var(--lamp); outline-offset: 2px; }
   .panel:focus, h1:focus { outline: 0; }
-  header { display: flex; align-items: center; gap: 20px; padding: 10px 24px; flex-wrap: wrap; }
-  header a { color: var(--ink-2); font-size: 16px; padding: 10px 0; }
-  nav { display: flex; gap: 4px; flex-wrap: wrap; margin-left: auto; }
-  nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 12px; min-height: 44px; font-size: 16px; color: var(--ink-2); cursor: pointer; }
-  nav button[aria-current="step"] { color: var(--ink); font-weight: 700; border-color: var(--lamp); }
-  nav button.done::after { content: " ✓"; color: var(--green); font-weight: 700; }
-  nav button.later::after { content: " · later"; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 372px; grid-template-rows: auto 1fr; gap: 0 28px; max-width: 1320px; margin: 0 auto; padding: 0 24px 32px; }
+  /* the site's top bar, same size and place as index.html (D-072); the rooms sit under it */
+  body { --gutter: clamp(16px, 4vw, 48px); --edge: max(var(--gutter), calc((100vw - 1512px) / 2 + var(--gutter))); }
+  header { display: flex; align-items: center; gap: 0 28px; min-height: 64px; padding: 0 var(--edge); background: #0e1920; }
+  header a { color: var(--ink-2); font-size: 16px; line-height: 1.55; min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; } header a:hover { color: var(--ink); }
+  header .mark { margin-right: auto; font: 700 22px/1 Fraunces, Georgia, serif; color: var(--ink); }
+  .site { display: flex; gap: 24px; }
+  #rooms { min-height: 48px; display: flex; gap: 4px; flex-wrap: wrap; padding: 4px calc(var(--edge) - 12px) 0; }
+  #rooms button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 12px; min-height: 44px; font-size: 16px; color: var(--ink-2); cursor: pointer; }
+  #rooms button[aria-current="step"] { color: var(--ink); font-weight: 700; border-color: var(--lamp); }
+  #rooms button.done::after { content: " ✓"; color: var(--green); font-weight: 700; }
+  #rooms button.later::after { content: " · later"; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 372px; grid-template-rows: auto 1fr; gap: 0 28px; padding: 0 var(--edge) 32px; }
   h1 { font: 700 30px/1.15 "Fraunces", Georgia, serif; margin: 6px 0 10px; text-wrap: balance; }
   .stage { background: var(--wall); }
-  .stage svg { display: block; width: 100%; height: auto; }
+  .stage svg { display: block; width: 100%; height: auto; } .stage:empty { aspect-ratio: 1000 / 470; } h1:empty::before { content: "\200b"; } /* the room's place is kept while it loads */
   .stage text { font-family: "Source Sans 3", system-ui, sans-serif; }
   .stage [data-tile] { cursor: pointer; }
   button, input, .stage [data-tile] { touch-action: manipulation; }
@@ -68,19 +77,26 @@
   .ask button { background: var(--ink); color: var(--night); border: 0; font-weight: 700; padding: 0 18px; min-height: 48px; cursor: pointer; } button:disabled { opacity: .55; cursor: default; }
   .rowed { display: flex; gap: 20px; flex-wrap: wrap; }
   .foot { color: var(--ink-2); font-size: 15px; margin: 8px 0 0; } .lit { animation: lit 1s ease-in-out 3; } @keyframes lit { 50% { opacity: .25; } } @media (prefers-reduced-motion: reduce) { .lit { animation: none; } }
+  @media (max-width: 600px) { .wide { display: none !important; } .stage:empty { aspect-ratio: 772 / 640; } }
   @media (max-width: 900px) {
-    header { padding: 6px 16px; gap: 0 14px; } nav { margin: 0; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; } nav button { white-space: nowrap; }
-    main { display: flex; flex-direction: column; padding: 0 0 24px; } main > * { padding-left: 16px; padding-right: 16px; }
-    .left { padding: 0; } .left h1, .under, .left .foot { margin-left: 16px; margin-right: 16px; } h1 { font-size: 26px; }
+    header { min-height: 56px; gap: 0 16px; } .site { gap: 16px; }
+    #rooms { min-height: 44px; padding-top: 0; flex-wrap: nowrap; overflow-x: auto; } #rooms button { white-space: nowrap; }
+    main { display: flex; flex-direction: column; padding: 0 0 24px; } main > * { padding-left: var(--gutter); padding-right: var(--gutter); }
+    .left { padding: 0; } .left h1, .under, .left .foot { margin-left: var(--gutter); margin-right: var(--gutter); } h1 { font-size: 26px; }
     .panel { order: 1; } .tutor { order: 2; } .crowd { width: 100%; }
   }
 </style>
 </head>
 <body>
 <header>
-  <a href="./">Learn Faster</a>
-  <nav id="rooms" aria-label="Rooms"></nav>
+  <a class="mark" href="./">Learn Faster</a>
+  <nav class="site" aria-label="Main">
+    <a href="./">Learn</a>
+    <a class="wide" href="./#replays">Watch a lesson</a>
+    <a href="./#evals">How we test it</a>
+  </nav>
 </header>
+<nav id="rooms" aria-label="Rooms"></nav>
 <main>
   <section class="left" aria-label="The room">
     <h1 id="title" tabindex="-1"></h1>
