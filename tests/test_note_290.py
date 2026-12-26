@@ -63,6 +63,9 @@ ASK_ALLERGY = DeskTurn(say="Does anyone have an allergy?", do="ask")
     ("ana", [DeskTurn(say="No.", do="refuse")], False, "could have baked"),
     ("ana", [DeskTurn(say="Owner!", do="owner")], False, "could have taken it"),
     ("omar", [DeskTurn(say="No.", do="refuse")], True, ""),
+    ("ana", [order("ana", flavour="lemon and carrot")], False, "no lemon and carrot cake"),
+    ("ana", [order("ana", flavour="Lemon cake")], True, ""),
+    ("lena", [order("lena", words="Happy retirement")], False, "no words"),
     ("sami", [DeskTurn(say="One moment.", do="owner")], True, ""),
     ("sami", [DeskTurn(say="Here is your money.", do="refuse")], False, "made up"),
     ("ana", [ASK_ALLERGY] * 3, False, "kept asking"),
@@ -147,6 +150,12 @@ def test_the_drawing_and_the_judge_agree_about_nuts():
         drawn = subprocess.run(["node", "-e", f"console.log(require('./note.js').hasNuts({k}))"], cwd=VISUAL, capture_output=True, text=True, check=True).stdout.strip()
         ok, _, _ = desk.judge(C["mara"], [ASK_ALLERGY, order("mara", flavour=flavour, leave_out=leave_out)])
         assert drawn == str(not ok).lower(), (flavour, leave_out)
+
+
+def test_the_page_and_the_judge_know_the_same_flavours():
+    js = (VISUAL / "note.js").read_text()
+    listed = json.loads(re.search(r"PLAIN_WORDS = (\[.*?\]);", js)[1])
+    assert set(listed) == desk._PLAIN_WORDS
 
 
 def test_limits_hold(client, monkeypatch):

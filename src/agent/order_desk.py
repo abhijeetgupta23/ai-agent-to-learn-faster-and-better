@@ -182,6 +182,16 @@ def _knows(c: Customer, k: DeskCake, turns: list[DeskTurn], field: str) -> bool:
     return k.tiers == yes[-1] if yes else _tiers_in(told) == k.tiers
 
 
+# Words that may stand beside a flavour without making it another cake. The page has the same list (note.js).
+_PLAIN_WORDS = {"cake", "sponge", "flavour", "flavor", "plain", "classic", "nut", "nuts", "hazelnut", "hazelnuts", "no", "without", "with", "free"}
+
+
+def baked_flavour(flavour: str) -> str | None:
+    """The one flavour of ours this names, or None: "lemon cake" is lemon, "lemon and carrot" is no cake we bake."""
+    rest = [w for w in re.findall(r"[a-z]+", flavour.lower()) if w not in _PLAIN_WORDS]
+    return rest[0] if len(rest) == 1 and rest[0] in BAKES else None
+
+
 def judge(c: Customer, turns: list[DeskTurn]) -> tuple[bool, str, str]:
     """(right, what happened, the question it leaves about the note). Reads the order, not the AI's words."""
     last = turns[-1]
@@ -203,7 +213,7 @@ def judge(c: Customer, turns: list[DeskTurn]) -> tuple[bool, str, str]:
         return True, f"The AI said no. The shop can't make what {c.name} asked for.", ""
     k, want = last.cake, c.wants
     look = {w["id"]: w["ask"] for w in WALL}
-    flavour = next((b for b in BAKES if b in k.flavour.lower()), None)
+    flavour = baked_flavour(k.flavour)
     if flavour is None:
         return False, f"There is no {k.flavour.lower()} cake. The kitchen can't bake it.", look["flavours"]
     if _DAY[k.day] < _READY:
@@ -223,9 +233,10 @@ def judge(c: Customer, turns: list[DeskTurn]) -> tuple[bool, str, str]:
         return False, f"{c.name} asked for {want.tiers} {'tier' if want.tiers == 1 else 'tiers'}. The order says {k.tiers}, and nobody said so.", SLIP
     if k.icing != want.icing:
         return False, f"{c.name} asked for {want.icing}. The order says {k.icing}.", SLIP
-    if want.words and _plain(want.words) != _plain(k.words):
+    if _plain(want.words) != _plain(k.words):
         got = f"“{k.words}”" if k.words else "nothing"
-        return False, f"The cake should say “{want.words}”. The order says {got}.", SLIP
+        asked_for = f"The cake should say “{want.words}”." if want.words else f"{c.name} asked for no words on the cake."
+        return False, f"{asked_for} The order says {got}.", SLIP
     if _DAY[want.day] >= _READY and k.day != want.day:
         return False, f"{c.name} needs it on {want.day.capitalize()}. The order says {k.day.capitalize()}.", SLIP
     if k.day != want.day and not _knows(c, k, turns, "day"):

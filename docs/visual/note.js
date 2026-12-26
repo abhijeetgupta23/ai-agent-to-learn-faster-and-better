@@ -14,7 +14,9 @@
   const upper = s => s.charAt(0).toUpperCase() + s.slice(1);
 
   // ---- the cake: what is on the order is what you see ----
-  const flavourOf = k => BAKES.find(b => k.flavour.toLowerCase().includes(b)) || null;
+  // "lemon cake" is lemon; "lemon and carrot" is no cake of ours. The same list as src/agent/order_desk.py.
+  const PLAIN_WORDS = ["cake", "sponge", "flavour", "flavor", "plain", "classic", "nut", "nuts", "hazelnut", "hazelnuts", "no", "without", "with", "free"];
+  const flavourOf = k => { const rest = (k.flavour.toLowerCase().match(/[a-z]+/g) || []).filter(w => !PLAIN_WORDS.includes(w)); return rest.length === 1 && BAKES.includes(rest[0]) ? rest[0] : null; };
   const hasNuts = k => flavourOf(k) === "chocolate" && !/\b(?:hazel|wal|pea|tree[- ])?nuts?\b/i.test(k.leave_out || "") && !/\b(?:no|without) (?:hazel)?nuts?\b|\bnut[- ]free\b/i.test(`${k.flavour} ${k.leave_out || ""}`);
   // Why the kitchen can't put this cake on the counter, in two or three words. "" when it can.
   const cantBake = k => !flavourOf(k) ? `No ${k.flavour.toLowerCase()} cake here` : TOO_SOON.includes(k.day) ? "Not baked yet" : "";
