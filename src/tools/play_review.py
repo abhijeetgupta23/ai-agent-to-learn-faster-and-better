@@ -51,7 +51,8 @@ learner is the main character: they decide something, and a simple moving pictur
   - question: what the learner must decide, with every fact and number needed to decide it.
   - stage: how it is shown. drawn: the thing itself, from simple shapes, when it can be put on paper (a text cut
     into pieces, a table, a graph, a sum). piles: things move between places. links: how strongly one thing
-    takes from others. gate: some things get through a check, some don't. levels: amounts rise and fall.
+    takes from others. gate: some things get through a check, some don't. levels: amounts rise and fall,
+    with a line for a limit if there is one.
     bridge: steps someone really carries out in order. bond: how near a person stands, only in lessons about dealing
     with people. At most one gate and one bridge in a game.
   - after_right, after_wrong: what someone would SEE on the picture then, in concrete terms: which thing,
@@ -69,7 +70,8 @@ words, the picture at the start, and the picture after each choice, as data.
 
 How the page draws the ready-made stages: piles puts that many things in each place. links draws thicker
 lines for higher numbers. gate has items waiting; 1 went through and 0 was stopped, and a harmful item that
-went through wrecks the store. levels are bars from 0 to 10. bridge has steps, 1 laid and 0 missing, and the
+went through wrecks the store. levels are bars from 0 to 10, and a `limit`
+is a named line drawn across them; without one, no limit can be seen. bridge has steps, 1 laid and 0 missing, and the
 learner falls at a missing one. bond is how near the other person stands, 1 close to 5 gone, and their mood.
 
 First fill `seen`, one entry for each choice in each scene, before you judge anything:
@@ -80,7 +82,8 @@ Then compare the two, entry by entry. "7 letters" next to one long bar is a prob
 
 Report a problem only when one of these is true:
 - A picture does not show what the words beside it say: the wrong number of things, a size or direction
-  that contradicts them, or the thing they talk about is not in the picture.
+  that contradicts them, or the thing they talk about is not in the picture. A limit, a budget or a
+  target in the words with nothing on the picture that marks it is this problem.
 - A fact, sum or number is false.
 - The option marked right is not the best one, or another option is just as right.
 - A scene is about something other than this lesson's idea, or doesn't follow from the scene before it.
