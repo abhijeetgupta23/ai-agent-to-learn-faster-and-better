@@ -258,3 +258,9 @@ def test_both_prompts_keep_the_gate_for_real_checks_and_objects_do_not_act():
     for prompt in (play_review.PLAN_SYSTEM, play_tool.PLAY_SYSTEM):
         assert "permission that really exists" in " ".join(prompt.split())
     assert "Only people act." in play_tool.PLAY_SYSTEM
+
+
+def test_the_planner_and_both_tries_are_told_how_to_show_a_small_difference():
+    """Seventeenth live run: 5 and 10 cents were drawn as they are, looked the same, and the lesson got no game."""
+    assert "Show the difference itself, large" in play_review.PLAN_SYSTEM
+    assert "draw what is too much or missing" in play_tool.PLAY_SYSTEM and '"Too much"' in play_tool.NO_DRAWING

@@ -24,6 +24,8 @@ NO_DRAWING = """
 Use only the ready-made stages this time, not drawn. Where the plan says drawn, pick the ready-made stage that shows
 the same thing: levels for prices, totals, scores or sizes, with one bar for each amount; piles for things that can be counted;
 links for what a step or a result rests on. A sum or a proof still gets no gate and no bridge.
+When two results are close, such as 5 and 10 cents, give the difference a bar of its own, "Too much": 0 when the sum is
+right and at least 4 when it is wrong. True amounts that differ by one step look the same.
 """
 MAX_TOKENS = 20_000  # thinking counts toward this, and a drawing takes more of it
 EFFORT = "low"  # every game is checked by code, and a quick one is ready before the lesson
@@ -158,6 +160,7 @@ Write:
     never silly.
     - after: the stage once this choice has played out. The options must end clearly differently,
       each pair of them: on piles at least 2 things lie in another place, on links and levels at least 3 steps in all.
+      When two results are close, draw what is too much or missing as a thing of its own, large.
       Every option changes the start too. "Do nothing" also causes something: show that (what is still owed, what
       runs out).
     - happens: one or two short sentences on what they just saw and why. A wrong choice shows its

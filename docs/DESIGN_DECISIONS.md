@@ -444,3 +444,9 @@ How to use it:
 - replaces: nothing; extends D-066d
 - affects: `src/schemas.py`, `src/tools/play.py`
 - why: In plain words: with the new rules the maths game showed the lines of its proof, but the psychology game still had a bridge and a gate. Its drawing had been refused, and the second try may not draw, so it reached for the same two scenes. The second try is now told which ready-made stage shows the same thing, such as one bar for each price. Separately, a game about tokens opened with the headings "Your word" and "Split into" and nothing under them, because the pieces were still hidden. Words at the start with only hidden things beside them are now sent back, with the name of what is missing.
+
+## D-066f · A small difference is drawn as a thing of its own
+- date: 2026-12-26 · status: active · source: seventeenth live run of the games, story #278
+- replaces: nothing; extends D-066e
+- affects: `src/tools/play.py`, `src/tools/play_review.py`
+- why: In plain words: in the bat-and-ball puzzle the wrong answer is 10 cents and the right one is 5. Drawn as they are, the two look the same, so our own check refused every try and the lesson got no game. The writer is now told to show the difference itself, such as a bar called "Too much" that stays empty when the sum is right. An earlier live game with an "Extra cents" bar passed this way.
