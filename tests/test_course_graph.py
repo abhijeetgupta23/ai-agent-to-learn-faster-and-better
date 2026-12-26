@@ -251,6 +251,14 @@ def test_a_lesson_that_copies_the_notes_is_written_again_without_them(monkeypatc
     assert SECRET not in calls[1][1]
 
 
+def test_an_answer_not_in_our_form_is_reported_without_its_words(monkeypatch):
+    course_graph.save(json.dumps(MAP).encode())
+    monkeypatch.setattr(llm, "_traced", lambda *a, **kw: (json.dumps({"body": SECRET, "key_takeaways": SECRET}), "", {}))
+    with pytest.raises(ValueError, match="title: missing") as failed:  # the error's words are sent to the learner's page
+        write_lesson(course_graph.for_room(MAP["id"], "pay"))
+    assert "teapots" not in str(failed.value).lower() and "ReadingArtifact" in str(failed.value)
+
+
 @pytest.mark.parametrize("where", ["text", "tool", "note"])  # in the reply, a tool's check question, or a hunch it saves
 def test_the_tutor_reads_the_notes_and_never_repeats_them(monkeypatch, where):
     by_tool = where == "tool"
