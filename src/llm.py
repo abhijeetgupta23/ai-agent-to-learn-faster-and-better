@@ -61,8 +61,8 @@ _ping_mode: contextvars.ContextVar[bool] = contextvars.ContextVar("ping_mode", d
 
 
 @contextmanager
-def thinking_sink(callback: Callable[[str, str], None]):
-    """Forward (kind, delta) streaming deltas from LLM calls in this context to `callback`."""
+def thinking_sink(callback: Callable[[str, str], None] | None):
+    """Forward (kind, delta) streaming deltas from LLM calls in this context to `callback`; None forwards nothing."""
     token = _thinking_sink.set(callback)
     try:
         yield

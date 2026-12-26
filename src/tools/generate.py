@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from src.llm import complete_json
+from src import course_graph
+from src.llm import complete_json, thinking_sink
 from src.schemas import (
     Artifact,
     ConceptNode,
@@ -95,6 +96,7 @@ def generate_artifact(
     source_context: str | None = None,
     *,
     wrap_up: bool = False,
+    notes: str = "",
 ) -> Artifact:
     """
     Generate the teaching artifact for one step.
@@ -107,7 +109,19 @@ def generate_artifact(
     `wrap_up=True` is set by the agent loop when this is the last step the
     session's iteration budget allows (src/harness/limits.py): the artifact
     should consolidate and close out rather than open new threads.
+
+    `notes` is a part of a private course map (src/course_graph.py). A lesson that copies it is written once more
+    without it, and the model's thinking is not streamed to the learner while it reads it.
     """
+    if notes:
+        with thinking_sink(None):
+            artifact = _write(step, concept, learner, source_context, wrap_up, notes)
+        if not course_graph.copied(" ".join(course_graph.texts(artifact.model_dump(mode="json"))), notes):
+            return artifact
+    return _write(step, concept, learner, source_context, wrap_up, "")
+
+
+def _write(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, source_context: str | None, wrap_up: bool, notes: str) -> Artifact:
     modality = step.modality if isinstance(step.modality, Modality) else Modality(step.modality)
     user_context = (
         f"Concept to teach:\n{concept.model_dump_json(indent=2)}\n\n"
@@ -126,6 +140,9 @@ def generate_artifact(
     if source_context:
         user_context += f"\nSOURCE MATERIAL (ground the lesson in this):\n---\n{source_context}\n---\n"
         grounding = GROUNDING_CLAUSE
+    if notes:
+        user_context += f"\nPRIVATE NOTES:\n{notes}\n"
+        grounding += course_graph.NOTES_RULES
 
     label_suffix = ":grounded" if source_context else ""
     if modality == Modality.READING:
