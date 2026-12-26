@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Train a robot · Learn Faster</title>
+<meta name="description" content="Learn reinforcement learning by training a robot that does exactly what you pay it for.">
+<style>
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/source-sans-3-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/source-sans-3-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/source-sans-3-latin-700-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Fraunces"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/fraunces-latin-700-normal.woff2") format("woff2"); }
+  :root { --night: #14212a; --wall: #22343f; --tile: #2b414d; --ink: #f3ede1; --ink-2: #c9d3d6; --lamp: #f3b561; --green: #7fcf9f; --bad: #ff9c86; --dark: #0b1419; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--night); color: var(--ink); font: 400 18px/1.45 "Source Sans 3", system-ui, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--lamp); outline-offset: 2px; }
+  .panel:focus, h1:focus { outline: 0; }
+  header { display: flex; align-items: center; gap: 20px; padding: 10px 24px; flex-wrap: wrap; }
+  header a { color: var(--ink-2); font-size: 16px; padding: 10px 0; }
+  nav { display: flex; gap: 4px; flex-wrap: wrap; margin-left: auto; }
+  nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 12px; min-height: 44px; font-size: 16px; color: var(--ink-2); cursor: pointer; }
+  nav button[aria-current="step"] { color: var(--ink); font-weight: 700; border-color: var(--lamp); }
+  nav button.done::after { content: " ✓"; color: var(--green); font-weight: 700; }
+  nav button.later::after { content: " · later"; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 372px; grid-template-rows: auto 1fr; gap: 0 28px; max-width: 1320px; margin: 0 auto; padding: 0 24px 32px; }
+  h1 { font: 700 30px/1.15 "Fraunces", Georgia, serif; margin: 6px 0 10px; text-wrap: balance; }
+  .stage { background: var(--wall); }
+  .stage svg { display: block; width: 100%; height: auto; }
+  .stage text { font-family: "Source Sans 3", system-ui, sans-serif; }
+  .stage [data-tile] { cursor: pointer; }
+  button, input, .stage [data-tile] { touch-action: manipulation; }
+  .under { display: flex; align-items: center; gap: 12px 20px; min-height: 60px; padding: 10px 0; flex-wrap: wrap; }
+  #says { margin: 0; flex: 1 1 320px; font-size: 19px; font-weight: 600; }
+  .crowd { display: flex; flex-wrap: wrap; gap: 3px; width: 236px; }
+  .crowd i { width: 20px; height: 20px; display: grid; place-items: center; font: 700 13px/1 "Source Sans 3", sans-serif; color: var(--dark); background: var(--bad); }
+  .crowd i.ok { background: var(--green); }
+  .crowd span { flex: 0 0 100%; font-size: 15px; color: var(--ink-2); }
+  .panel { grid-column: 2; grid-row: 1 / span 2; } .tutor { align-self: start; }
+  .panel p { margin: 0 0 14px; }
+  .panel .goal { border-left: 3px solid var(--lamp); padding-left: 12px; }
+  .panel h2 { font: 700 19px/1.3 "Source Sans 3", sans-serif; margin: 0 0 10px; }
+  .pick { display: grid; gap: 8px; margin: 0 0 14px; }
+  .pick button, .choices button { background: var(--tile); border: 2px solid transparent; padding: 10px 14px; min-height: 48px; text-align: left; cursor: pointer; }
+  .pick button:hover, .choices button:hover { border-color: var(--ink-2); }
+  .pick button:disabled { opacity: 1; cursor: default; } .pick button.right { border-color: var(--green); } .pick button.wrong { border-color: var(--bad); }
+  .faces { display: flex; gap: 8px; } .faces button { background: var(--tile); border: 2px solid transparent; padding: 6px; cursor: pointer; flex: 1; } .faces svg { width: 100%; height: 76px; display: block; }
+  .faces button:hover { border-color: var(--lamp); }
+  .knob { margin: 0 0 14px; } .knob label, .knob .lab { display: flex; justify-content: space-between; gap: 12px; font-size: 16px; color: var(--ink-2); }
+  .knob output { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .knob input[type=range] { width: 100%; height: 32px; accent-color: var(--lamp); margin: 0; }
+  @media (pointer: coarse) { .knob input[type=range] { height: 44px; } }
+  .choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin-top: 4px; }
+  .choices button { font-size: 16px; line-height: 1.25; padding: 8px 10px; } .choices button[aria-pressed="true"] { border-color: var(--lamp); background: #3a4a4c; font-weight: 600; }
+  .go { background: var(--lamp); color: var(--night); border: 0; font-weight: 700; padding: 0 22px; min-height: 52px; cursor: pointer; width: 100%; }
+  .go:hover { background: #ffc97c; } .go:disabled { opacity: .55; cursor: default; }
+  .plain { background: none; border: 0; padding: 0; min-height: 44px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .why { background: var(--wall); padding: 12px 14px; margin: 0 0 14px; } .why b { color: var(--lamp); }
+  .tutor { grid-column: 1; background: var(--wall); padding: 14px 16px; margin-top: 4px; }
+  .tutor .who { font-weight: 700; color: var(--lamp); }
+  #tutor-says { margin: 2px 0 10px; min-height: 26px; max-width: 72ch; }
+  #tutor-says.busy { color: var(--ink-2); }
+  .ideas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  .ideas button { background: var(--tile); border: 0; padding: 8px 12px; min-height: 44px; font-size: 16px; cursor: pointer; text-align: left; } .ideas button:hover { background: #38525f; }
+  .ask { display: flex; gap: 8px; } .ask input { flex: 1; min-width: 0; min-height: 48px; border: 2px solid var(--ink-2); background: var(--dark); padding: 0 12px; }
+  .ask input::placeholder { color: var(--ink-2); opacity: 1; }
+  .ask button { background: var(--ink); color: var(--night); border: 0; font-weight: 700; padding: 0 18px; min-height: 48px; cursor: pointer; } button:disabled { opacity: .55; cursor: default; }
+  .rowed { display: flex; gap: 20px; flex-wrap: wrap; }
+  .foot { color: var(--ink-2); font-size: 15px; margin: 8px 0 0; } .lit { animation: lit 1s ease-in-out 3; } @keyframes lit { 50% { opacity: .25; } } @media (prefers-reduced-motion: reduce) { .lit { animation: none; } }
+  @media (max-width: 900px) {
+    header { padding: 6px 16px; gap: 0 14px; } nav { margin: 0; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; } nav button { white-space: nowrap; }
+    main { display: flex; flex-direction: column; padding: 0 0 24px; } main > * { padding-left: 16px; padding-right: 16px; }
+    .left { padding: 0; } .left h1, .under, .left .foot { margin-left: 16px; margin-right: 16px; } h1 { font-size: 26px; }
+    .panel { order: 1; } .tutor { order: 2; } .crowd { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <a href="./">Learn Faster</a>
+  <nav id="rooms" aria-label="Rooms"></nav>
+</header>
+<main>
+  <section class="left" aria-label="The room">
+    <h1 id="title" tabindex="-1"></h1>
+    <div class="stage" id="stage"></div>
+    <p class="foot" id="legend" hidden>The number on a tile is the pay the robot expects from there. Brighter means more.</p>
+    <div class="under">
+      <p id="says" role="status"></p>
+      <button type="button" class="plain" id="skip" hidden>Skip to the end</button>
+      <button type="button" class="plain" id="again" hidden>Watch again</button>
+      <div class="crowd" id="crowd" hidden></div>
+    </div>
+  </section>
+  <section class="panel" id="panel" tabindex="-1" aria-label="Your move"></section>
+  <section class="tutor" id="tutor" aria-label="Tutor" hidden>
+    <span class="who">Tutor</span>
+    <p id="tutor-says" role="status"></p>
+    <button type="button" class="go" id="back" style="width:auto;margin-bottom:10px" hidden>Back to my room</button>
+    <div class="ideas" id="ideas"></div>
+    <form class="ask" id="ask">
+      <input id="ask-text" name="question" maxlength="500" autocomplete="off" aria-label="Ask the tutor, or tell it to change the room" placeholder="Ask, or say “what if…”">
+      <button type="submit" id="ask-send">Ask</button>
+    </form>
+  </section>
+</main>
+<script src="shop-art.js"></script>
+<script src="people.js"></script>
+<script src="lab-engine.js"></script>
+<script src="lab-rooms.js"></script>
+<script src="lab.js"></script>
+</body>
+</html>

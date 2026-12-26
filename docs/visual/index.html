@@ -429,6 +429,8 @@
   }
 
   /* Code course: the work screen (brief, editor, Run, tests) beside the tutor panel */
+  .lab-door { margin: 26px 0 0; font-size: 17px; color: var(--chalk-ink-2); }
+  .lab-door a { display: block; font-weight: 700; font-size: 21px; color: inherit; padding: 8px 0 2px; text-underline-offset: 4px; }
   .doors { margin: 28px 0 0; }
   .doors[hidden] { display: none; }
   .doors-h { margin: 0 0 6px; font-weight: 600; color: var(--chalk-ink-2); font-size: 16px; }
@@ -741,6 +743,7 @@
         <button class="primary" id="start" onclick="startSession()">Start learning</button>
       </div>
       <p class="hint">No account needed.</p>
+      <p class="lab-door"><a href="lab.html">Train a robot</a> <span>Reinforcement learning, hands on. No code, and it opens at once.</span></p>
       <div class="doors" id="doors" hidden="">
         <p class="doors-h" id="doors-h">Or build a real project</p>
         <div id="door-list" role="group" aria-labelledby="doors-h"></div>

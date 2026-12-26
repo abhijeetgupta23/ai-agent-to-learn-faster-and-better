@@ -1,0 +1,33 @@
+name: Play the robot lesson
+
+# Plays "Train a robot" on the live site and prints what the real tutor said (scripts/play_lab.mjs).
+# Started by a person. It costs a cent or two, gates nothing, and a failed run is a list of things to look at.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-lab
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a browser
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.0
+          npx playwright install --with-deps chromium
+      - name: Play
+        run: node scripts/play_lab.mjs https://adaptive-learning-2.fly.dev
+      - name: Attach the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: played-lab
+          path: played-lab/
+          if-no-files-found: ignore

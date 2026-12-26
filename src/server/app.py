@@ -70,6 +70,7 @@ from src.server.session_store import SessionStore, StoreUnavailable, store_from_
 from src.tools import update_learner_model
 from src.server import admin, alerts
 from src.server.gateway import make_router as make_gateway_router
+from src.server.lab import make_router as make_lab_router
 from src.server.ops_check import make_router as make_ops_router
 from src.server import run_tokens
 from src.server.guards import (
@@ -212,6 +213,7 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException):
 TUTOR_BUSY = "The tutor is busy right now. Try again in a minute."
 store = MemoryStore()
 rate_limiter = RateLimiter()
+app.include_router(make_lab_router(_record_failure, TUTOR_BUSY))  # POST /lab/tutor, for "Train a robot"
 
 
 @app.exception_handler(ExternalCallError)
