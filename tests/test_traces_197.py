@@ -110,7 +110,8 @@ def assert_one_trace(traces, response, name):
     assert root.name == name
     assert {tid(s) for s in traces.spans()} == {response.headers["x-trace-id"]}, \
         [(s.name, tid(s)) for s in traces.spans()]
-    assert all(s.end_time <= root.end_time for s in traces.spans()), "the root ended too early"
+    assert all(s.end_time <= root.end_time for s in traces.spans()
+               if s.name != "giveaway_score"), "the root ended too early"  # that one runs after the reply (#199)
     return root
 
 

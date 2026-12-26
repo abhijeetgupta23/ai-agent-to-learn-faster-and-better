@@ -27,7 +27,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from src.harness import tracing
-from src.harness.retry import ExternalCallError, host_message, refusal
+from src.harness.retry import ExternalCallError, host_message, out_of_credit, refusal
 from src.redact import redact
 
 OUTCOMES = ("failed", "fallback")  # did not get what they asked for / got a weaker substitute
@@ -60,8 +60,10 @@ def _ago(**delta) -> str:
 
 
 # Fallbacks that did not weaken the reply: a page's report, and a wrong tool call (asked
-# again), the scorer that runs after the reply, and an alert that could not be sent.
-NOT_A_BACKUP = ("browser", "teacher_tool", "giveaway_score", "discord_alert")
+# again), the scorer that runs after the reply, an alert that could not be sent, and a lesson
+# that came without its game (it has its own mark in the panel).
+NOT_A_BACKUP = ("browser", "teacher_tool", "giveaway_score", "discord_alert", "game")
+OUT_OF_CREDIT = "OutOfCredit"  # a reason ends with it: "ClaudeOutOfCredit" (#288)
 
 
 class EventStore:
@@ -116,6 +118,18 @@ class EventStore:
         return self._run(lambda c: c.execute(
             f"SELECT DISTINCT trace_id, outcome FROM events WHERE NOT (outcome = 'fallback' "
             f"AND step IN ({', '.join('?' * len(NOT_A_BACKUP))}))", NOT_A_BACKUP).fetchall(), [])
+
+    def with_step(self, step: str, trace_ids: list[str]) -> set[str]:
+        """Those of these requests that saved a row for this step."""
+        return {t for (t,) in self._run(lambda c: c.execute(
+            "SELECT DISTINCT trace_id FROM events WHERE step = ? AND trace_id IN (SELECT value FROM json_each(?))",
+            (step, json.dumps(trace_ids))).fetchall(), [])}
+
+    def spent_credit(self) -> list[tuple[str, str]]:
+        """(reason, newest time) of each account that ran out, for as long as rows are kept."""
+        return self._run(lambda c: c.execute(
+            "SELECT reason, MAX(at) FROM events WHERE reason LIKE ? GROUP BY reason ORDER BY 2 DESC",
+            (f"%{OUT_OF_CREDIT}",)).fetchall(), [])
 
     def last_failed_at(self) -> str | None:
         return self._run(lambda c: c.execute(
@@ -232,7 +246,8 @@ def record(step: str, outcome: str, reason: str, detail: str = "", ms: int | Non
     tracing.add_event("failure", {"step": step, "outcome": outcome, "reason": reason, **(refused or {})})
     print(json.dumps(row), flush=True)
     EVENTS.add({**row, "counted": current.logged})
-    if outcome == "failed" and on_failed:
+    # Spent credit is told even when a backup hid it: only the owner can fix it.
+    if on_failed and (outcome == "failed" or reason.endswith(OUT_OF_CREDIT)):
         on_failed(row, refused)
 
 
@@ -264,4 +279,5 @@ def failure(step: str, outcome: str, exc: BaseException) -> None:
     refused, said = refusal(root), host_message(root)
     if said:
         detail = f"{detail} ({refused.get('refused_by', 'host')}: {said})"
-    record(step, outcome, type(root).__name__, detail, refused=refused)
+    spent = out_of_credit(root)
+    record(step, outcome, f"{spent}{OUT_OF_CREDIT}" if spent else type(root).__name__, detail, refused=refused)

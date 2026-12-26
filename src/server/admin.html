@@ -59,6 +59,19 @@
   #map text { font-family: "Source Sans 3", system-ui, sans-serif; }
   .icon, .path { transition: opacity .25s; }
 
+  #fix { margin-top: 14px; background: #f4d35e; color: #1a2420; }
+  #days { display: flex; flex-wrap: wrap; gap: 24px 56px; padding-block: 24px 0; }
+  #days .chart { flex: 1 1 340px; max-width: 520px; }
+  #days .kinds { flex: 1 1 320px; }
+  #bars { display: block; width: 100%; height: auto; margin-top: 8px; }
+  #bars text { font: 18px "Source Sans 3", system-ui, sans-serif; fill: var(--mut); }
+  #bars .amount { fill: var(--ink); font-weight: 600; }
+  #bars rect { fill: var(--bar); }
+  #bars .now { fill: light-dark(#c9a227, #f4d35e); }
+  #kinds { list-style: none; margin: 14px 0 0; padding: 0; }
+  #kinds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 5px 0; }
+  #kinds span { font-variant-numeric: tabular-nums; }
+  #kinds i { grid-column: 1 / 3; height: 6px; border-radius: 3px; background: var(--bar); min-width: 3px; }
   .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; padding-block: 28px 56px; align-items: start; }
   .filters { display: flex; gap: 6px; margin: 12px 0; flex-wrap: wrap; }
   .filters button { padding: 0 14px; border-radius: 22px; }
@@ -72,6 +85,7 @@
   #list b { font-weight: 700; }
   #list small { grid-column: 2 / 4; }
   #list .gave, .sheet .gave { color: var(--bad); font-weight: 700; }
+  #list .nogame { color: var(--warn); font-weight: 700; }
   .time { grid-row: 1 / 3; font-variant-numeric: tabular-nums; font-size: 16px; }
   #maps { padding-bottom: 40px; } #maps p { margin: 10px 0 18px; } #mapfile { max-width: 560px; }
   small, .mut { color: var(--mut); font-size: 15px; }
@@ -145,6 +159,7 @@
         <p id="detail"></p>
         <p id="lastfail"></p>
         <p id="gaverate" hidden></p>
+        <a id="fix" class="go" target="_blank" rel="noopener noreferrer" hidden></a>
       </div>
       <div class="jar" id="spend" hidden>
         <svg id="jar" width="46" height="56" viewBox="0 0 46 56" aria-hidden="true">
@@ -157,6 +172,18 @@
     </div>
     <svg id="map" role="img" aria-label="Map of the tutor's parts"></svg>
   </div></header>
+
+  <section class="in" id="days" aria-labelledby="dayshead" hidden>
+    <div class="chart">
+      <h2 id="dayshead">Spend, last 7 days</h2>
+      <svg id="bars" role="img" viewBox="0 0 480 170"></svg>
+      <p class="mut">A day starts at midnight UTC, like the daily limit.</p>
+    </div>
+    <div class="kinds">
+      <h2>What it went on</h2>
+      <ul id="kinds"></ul>
+    </div>
+  </section>
 
   <div class="in cols" id="cols">
     <section id="requests" aria-labelledby="listhead">
@@ -187,7 +214,7 @@
   var SVG = "http://www.w3.org/2000/svg";
 
   var state = { signedIn: false, filter: "all", rows: [], next: null, older: false, open: null,
-    one: null, parts: [], listed: false, drawn: "", shownOne: "", loadedAt: null };
+    one: null, parts: [], listed: false, drawn: "", spent: "", shownOne: "", loadedAt: null };
   var rowNodes = new Map();
   var turn = { overview: 0, list: 0, one: 0 };  // a late answer to an older question is dropped
 
@@ -284,6 +311,9 @@
       put(byId("lastfail"), "");
       byId("gaverate").hidden = true;
       byId("spend").hidden = true;
+      byId("fix").hidden = true;
+      byId("days").hidden = true;
+      state.spent = "";
       byId("map").style.display = "none";
       byId("cols").hidden = true;
       return;
@@ -306,19 +336,48 @@
     byId("level").setAttribute("height", height);
     byId("level").setAttribute("y", 52 - height);
     state.parts = data.parts;
+    byId("fix").hidden = !data.fix;
+    if (data.fix) { put(byId("fix"), data.fix.text); byId("fix").setAttribute("href", data.fix.url); }
+    drawSpend(spend);
     drawMap();
+  }
+
+  // ---- spend ----------------------------------------------------------------------
+
+  function drawSpend(spend) {
+    var days = spend.days || [], kinds = spend.kinds || [];
+    var signature = JSON.stringify([days, kinds]);
+    if (signature === state.spent) return;
+    state.spent = signature;
+    byId("days").hidden = !kinds.length;  // nothing spent: nothing to draw
+    if (!kinds.length) return;
+    var most = Math.max.apply(null, days.map(function (d) { return d.usd; })) || 1, said = [];
+    var name = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+    var step = 480 / days.length, nodes = [];
+    days.forEach(function (day, i) {
+      var middle = i * step + step / 2, last = i === days.length - 1;
+      var height = day.usd > 0 ? Math.max(3, day.usd / most * 105) : 0;
+      var word = last ? "Today" : name.format(new Date(day.date + "T00:00:00Z"));
+      var amount = day.usd > 0 ? (day.usd < 0.01 ? "<1¢" : "$" + day.usd.toFixed(2)) : "$0";
+      nodes.push(svg("rect", { "class": last ? "now" : "", x: middle - 21, y: 140 - height, width: 42, height: height, rx: 3 }));
+      nodes.push(svg("text", { "class": "amount", x: middle, y: 132 - height, "text-anchor": "middle" }, amount));
+      nodes.push(svg("text", { x: middle, y: 162, "text-anchor": "middle" }, word));
+      said.push(word + " " + amount);
+    });
+    byId("bars").replaceChildren.apply(byId("bars"), nodes);
+    byId("bars").setAttribute("aria-label", "Spend for each day: " + said.join(", ") + ".");
+    byId("kinds").replaceChildren.apply(byId("kinds"), kinds.map(function (kind) {
+      var item = make("li"), bar = make("i");
+      bar.style.width = kind.usd / kinds[0].usd * 100 + "%";
+      item.append(make("b", "", kind.label), make("span", "", dollars(kind.usd)), bar);
+      return item;
+    }));
   }
 
   // ---- the map ------------------------------------------------------------------
 
   var NAMES = { page: "Learner’s page", safety: "Safety check", teacher: "Teacher", giveaway: "Giveaway check",
-    run: "Run box", reviewer: "Reviewer", storage: "Saved work" };
-  var STEP_PART = { browser: "page", request: "page", jev_screen: "safety", input_check: "safety",
-    teacher: "teacher", teacher_backup: "teacher", orchestrator: "teacher", teacher_model: "teacher",
-    teacher_gate: "teacher", leak_check: "giveaway", sandbox: "run", jev_pressure: "reviewer",
-    pressure_check: "reviewer", judge_scorer: "reviewer", judge_stronger: "reviewer", judge: "reviewer",
-    session_store: "storage", learner_history: "storage", teacher_tools: "teacher", teacher_tool: "teacher",
-    tool: "teacher", giveaway_score: "giveaway" };
+    run: "Run box", reviewer: "Reviewer", storage: "Saved work", game: "Game maker" };
 
   var LIGHT = "#f1f6f2", DARK = "#1f4d3a", MID = "#b9d4c6", CHALK = "#f4d35e";
   function p(d, attrs) { return ["path", Object.assign({ d: d }, attrs)]; }
@@ -334,6 +393,9 @@
       p("M-8-10v24L14 2z", { fill: DARK })],
     reviewer: [p("M-24-28h48v58h-48z", { fill: LIGHT }), line("M-14-14l5 5 8-10M-14 4l5 5 8-10", "#1d7a45", 4),
       line("M6-12h10M6 6h10", DARK, 4)],
+    game: [["rect", { x: -32, y: -18, width: 64, height: 38, rx: 19, fill: LIGHT }],
+      line("M-16-7v16M-24 1h16", DARK, 5), ["circle", { cx: 12, cy: 6, r: 4.5, fill: DARK }],
+      ["circle", { cx: 21, cy: -4, r: 4.5, fill: DARK }]],
     storage: [p("M-26-18v38c0 6 12 10 26 10s26-4 26-10v-38", { fill: MID }),
       ["ellipse", { cy: -18, rx: 26, ry: 10, fill: LIGHT }]]
   };
@@ -341,19 +403,19 @@
   // [from, to, path, word, word x, word y]
   var WIDE = { box: "0 0 1100 300", size: 1, name: 19, word: 16, nameY: -44, wordY: 52,
     at: { page: [100, 110], safety: [390, 110], teacher: [680, 110], giveaway: [970, 110],
-      run: [390, 240], reviewer: [680, 240], storage: [970, 240] },
+      run: [390, 240], reviewer: [680, 240], storage: [970, 240], game: [100, 240] },
     edges: [["page", "teacher", "M100 46C190 2 590 2 680 46", "presses stuck", 500, 36],
       ["page", "safety", "M145 105H342", "sends", 243, 93],
       ["safety", "teacher", "M438 105H628", "passes", 533, 93],
       ["teacher", "giveaway", "M732 105H922", "drafts", 827, 93],
-      ["page", "run", "M100 172C100 225 170 235 338 235", "runs code", 196, 260],
+      ["page", "run", "M148 128C220 150 250 220 338 235", "runs code", 296, 196],
       ["run", "reviewer", "M446 235H628", "results", 537, 223],
       ["run", "teacher", "M430 205C470 170 520 150 632 128"],
       ["reviewer", "storage", "M732 235H922", "passes", 827, 223],
       ["teacher", "storage", "M750 126C850 145 800 205 922 225"]] };
   var NARROW = { box: "0 0 360 428", size: 0.72, name: 15, word: 13.5, nameY: -40, wordY: 40,
     at: { page: [60, 66], safety: [180, 66], teacher: [300, 66], run: [60, 214], reviewer: [180, 214],
-      giveaway: [300, 214], storage: [180, 362] },
+      giveaway: [300, 214], storage: [180, 362], game: [60, 362] },
     edges: [["page", "safety", "M92 66H148"], ["safety", "teacher", "M212 66H268"],
       ["teacher", "giveaway", "M300 130V158"], ["page", "run", "M60 130V158"],
       ["run", "reviewer", "M92 214H148"], ["reviewer", "storage", "M180 278V306"]] };
@@ -372,6 +434,7 @@
     if (part.state === "quiet") return ["not used in", "24 hours"];
     if (part.state === "failing") return ["failing now"];
     if (part.state === "working") return ["working"];
+    if (part.id === "game") return ["no game", times(part.fallback)];
     if (part.failed) return ["failed " + times(part.failed) + ",", "working again"];
     if (part.fallback) return [part.id === "teacher" ? "used a backup" : "had trouble", times(part.fallback)];
     return ["working again"];
@@ -383,8 +446,7 @@
     if (!one || !one.steps) return null;
     var lit = new Map([["page", false]]);
     one.steps.forEach(function (step) {
-      var part = STEP_PART[step.name] || (step.name.indexOf("tool:") === 0 ? "teacher" : null);
-      if (part) lit.set(part, lit.get(part) || kind(step) === "bad");
+      if (step.part) lit.set(step.part, lit.get(step.part) || kind(step) === "bad");
     });
     return lit;
   }
@@ -455,8 +517,8 @@
     button.setAttribute("type", "button");
     button.setAttribute("data-id", row.trace_id);
     var cells = { time: make("span", "time"), action: make("b"), result: make("span"), cost: make("small"),
-      gave: make("small", "gave", "Gave away the answer") };
-    button.append(cells.time, cells.action, cells.result, cells.cost, cells.gave);
+      gave: make("small", "gave", "Gave away the answer"), nogame: make("small", "nogame", "No game") };
+    button.append(cells.time, cells.action, cells.result, cells.cost, cells.gave, cells.nogame);
     button.addEventListener("click", function () { pick(row.trace_id, true); });
     item.appendChild(button);
     return { item: item, button: button, cells: cells };
@@ -475,6 +537,7 @@
       node.cells.result.setAttribute("class", row.result);
       put(node.cells.cost, secs(row.ms) + " seconds, " + price(row.cost_usd));
       node.cells.gave.hidden = row.gave_away !== true;
+      node.cells.nogame.hidden = !row.no_game;
       node.button.setAttribute("aria-current", String(row.trace_id === state.open));
       if (list.children[i] !== node.item) list.insertBefore(node.item, list.children[i] || null);
     });
@@ -547,6 +610,10 @@
     if (step.outcome === "refused") return "The rules did not allow this yet, so the tutor had to pick another move.";
     if (step.name === "teacher_tool") return "The tutor filled in this request wrongly, so it was asked again.";
     if (step.name === "teacher_tools") return "This model can’t look things up, so it was given everything at once.";
+    var empty = /^(Claude|OpenRouter|DeepSeek)OutOfCredit$/.exec(step.reason);
+    if (empty) return "The " + empty[1] + " account had no credit left.";
+    if (/credit balance is too low/i.test(text)) return "The Claude account had no credit left.";
+    if (step.name === "game") return "This lesson came without a game.";
     if (/rate.?limit|\b429\b/i.test(text)) return "The service is limiting how often we can ask it.";
     if (/time.?out|timed out/i.test(text)) return "It took too long, so it was stopped.";
     if (/api[_ -]?key|missing key|no key|authentication/i.test(text)) return "The key for this service is missing or was refused.";

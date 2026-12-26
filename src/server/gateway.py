@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from src import llm
 from src.harness import cost, events
+from src.harness.timing import timed
 from src.server import run_tokens
 from src.server.guards import GATEWAY_PATH, budget_exhausted_response, daily_budget_exhausted
 
@@ -103,7 +104,7 @@ def make_router() -> APIRouter:
         def _call() -> str:
             # Runs in a worker thread: the provider SDK and its retry sleeps block, and
             # this server has one event loop (one Uvicorn worker), so /health must not wait.
-            with cost.use_meter(meter):
+            with cost.use_meter(meter), timed("gateway", model):
                 return llm.complete_messages(chat, model=model, max_tokens=mt, label="gateway")
 
         try:

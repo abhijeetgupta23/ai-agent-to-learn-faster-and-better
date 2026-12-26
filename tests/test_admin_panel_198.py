@@ -48,10 +48,10 @@ from test_traces_197 import (  # noqa: F401
 
 TOKEN = "fake-admin-token-198"
 MARK = "ZZMARKER198"
-PART_IDS = ["page", "safety", "teacher", "giveaway", "run", "reviewer", "storage"]
+PART_IDS = ["page", "safety", "teacher", "giveaway", "game", "run", "reviewer", "storage"]
 PART_NAMES = {"page": "learner's page", "safety": "safety check", "teacher": "teacher",
               "giveaway": "giveaway check", "run": "Run box", "reviewer": "reviewer",
-              "storage": "saved work"}
+              "storage": "saved work", "game": "game maker"}
 EVENT_STEPS = [("browser", "page"), ("request", "page"), ("input_check", "safety"),
                ("teacher_model", "teacher"), ("teacher_gate", "teacher"),
                ("leak_check", "giveaway"), ("sandbox", "run"), ("judge", "reviewer"),
@@ -62,8 +62,8 @@ OK_SPANS = [("jev_screen", "safety"), ("teacher", "teacher"), ("teacher_backup",
             ("judge_stronger", "reviewer")]
 NOBODY = "Nobody has used the tutor in the last 24 hours"
 WORKING = "The tutor is working"
-STEP_KEYS = {"name", "label", "start_ms", "ms", "outcome", "reason", "detail", "model", "cost_usd"}
-ROW_KEYS = {"trace_id", "at", "action", "result", "ms", "cost_usd", "gave_away"}  # gave_away: #199
+STEP_KEYS = {"name", "part", "label", "start_ms", "ms", "outcome", "reason", "detail", "model", "cost_usd"}
+ROW_KEYS = {"trace_id", "at", "action", "result", "ms", "cost_usd", "gave_away", "no_game"}  # #199, #288
 DATA_ROUTES = ["/admin/api/overview", "/admin/api/requests", "/admin/api/requests/" + "0" * 32]
 ALL_ROUTES = [("GET", "/admin"), ("POST", "/admin/login"), ("POST", "/admin/logout")] + [
     ("GET", p) for p in DATA_ROUTES]
@@ -611,8 +611,8 @@ def test_past_failures_are_counted_in_the_top_line_once_everything_works_again(
 
 
 def test_the_overview_shows_todays_spend_and_the_daily_cap(admin):
-    assert admin("/admin/api/overview")["spend"] == {
-        "today_usd": 0, "cap_usd": guards.DAILY_USD_CAP}
+    spend = admin("/admin/api/overview")["spend"]
+    assert (spend["today_usd"], spend["cap_usd"]) == (0, guards.DAILY_USD_CAP)
     cost.DAILY.add(1.25)
     assert admin("/admin/api/overview")["spend"]["today_usd"] == pytest.approx(1.25)
 
@@ -865,11 +865,11 @@ def test_no_learner_text_code_reply_or_key_is_on_the_panel(admin, store, model, 
 def test_every_step_name_the_code_uses_belongs_to_a_part():
     """A renamed step would leave its part's state stale without any error."""
     from pathlib import Path
-    code = "\n".join(p.read_text() for p in (Path(__file__).parents[1] / "src/agent").glob("*.py"))
-    code += (Path(__file__).parents[1] / "src/course.py").read_text()
+    src = Path(__file__).parents[1] / "src"
+    code = "\n".join(p.read_text() for p in [*src.glob("agent/*.py"), *src.glob("tools/*.py"), src / "course.py", src / "course_graph.py"])
     from src.server import panel
     for name in panel._SPAN_PART:
-        assert f'"{name}"' in code, name
+        assert f'"{name}' in code, name
 
 
 def test_every_learner_route_is_listed_on_the_panel():

@@ -16,6 +16,7 @@ from pydantic import PrivateAttr, ValidationError
 
 import src.llm as llm
 from src.harness import tracing
+from src.harness.timing import timed
 from src.checks import run_tests
 from src.redact import redact
 from src.schemas import Course, JudgeIssue, JudgeReview, Milestone, Submission, TestResult
@@ -96,7 +97,8 @@ class LoadedCourse(Course):
         """
         m = self._milestone(milestone_id)
         try:
-            answers = llm.ask_jev(redact(submission.content).text, m.method_questions)
+            with timed("method_check", llm.JEV_MODEL):
+                answers = llm.ask_jev(redact(submission.content).text, m.method_questions)
         except Exception as exc:
             raise llm.JevError(f"Jev call failed: {type(exc).__name__}: {exc}") from exc
         issues = []

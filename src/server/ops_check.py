@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 
 from src import llm
 from src.graph import extractor
+from src.harness.timing import timed
 from src.server.guards import (
     OPS_CHECK_PATH,
     OPS_TOKEN_HEADER,
@@ -63,7 +64,8 @@ def make_router() -> APIRouter:
         failing: dict[str, str] = {}
         for name, check in checks:
             try:
-                reply = check()
+                with timed("model_check", name):
+                    reply = check()
             except Exception as exc:  # any failure is a finding; only its class leaves
                 failing[name] = llm.ping_error_class(exc)
                 continue

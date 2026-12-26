@@ -24,7 +24,7 @@ from typing import Any, Callable
 
 from src import course_graph
 from src.graph.retriever import ground_context
-from src.harness import cost, tracing
+from src.harness import cost, events, tracing
 from src.harness.retry import call_with_retries
 from src.llm import _THINKING, DEFAULT_MODEL, _thinking_sink, get_client
 from src.memory.store import MemoryStore
@@ -241,6 +241,7 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit, n
     shown as it is, unless the review already called it false. One still being written is given up, and the session is charged the most it can still cost, because its real bill comes too late.
     """
     stop, why, running = threading.Event(), [], play_review.Running()
+    missing: list[bool] = []  # filled when the page is told there is no game
     told = threading.Lock()  # taken once, by whoever tells the page first: this thread or `finish`
 
     def tell(play) -> None:
@@ -251,6 +252,7 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit, n
             why.append("refused: too close to the private notes")
             play = None
         if play is None:
+            missing.append(True)
             return emit("no_play", {"step_number": step.step_number, "why": list(why)})
         state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
         emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"),
@@ -273,6 +275,8 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit, n
             why.append(f"{'shown before its review ended' if play else 'not ready'} {wait} s after the lesson")
             log.warning("this lesson's game: %s", why[-1])
             tell(play)
+        if missing and wait:  # a lesson that failed itself has its own row
+            events.record("game", "fallback", "NoGame", "; ".join(why))
         for model, most in running.open():  # also the writer that lost to a game already on the page
             cost.reserve(model, most)
 
