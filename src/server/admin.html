@@ -175,8 +175,8 @@
   <div class="in"><section id="maps" aria-labelledby="mapshead">
     <h2 id="mapshead">Course maps</h2>
     <p id="mapslist" class="mut">Loading…</p>
-    <label for="mapfile">Add or replace a course map (.json). Only the tutor reads it.</label>
-    <input id="mapfile" type="file" accept=".json,application/json">
+    <label for="mapfile">Add or replace course maps (.json, one or more). Only the tutor reads them.</label>
+    <input id="mapfile" type="file" multiple accept=".json,application/json">
     <p id="mapsaid" role="status"></p>
   </section></div>
 </main>
@@ -758,16 +758,20 @@
       }).join(". "));
   }
   byId("mapfile").addEventListener("change", async function () {
-    var file = byId("mapfile").files[0], r, answer = {};
-    if (!file) return;
+    var files = Array.from(byId("mapfile").files), wrong = [];
+    if (!files.length) return;
     put(byId("mapsaid"), "Uploading…");
-    try {
-      r = await fetch("/admin/api/graphs", { method: "POST", headers: { "content-type": "application/json" }, body: file });
-      answer = await r.json();
-    } catch (e) { /* the line below says so */ }
+    for (var i = 0; i < files.length; i++) {
+      var r = null, answer = {};
+      try {
+        r = await fetch("/admin/api/graphs", { method: "POST", headers: { "content-type": "application/json" }, body: files[i] });
+        answer = await r.json();
+      } catch (e) { /* the line below says so */ }
+      if (r && r.status === 401) return signedOut(true);
+      if (!r || !r.ok) wrong.push(files[i].name + ": " + (answer.error || "that did not work, try again"));
+    }
     byId("mapfile").value = "";
-    if (r && r.status === 401) return signedOut(true);
-    put(byId("mapsaid"), r && r.ok ? "Saved. The tutor uses it from its next answer." : answer.error || "That did not work. Try again.");
+    put(byId("mapsaid"), wrong.length ? wrong.join(". ") : "Saved. The tutor uses " + (files.length > 1 ? "them" : "it") + " from its next answer.");
     loadMaps();
   });
 

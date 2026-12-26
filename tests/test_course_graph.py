@@ -26,6 +26,8 @@ MAP = {
     "id": "reinforcement-learning", "name": "Teapots", "made": "2026-01-01", "private": "an extra field is dropped",
     "topics": [
         {"id": "teapot", "name": "Teapots", "idea": "A teapot is round.", "rooms": ["pay"], "icon": "x",
+         "why_it_matters": {"text": "Teapots cost a small fortune to replace each spring.", "source": "x", "status": "seen"},
+         "how": {"teach": "Hide one teapot and let them look for it slowly.", "build": "A shelf.", "status": "guess"}, "needs": ["kettle"],
          "mistakes": [{"id": "uphill", "belief": SECRET, "goes_wrong": "They roll down.", "ask": "Which way?", "caught_by": HOW, "source": None}]},
         {"id": "kettle", "name": "Kettles", "idea": "A kettle is loud.", "rooms": ["edge"], "mistakes": []},
     ],
@@ -82,6 +84,8 @@ def test_a_copied_line_is_written_again_and_never_shown(monkeypatch):
 @pytest.mark.parametrize("say", [
     f"Remember: {SECRET.replace('always', 'always (1, 1)')}.",  # the clean-up takes the tile out and joins the words again
     "Read about the great big book of teapots.",  # a topic's name
+    "I will hide one teapot and let them look, teapots and all.",  # how to teach it
+    "These teapots cost a small fortune to replace.",  # why it matters
 ])
 def test_the_finished_reply_is_checked_too(monkeypatch, say):
     course_graph.save(json.dumps({**MAP, "topics": [{**MAP["topics"][0], "name": "The great big book of teapots"}]}).encode())

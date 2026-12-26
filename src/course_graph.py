@@ -13,6 +13,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -26,6 +27,16 @@ class Mistake(BaseModel):  # fields the tutor has no use for are dropped
     goes_wrong: str = Field(default="", max_length=600)
     ask: str = Field(default="", max_length=400)
     caught_by: str = Field(default="", max_length=400)
+    status: Literal["seen", "reported", "guess"] = "guess"
+
+
+class Why(BaseModel):
+    text: str = Field(default="", max_length=600)
+
+
+class How(BaseModel):
+    teach: str = Field(default="", max_length=600)
+    build: str = Field(default="", max_length=600)
 
 
 class Topic(BaseModel):
@@ -33,6 +44,9 @@ class Topic(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     idea: str = Field(default="", max_length=600)
     rooms: list[str] = Field(default_factory=list, max_length=20)
+    needs: list[str] = Field(default_factory=list, max_length=20)
+    why_it_matters: Why = Field(default_factory=Why)
+    how: How = Field(default_factory=How)
     mistakes: list[Mistake] = Field(default_factory=list, max_length=30)
 
 
@@ -94,11 +108,19 @@ def for_room(course: str, room: str) -> str:
     """The part of the map one room's tutor may read, as JSON; "" when there is none."""
     graph = load(course)
     topics = [t for t in graph.topics if room in t.rooms] if graph else []
-    return json.dumps([t.model_dump(exclude={"id", "rooms"}) for t in topics], ensure_ascii=False) if topics else ""
+    return json.dumps([t.model_dump(exclude={"id", "rooms", "needs"}) for t in topics], ensure_ascii=False) if topics else ""
 
 
 def _words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.lower().replace("’", "").replace("'", ""))
+
+
+def _texts(part) -> Iterator[str]:
+    if isinstance(part, str):
+        yield part
+    elif isinstance(part, (dict, list)):
+        for inner in part.values() if isinstance(part, dict) else part:
+            yield from _texts(inner)
 
 
 def copied(say: str, private: str) -> bool:
@@ -107,9 +129,8 @@ def copied(say: str, private: str) -> bool:
         return False
     said = _words(say)
     runs = {tuple(said[i:i + RUN]) for i in range(len(said) - RUN + 1)}
-    for topic in json.loads(private):
-        for text in [topic["name"], topic["idea"], *(v for m in topic["mistakes"] for v in m.values())]:
-            held = _words(text)
-            if any(tuple(held[i:i + RUN]) in runs for i in range(len(held) - RUN + 1)):
-                return True
+    for text in _texts(json.loads(private)):
+        held = _words(text)
+        if any(tuple(held[i:i + RUN]) in runs for i in range(len(held) - RUN + 1)):
+            return True
     return False
