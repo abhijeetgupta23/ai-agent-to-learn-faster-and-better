@@ -25,6 +25,8 @@ async function play(size, withTutor) {
     if (sent.kind === "result" && !Object.keys(sent.before).length) bad(`${what}: the tutor had no earlier run to compare with`);
     if (sent.kind === "result" && JSON.stringify(sent.before) === JSON.stringify(sent.facts)) say(`   NOTE ${what}: the experiment and the earlier run have the same numbers`);
     say(`TUTOR ${what} (${((Date.now() - t0) / 1000).toFixed(1)} s, ${r.status()}): ${d.say || d.message || JSON.stringify(d.detail)}${d.experiment ? `\n   EXPERIMENT ${JSON.stringify(d.experiment)}` : ""}`);
+    if (/[a-z]_[a-z]|dustPays|\[\d+, ?\d+\]/.test(d.say || "")) bad(`${what}: the tutor used a code name`);
+    if (what.startsWith("lab") && sent.kind === "result" && JSON.stringify(sent.before) === JSON.stringify(sent.facts)) bad(`${what}: the new room changed nothing`);
     if (!r.ok()) bad(`${what}: the tutor failed with ${r.status()}`);
     return d;
   };
