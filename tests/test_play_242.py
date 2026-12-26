@@ -16,7 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 import src.agent.autonomous as autonomous
-from src import llm
+from src import llm, schemas
 from src.harness import cost
 from src.harness.retry import ExternalCallError
 from src.schemas import (
@@ -171,6 +171,14 @@ def test_a_bar_over_its_limit_looks_different_with_the_words_hidden():
 def test_the_writer_is_told_a_limit_is_only_for_a_most():
     """Codex, PR 267: going over is drawn as bad, so a pass mark would show the opposite."""
     assert "never use it for\n  a minimum, a goal or a pass mark" in play_tool.PLAY_SYSTEM
+
+
+def test_the_writer_is_told_how_far_apart_two_choices_must_end():
+    """Thirteenth live run, #266: all four persuasion tries said "look the same", with no number to aim for."""
+    with pytest.raises(ValidationError, match="move at least 3 steps in all"):
+        PlayBeat.model_validate(beat(LEVELS, [7, 6], [7, 7]))
+    assert schemas._VISIBLE["levels"] == schemas._VISIBLE["links"] == 3 and schemas._VISIBLE["piles"] == 4  # 2 things moved
+    assert "at least 2 things lie in another place, on links and levels at least 3 steps" in play_tool.PLAY_SYSTEM
 
 
 def test_a_limit_is_named_as_plain_text_and_stays_on_the_bars():

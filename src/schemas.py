@@ -1144,6 +1144,8 @@ def stage_change(a: StageState, b: StageState) -> int:
 # How far apart two outcomes must be before a person can see it: two things moved (each leaves one
 # place and joins another), three steps of a level or link, one thing through a gate.
 _VISIBLE = {"piles": 4, "links": 3, "levels": 3, "gate": 1, "bridge": 1, "bond": 2}
+_APART = {"piles": "2 things to another place", "links": "3 steps in all", "levels": "3 steps in all", "gate": "1 item differently",
+          "bridge": "1 step differently", "bond": "2 steps, or 1 step and another mood"}
 
 
 def _check_state(stage: Stage, state: StageState) -> None:
@@ -1220,7 +1222,8 @@ class PlayBeat(_Strict):
         for i, o in enumerate(self.options):
             for other in self.options[i + 1:]:
                 if stage_change(o.after, other.after) < _VISIBLE[kind]:
-                    wrong.append(f"{o.text!r} and {other.text!r} look the same once the words are hidden")
+                    wrong.append(f"{o.text!r} and {other.text!r} look the same once the words are hidden: "
+                                 f"move at least {_APART[kind]}")
         if wrong:
             raise ValueError("; ".join(dict.fromkeys(wrong)))
         return self
