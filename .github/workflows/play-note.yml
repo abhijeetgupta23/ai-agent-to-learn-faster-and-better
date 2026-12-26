@@ -1,0 +1,22 @@
+name: Play the cake shop note
+
+# Sends a vague and a careful note to the live AI in "Write the note" (scripts/play_note.mjs) and prints what it did
+# and what it cost. Started by a person. It costs a few cents at most and gates nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-note
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Play
+        run: node scripts/play_note.mjs https://adaptive-learning-2.fly.dev

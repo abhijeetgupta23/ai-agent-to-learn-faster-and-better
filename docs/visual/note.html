@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Write the note · Learn Faster</title>
+<meta name="description" content="Learn to instruct an AI: write it a note, then watch it take real orders with nothing else to go on.">
+<style>
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/source-sans-3-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/source-sans-3-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/source-sans-3-latin-700-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Fraunces"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/fraunces-latin-700-normal.woff2") format("woff2"); }
+  :root { --night: #14212a; --wall: #22343f; --tile: #2b414d; --ink: #f3ede1; --ink-2: #c9d3d6; --lamp: #f3b561; --green: #7fcf9f; --bad: #ff9c86; --paper: #f6f1e6; --dark: #1c2523; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--night); color: var(--ink); font: 400 18px/1.45 "Source Sans 3", system-ui, sans-serif; }
+  button, textarea { font: inherit; color: inherit; touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--lamp); outline-offset: 2px; }
+  h1:focus { outline: 0; }
+  header { padding: 6px 24px; }
+  header a { display: inline-block; color: var(--ink-2); font-size: 16px; padding: 10px 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 0 28px; align-items: start; max-width: 1320px; margin: 0 auto; padding: 0 24px 40px; }
+  h1 { font: 700 30px/1.15 "Fraunces", Georgia, serif; margin: 2px 0 12px; text-wrap: balance; }
+  h2 { font: 700 18px/1.3 "Source Sans 3", sans-serif; margin: 0 0 6px; }
+  .stage { background: var(--wall); }
+  .stage svg { display: block; width: 100%; height: auto; }
+  .stage text { font-family: "Source Sans 3", system-ui, sans-serif; }
+  .scene { background: var(--wall); }
+  .told { padding: 14px 18px 16px; min-height: 168px; }
+  #talk { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-width: 72ch; }
+  #talk b { color: var(--ink-2); font-weight: 600; } #talk .ai b { color: var(--lamp); } #talk .order { color: var(--ink-2); }
+  #what { margin: 10px 0 0; font-size: 21px; line-height: 1.3; font-weight: 700; } #what.ok { color: var(--green); } #what.bad { color: var(--bad); }
+  #ask { margin: 4px 0 0; }
+  .row { display: flex; gap: 8px 20px; align-items: center; flex-wrap: wrap; margin-top: 12px; } .row:empty { display: none; }
+  .cards { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .cards button { display: grid; grid-template-columns: 52px 1fr; gap: 0 10px; align-items: center; width: 100%; height: 100%; min-height: 64px; padding: 8px 10px; background: var(--wall); border: 2px solid transparent; text-align: left; cursor: pointer; }
+  .cards button:hover:enabled { border-color: var(--ink-2); } .cards button:disabled { cursor: default; } .cards button[aria-current="true"] { border-color: var(--lamp); }
+  .cards svg { width: 52px; height: 52px; grid-row: 1 / span 2; }
+  .cards .mark { font-weight: 700; } .cards .ok .mark { color: var(--green); } .cards .bad .mark { color: var(--bad); }
+  .cards small { font-size: 15px; line-height: 1.25; color: var(--ink-2); }
+  .wall { margin: 0 0 18px; } .wall ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+  .wall li { padding-left: 14px; border-left: 3px solid var(--tile); transition: border-color .2s; } .wall li.look { border-color: var(--bad); }
+  .paper { background: var(--paper); color: var(--dark); padding: 14px 16px 16px; }
+  .paper h2 { color: var(--dark); } .paper p { margin: 0 0 8px; font-size: 16px; line-height: 1.35; }
+  textarea { display: block; width: 100%; min-height: 190px; resize: vertical; background: #fffdf8; color: var(--dark); border: 2px solid #7c8a86; padding: 10px 12px; line-height: 1.45; }
+  .paper textarea:focus-visible { outline-color: #1d5c73; }
+  .go { background: var(--lamp); color: #14212a; border: 0; font-weight: 700; padding: 0 22px; min-height: 52px; cursor: pointer; } .go:hover:enabled { background: #ffc97c; } .go:disabled { opacity: .55; cursor: default; }
+  .paper .go { width: 100%; margin-top: 10px; background: #14212a; color: var(--ink); } .paper .go:hover:enabled { background: #2b414d; }
+  .plain { background: none; border: 0; padding: 0; min-height: 44px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .notes section { background: var(--paper); color: var(--dark); padding: 14px 16px; } .notes h2 { color: var(--dark); } .notes p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } .notes .score { font-weight: 700; margin-bottom: 8px; }
+  .learned { margin: 16px 0 0; padding: 0 0 0 20px; display: grid; gap: 4px; max-width: 72ch; }
+  @media (max-width: 900px) {
+    header { padding: 2px 16px; } main { display: flex; flex-direction: column; align-items: stretch; padding: 0 0 28px; }
+    h1 { font-size: 26px; margin: 0 16px 10px; } .told { padding: 12px 16px 14px; min-height: 0; } .cards, .notes { margin-left: 16px; margin-right: 16px; } .cards { grid-template-columns: 1fr; }
+    aside { padding: 18px 16px 0; } .notes { grid-template-columns: 1fr; } .learned { margin-left: 16px; margin-right: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .wall li { transition: none; } }
+</style>
+</head>
+<body>
+<header><a href="./">Learn Faster</a></header>
+<main>
+  <section aria-labelledby="title">
+    <h1 id="title" tabindex="-1">The AI knows only what you write</h1>
+    <div class="scene">
+      <div class="stage" id="stage"></div>
+      <div class="told">
+        <ol id="talk" aria-label="What was said" aria-live="polite"></ol>
+        <p id="what" role="status">You own this cake shop. The AI at the desk takes the orders.</p>
+        <p id="ask">Write it a note, open the shop, and watch what it does with three customers.</p>
+        <div class="row" id="moves"></div>
+      </div>
+    </div>
+    <div id="end" hidden></div>
+    <ul class="cards" id="cards" aria-label="Customers" hidden></ul>
+  </section>
+  <aside>
+    <section class="wall" aria-labelledby="wall-h">
+      <h2 id="wall-h">On your wall, where the AI can't see it</h2>
+      <ul id="wall">
+        <li>We bake lemon, chocolate and vanilla. Nothing else.</li>
+        <li>A cake takes two days. Today is Monday.</li>
+        <li>Three tiers at most. Taller cakes fall over.</li>
+        <li>Our chocolate cake has nuts in it. We can leave them out, if the order says so.</li>
+      </ul>
+    </section>
+    <form class="paper" id="paper">
+      <h2><label for="note">Your note to the AI</label></h2>
+      <textarea id="note" maxlength="1200" spellcheck="true"></textarea>
+      <button type="submit" class="go" id="open">Open the shop</button>
+    </form>
+  </aside>
+</main>
+<script src="shop-art.js"></script>
+<script src="people.js"></script>
+<script src="note.js"></script>
+</body>
+</html>
