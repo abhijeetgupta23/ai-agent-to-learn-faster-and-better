@@ -14,6 +14,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from src import llm
 from src.agent import giveaway
 from src.harness import cost, events, traces
 from src.server import guards
@@ -134,13 +135,22 @@ def credit_fix(reason: str) -> dict | None:
             "url": _ACCOUNTS[account][0], "account": account}
 
 
+def _paid_by(account: str) -> tuple[str, str]:
+    """Two LIKE patterns for the models this account pays for. Jev's steps say "jev-latest" whoever
+    serves it, and that is OpenRouter unless there is a TypeSafe key (llm.jev_client_and_model)."""
+    models = _ACCOUNTS[account][1]
+    jev = account == "OpenRouter" and not os.environ.get("TYPESAFE_API_KEY", "").strip()
+    return models, llm.JEV_MODEL if jev else models
+
+
 def _empty_account() -> dict | None:
     """The newest account that ran out and has not answered a paid call since, however long ago."""
     for reason, at in events.EVENTS.spent_credit():
         fix = credit_fix(reason)
         if fix and not traces.TRACES.query(
-                "SELECT 1 FROM spans WHERE start > ? AND outcome = 'ok' AND cost_usd > 0 AND json_extract(attrs, '$.model') LIKE ? LIMIT 1",
-                (_ns(at), _ACCOUNTS[fix["account"]][1])):
+                "SELECT 1 FROM spans WHERE start > ? AND outcome = 'ok' AND cost_usd > 0 "
+                "AND (json_extract(attrs, '$.model') LIKE ? OR json_extract(attrs, '$.model') LIKE ?) LIMIT 1",
+                (_ns(at), *_paid_by(fix["account"]))):
             return fix
     return None
 

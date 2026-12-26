@@ -13,6 +13,7 @@ import openai
 import pytest
 from anthropic.types import TextBlock, ToolUseBlock
 
+from src import llm
 from src.agent import autonomous, lab_tutor
 from src.harness import cost, timing
 from src.harness import events as real_events
@@ -152,6 +153,15 @@ def test_a_free_models_answer_does_not_prove_there_is_credit_again(admin, log, t
     with tracing.span("teacher", model="z-ai/glm-5.3:free") as s:
         s.set(outcome="ok", cost_usd=0.0)
     assert admin("/admin/api/overview")["headline"] == "The site ran out of OpenRouter credit"
+
+
+@pytest.mark.parametrize("typesafe_key, still_empty", [("", False), ("fake", True)])
+def test_a_paid_safety_check_proves_the_account_that_pays_for_it(admin, log, monkeypatch, typesafe_key, still_empty):
+    monkeypatch.setenv("TYPESAFE_API_KEY", typesafe_key)
+    real_events.failure("input_check", "failed", refused(openai.APIStatusError, 402, "openrouter.ai", "Insufficient credits"))
+    with timing.timed("jev_screen", llm.JEV_MODEL):
+        cost.record("claude-haiku-5-5", {"input_tokens": 1_000_000})
+    assert bool(admin("/admin/api/overview")["fix"]) == still_empty
 
 
 def test_an_empty_account_is_still_named_after_an_idle_day(admin, log, monkeypatch):
