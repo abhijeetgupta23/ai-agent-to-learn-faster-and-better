@@ -15,7 +15,7 @@ import sys
 import time
 from contextlib import contextmanager
 
-from src.harness import tracing
+from src.harness import cost, tracing
 from src.harness.retry import is_timeout
 
 log = logging.getLogger("learnfaster.timing")
@@ -50,7 +50,7 @@ def timed(label: str, model_id: str, *, agent: bool = False):
     """Time one model call, inside a span (`agent`: part of an agent loop). The caller may set `outcome` on the yielded dict."""
     note = {"outcome": "ok"}
     start = time.perf_counter()
-    with tracing.span(label, agent=agent, model=model_id) as span:
+    with tracing.span(label, agent=agent, model=model_id) as span, cost.meter() as paid:
         try:
             yield note
         except BaseException as e:
@@ -59,6 +59,8 @@ def timed(label: str, model_id: str, *, agent: bool = False):
         finally:
             ms = _ms(start)
             span.set(outcome=note["outcome"], ms=ms)
+            if paid.total_usd:  # Jev's calls set no usage of their own (#288)
+                span.set(cost_usd=paid.total_usd)
             log.info("step=%s model=%s ms=%d outcome=%s", label, model_id, ms, note["outcome"])
 
 

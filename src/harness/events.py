@@ -125,6 +125,12 @@ class EventStore:
             "SELECT DISTINCT trace_id FROM events WHERE step = ? AND trace_id IN (SELECT value FROM json_each(?))",
             (step, json.dumps(trace_ids))).fetchall(), [])}
 
+    def spent_credit(self) -> list[tuple[str, str]]:
+        """(reason, newest time) of each account that ran out, for as long as rows are kept."""
+        return self._run(lambda c: c.execute(
+            "SELECT reason, MAX(at) FROM events WHERE reason LIKE ? GROUP BY reason ORDER BY 2 DESC",
+            (f"%{OUT_OF_CREDIT}",)).fetchall(), [])
+
     def last_failed_at(self) -> str | None:
         return self._run(lambda c: c.execute(
             "SELECT MAX(at) FROM events WHERE outcome = 'failed'").fetchone()[0])

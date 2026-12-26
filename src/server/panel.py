@@ -134,17 +134,13 @@ def credit_fix(reason: str) -> dict | None:
             "url": _ACCOUNTS[account][0], "account": account}
 
 
-def _empty_account(recent: list[dict]) -> dict | None:
-    """The newest account that ran out and has not answered since."""
-    newest = {}
-    for event in recent:  # oldest first
-        fix = credit_fix(event["reason"])
-        if fix:
-            newest[fix["account"]] = (_ns(event["at"]), fix)
-    for at, fix in sorted(newest.values(), key=lambda found: -found[0]):
-        if not traces.TRACES.query(
-                "SELECT 1 FROM spans WHERE start > ? AND outcome = 'ok' AND json_extract(attrs, '$.model') LIKE ? LIMIT 1",
-                (at, _ACCOUNTS[fix["account"]][1])):
+def _empty_account() -> dict | None:
+    """The newest account that ran out and has not answered a paid call since, however long ago."""
+    for reason, at in events.EVENTS.spent_credit():
+        fix = credit_fix(reason)
+        if fix and not traces.TRACES.query(
+                "SELECT 1 FROM spans WHERE start > ? AND outcome = 'ok' AND cost_usd > 0 AND json_extract(attrs, '$.model') LIKE ? LIMIT 1",
+                (_ns(at), _ACCOUNTS[fix["account"]][1])):
             return fix
     return None
 
@@ -248,7 +244,7 @@ def overview() -> dict:
     newest = next((e for e in reversed(recent) if e["outcome"] == "failed"), None)
     detail = (f"Newest failure: {label(newest['step'])}, {newest['reason']}." if newest
               else "No failures in the last 24 hours.")
-    fix = _empty_account(recent)
+    fix = _empty_account()
     if fix:
         detail = f"No {fix['account']} answer has worked since. Add credit, then ask the tutor something to check."
     return {

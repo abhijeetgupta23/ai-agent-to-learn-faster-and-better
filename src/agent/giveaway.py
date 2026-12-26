@@ -21,6 +21,7 @@ import httpx
 from src import llm
 from src.agent.checks_out import GIVES_FIX, TELL_RUNG, gives_fix_state, valid_probability
 from src.harness import cost, events, traces, tracing
+from src.harness.timing import timed
 from src.redact import redact
 from src.server import guards
 
@@ -47,7 +48,8 @@ def score(text: str, code: str, *, jev=None) -> float:
     cost.check_daily_cap(guards.DAILY_USD_CAP)
     ask = jev if jev is not None else llm.ask_jev
     text, code = (redact(tracing.blank_secrets(x)).text for x in (text, code))
-    p = ask(gives_fix_state(text, code), [GIVES_FIX])["gives_fix"]
+    with timed(STEP, llm.JEV_MODEL):  # a step of its own: it runs after the request, and its cost must be seen
+        p = ask(gives_fix_state(text, code), [GIVES_FIX])["gives_fix"]
     if not valid_probability(p):
         raise BadScore(f"not a number from 0 to 1: {type(p).__name__}")
     return float(p)
@@ -59,7 +61,7 @@ def later(text: str, code: str, rung: int, action: str, live: float | None = Non
     if rung >= TELL_RUNG:
         return
     trace_id = events.trace_id()
-    item = (text, code, live, jev, trace_id, tracing.top_agent_span(trace_id))
+    item = tracing.here(), (text, code, live, jev, trace_id, tracing.top_agent_span(trace_id))
     _start()
     try:
         _queue.put_nowait(item)
@@ -94,11 +96,13 @@ def _work() -> None:
     while True:
         item = _queue.get()
         try:
-            _handle(*item)
+            place, reply = item
+            with tracing.at(place):
+                _handle(*reply)
         except Exception as e:  # the thread must outlive any one reply
             events.failure(STEP, "fallback", e)
         finally:
-            item = None  # no text is kept while waiting for the next one
+            item = reply = None  # no text is kept while waiting for the next one
             _queue.task_done()
 
 

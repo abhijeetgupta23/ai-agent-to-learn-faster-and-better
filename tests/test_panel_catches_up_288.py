@@ -14,7 +14,9 @@ import pytest
 from anthropic.types import TextBlock, ToolUseBlock
 
 from src.agent import autonomous, lab_tutor
+from src.harness import cost, timing
 from src.harness import events as real_events
+from src.harness import tracing as tracing_module
 from src.harness.retry import ExternalCallError, out_of_credit
 from src.schemas import LabTurn, ReadingArtifact
 from src.server import alerts
@@ -137,12 +139,27 @@ def test_the_top_line_names_the_empty_account_until_it_answers_again(admin, monk
     assert got["fix"] == {"text": "Add Claude credit", "url": "https://platform.claude.com/settings/billing"}
     assert "ClaudeOutOfCredit" in [s["reason"] for s in detail(admin, r)["steps"]]
     with tracing.span("jev_screen", model="~typesafe/jev-latest") as s:  # another account proves nothing
-        s.set(outcome="ok")
+        s.set(outcome="ok", cost_usd=0.001)
     assert admin("/admin/api/overview")["fix"]
     with tracing.span("lab_tutor", model="claude-haiku-5-5") as s:
-        s.set(outcome="ok")
+        s.set(outcome="ok", cost_usd=0.001)
     got = admin("/admin/api/overview")
     assert got["fix"] is None and "credit" not in got["headline"]
+
+
+def test_a_free_models_answer_does_not_prove_there_is_credit_again(admin, log, tracing):
+    real_events.failure("input_check", "failed", refused(openai.APIStatusError, 402, "openrouter.ai", "Insufficient credits"))
+    with tracing.span("teacher", model="z-ai/glm-5.3:free") as s:
+        s.set(outcome="ok", cost_usd=0.0)
+    assert admin("/admin/api/overview")["headline"] == "The site ran out of OpenRouter credit"
+
+
+def test_an_empty_account_is_still_named_after_an_idle_day(admin, log, monkeypatch):
+    now = real_events._ago
+    with monkeypatch.context() as m:
+        m.setattr(real_events, "_ago", lambda **d: now(days=2) if not d else now(**d))
+        real_events.failure("request", "failed", empty_claude())
+    assert admin("/admin/api/overview")["headline"] == "The site ran out of Claude credit"
 
 
 def test_discord_says_it_once_whichever_step_met_it_and_when_a_backup_hid_it(sent, log):
@@ -169,6 +186,26 @@ def test_spend_is_split_by_day_and_by_what_it_went_on(admin, mod, store):
     assert spend["days"][-1]["date"] == datetime.now(timezone.utc).date().isoformat()
     assert [(k["label"], k["usd"]) for k in spend["kinds"]] == [
         ("Lesson games", 1.0), ("Writing lessons", 0.2), ("Robot lesson", 0.1), ("Tutor's replies", 0.05)]
+
+
+def test_a_timed_call_that_only_charges_the_meter_still_has_its_cost_on_the_step(admin, store):
+    """Jev is charged through cost.record and sets no usage on its step (Codex on PR 289)."""
+    with timing.timed("jev_screen", "~typesafe/jev-latest"):
+        usd = cost.record("claude-haiku-5-5", {"input_tokens": 1_000_000})
+    assert store.query("SELECT cost_usd FROM spans WHERE name = 'jev_screen'") == [(usd,)] and usd > 0
+
+
+def test_scoring_a_reply_is_a_step_of_that_reply(admin, store):
+    from src.agent import giveaway
+
+    def jev(state, questions):
+        cost.record("claude-haiku-5-5", {"input_tokens": 1_000_000})
+        return {"gives_fix": 0.1}
+    with tracing_module.span("tutor_turn") as reply:
+        with real_events.scope(reply.trace_id):
+            giveaway.later("What does the loop count?", "x = 1", 1, "ask", jev=jev)
+    giveaway.drain()
+    assert store.query("SELECT trace_id, cost_usd > 0 FROM spans WHERE name = 'giveaway_score'") == [(reply.trace_id, 1)]
 
 
 # ---- the panel can't fall behind again ----------------------------------------------------
