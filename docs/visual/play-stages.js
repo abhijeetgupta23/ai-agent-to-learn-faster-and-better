@@ -8,7 +8,7 @@
   "use strict";
   const { escape, clamp, lerp, n1 } = People;
   const L = 350, R = 818, MID = (L + R) / 2, FLOOR = 400; // the space between the two people
-  const INK = "#1C2523", PALE = "#F3EDE1", WOOD = "#8A5F3C", WOOD_D = "#6B482D", KIND = ["#F3EDE1", "#E8794A", "#7FB7C9", "#E8B35A"];
+  const INK = "#1C2523", PALE = "#F3EDE1", WOOD = "#8A5F3C", WOOD_D = "#6B482D", SPILL = "#D4543A", KIND = ["#F3EDE1", "#E8794A", "#7FB7C9", "#E8B35A"];
   const ease = k => { const t = clamp(k, 0, 1); return t * t * (3 - 2 * t); };
   const part = (k, a, b) => ease((k - a) / (b - a));
   const rect = (x, y, w, h, fill, more = "") => `<rect x="${n1(x)}" y="${n1(y)}" width="${n1(w)}" height="${n1(h)}" fill="${fill}" ${more}/>`;
@@ -89,11 +89,22 @@
   // ---- levels: amounts rise and fall ----
   function levels(st, from, to, k, o) {
     const n = st.names.length, wide = (R - L) / n, top = 160, h = FLOOR - 14 - top;
+    const line = st.limit ? FLOOR - 14 - h * st.limit.at / 10 : null;
     return st.names.map((name, i) => {
       const x = L + wide * (i + 0.5), v = lerp(from[i], to[i], part(k, 0.08 * i, 0.7 + 0.08 * i)), y = FLOOR - 14 - h * v / 10, was = FLOOR - 14 - h * from[i] / 10;
-      return rect(x - 48, top, 96, h, "#1A2830") + rect(x - 48, y, 96, FLOOR - 14 - y, KIND[(i + 1) % 4]) + (k > 0.02 && from[i] !== to[i] ? `<path d="M${n1(x - 60)} ${n1(was)}H${n1(x + 60)}" stroke="${PALE}" stroke-width="3" stroke-dasharray="7 6"/>` : "")
+      return rect(x - 48, top, 96, h, "#1A2830") + rect(x - 48, y, 96, FLOOR - 14 - y, KIND[(i + 1) % 4]) + (line !== null && y < line ? over(x, y, line) : "") + (k > 0.02 && from[i] !== to[i] ? `<path d="M${n1(x - 60)} ${n1(was)}H${n1(x + 60)}" stroke="${PALE}" stroke-width="3" stroke-dasharray="7 6"/>` : "")
         + `<path d="M${n1(x - 52)} ${top}V${FLOOR - 10}H${n1(x + 52)}V${top}" fill="none" stroke="${ART.sign}" stroke-width="8"/>` + label(x, FLOOR + 24, name, wide - 8, o);
-    }).join("");
+    }).join("") + (line === null ? "" : limit(line, st.limit.name, o));
+  }
+  // The part of a bar above the limit: red, striped, and wider than its frame, so it spills out.
+  function over(x, y, line) {
+    let out = rect(x - 64, y, 128, line - y, SPILL);
+    for (let at = y + 8; at < line - 6; at += 16) out += rect(x - 64, at, 128, 5, "#7A2A20");
+    return out;
+  }
+  // The limit's line, turned up at the right end to carry its name clear of the bars.
+  function limit(y, name, o) {
+    return `<path d="M${L} ${n1(y)}H${R}V146" fill="none" stroke="${PALE}" stroke-width="5"/>` + label(R - 62, 138, name, 150, o);
   }
 
   // ---- bridge: steps that hold, or a gap where one is missing. The learner walks it (see `actors`) ----
