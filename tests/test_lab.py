@@ -202,7 +202,15 @@ def test_the_tutor_is_told_what_its_experiment_changed(client, monkeypatch):
     sent = says(monkeypatch, say="Nothing changed.")
     client.post("/lab/tutor", json=body("result", rules={"door": 100, "dust": 3}, was={"door": 10, "dust": 3}))
     assert '"rules your experiment changed": {"pay for the green door": "from 10 to 100"}' in sent[0]
-    assert "was: kind ===" in (VISUAL / "lab.js").read_text()
+    assert "prior ? full(prior.rules) : {}" in (VISUAL / "lab.js").read_text()
+
+
+def test_a_default_said_out_loud_is_not_a_change():
+    """The room leaves "dust pays" unset, which means every time; an experiment that says so changes nothing
+    (Codex on PR 277)."""
+    was = node("E.knobs(room('pay').rules)")
+    req = lab.LabRequest(**body("result", rules={"door": 10, "dust": 3, "dustPays": "always", "wet": 0.2}, was=was))
+    assert lab.changed(req) == {lab._RULE_WORDS["wet"]: "from 0 to 0.2"}
 
 
 def test_tiles_outside_the_floor_are_not_lit(client, monkeypatch):
