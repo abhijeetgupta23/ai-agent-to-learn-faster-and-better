@@ -178,3 +178,12 @@ def test_every_pick_goes_along_with_the_next_answer():
 def test_the_page_sends_them_with_the_answer():
     html = Path(VISUAL / "index.html").read_text(encoding="utf-8")
     assert "typed: Boolean(typed && notes), ...gamePicks() }" in html
+
+
+def test_the_input_check_knows_a_lesson_has_a_game():
+    """The live tutor called "I picked wrong in the game. What did I miss?" off topic: the check had never heard of it."""
+    from src.agent import guard_in
+
+    asked = {}
+    guard_in.screen_message("What did I miss in the game?", "Tokens", jev=lambda text, qs: asked.update({q.id: q for q in qs}) or {q.id: 0.0 for q in qs})
+    assert "short game" in asked["off_topic"].question and "its game" in asked["off_topic"].no_means

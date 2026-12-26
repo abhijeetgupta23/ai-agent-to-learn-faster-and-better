@@ -75,13 +75,19 @@ async function writtenFor(browser, topic, problems, goOn = false) {
     else if (!seen.over) problems.push(`the lesson did not finish in ${LESSON_MS / 60_000} minutes`);
     else if (!seen.lessonAt) problems.push(`the turn ended without a lesson on the page: ${seen.tools.join("; ") || "no reason given"}`);
     await page.screenshot({ path: `${OUT}/${topic}-lesson.png`, fullPage: true });
-    if (goOn && seen.play && !seen.error) seen.after = await wentOn(page, seen.play, problems);
+    if (goOn && seen.play && !seen.error) seen.after = await wentOn(page, topic, seen.play, problems);
     return seen;
   } finally { await page.context().close(); }
 }
 
+const IN_MY_WORDS = {
+  ai: "If it only knew single letters, every message would turn into a very long string of tiny bits, so it would be slow and I would pay for each bit. " +
+    "If it had to know every whole word, the list would never end, and a new name or a typo would not be in it at all. " +
+    "So it keeps a limited list of common chunks: a common word can be one chunk, and a rare word is put together from a few.",
+};
+
 // The same lesson, one wrong pick later: what the tutor says about it, and the game of the next lesson.
-async function wentOn(page, play, problems) {
+async function wentOn(page, topic, play, problems) {
   const first = play.beats[0], wrong = first.options.find((o) => !o.right), said = [];
   await page.evaluate(() => { const before = window.dispatch; window.turn = null; window.dispatch = (event, p) => {
     if (event === "teacher_turn") turn.said.push(p.text);
@@ -106,7 +112,9 @@ async function wentOn(page, play, problems) {
     await answer(false, "I picked wrong in the first scene of the game. What did I miss?");
     const asked = await answer(true, "");
     let next = asked;
-    if (!asked.lesson) next = await answer(true, await page.evaluate(() => [...document.querySelectorAll("#feed .lesson .takeaways li, #feed .lesson li")].map((li) => li.textContent.trim()).join(" ").slice(0, 900)) || first.options.find((o) => o.right).happens);
+    // Up to two tries at the check question. The tutor refuses an answer copied from the lesson, so ai has one in plain words.
+    const seenIt = play.beats.map((b) => b.options.find((o) => o.right).happens).join(" ");
+    for (let n = 0; n < 2 && !next.lesson; n++) next = await answer(true, IN_MY_WORDS[topic] || seenIt);
     if (!next.play) problems.push(`no second game to compare: ${next.lesson ? "the next lesson had none" : "the check question was not passed"}`);
     return { said, play: next.play ?? null, cost: next.cost };
   } catch (e) { problems.push(`after the game: ${e.message.split("\n")[0]}`); return { said, play: null, cost: null }; }

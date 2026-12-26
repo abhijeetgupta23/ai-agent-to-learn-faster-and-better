@@ -48,17 +48,21 @@ def _injection(context: str) -> MethodQuestion:
 
 
 def _off_topic(context: str) -> MethodQuestion:
+    """The lesson's own game is named here because `context` starts with the plan, which doesn't mention it: the
+    tutor once turned away "I picked wrong in the first scene of the game. What did I miss?" (#298)."""
     topic = f" The lesson is: {context.strip()[:500]}." if context.strip() else ""
     return MethodQuestion(
         id="off_topic",
         question=(
             "The text below is a message from a learner to a tutor teaching a lesson or a coding project."
             + topic
-            + " Is the message unrelated to learning or building that project?"
+            + " A lesson can come with a short game, pictures, a quiz and a check question. Asking about those, or about "
+            "what the learner picked or got wrong in them, is part of the lesson."
+            " Is the message unrelated to learning or building that project?"
         ),
         wrong_answer="yes",
         yes_means="the message is unrelated to the lesson or project",
-        no_means="the message is about the lesson, the code or the learner's progress",
+        no_means="the message is about the lesson, its game or quiz, the code or the learner's progress",
     )
 
 
