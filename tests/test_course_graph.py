@@ -251,14 +251,15 @@ def test_a_lesson_that_copies_the_notes_is_written_again_without_them(monkeypatc
     assert SECRET not in calls[1][1]
 
 
-@pytest.mark.parametrize("by_tool", [False, True])  # in the reply itself, or in the check question a tool call asks
-def test_the_tutor_reads_the_notes_and_never_repeats_them(monkeypatch, by_tool):
+@pytest.mark.parametrize("where", ["text", "tool", "note"])  # in the reply, a tool's check question, or a hunch it saves
+def test_the_tutor_reads_the_notes_and_never_repeats_them(monkeypatch, where):
+    by_tool = where == "tool"
     course_graph.save(json.dumps(MAP).encode())
     picks(monkeypatch, "1")
     graph = LearningGraph(domain_id="d", domain_title="D", source_hash="h", nodes=[CONCEPT], edges=[])
-    state = app_mod._noted({"current_step": STEP, "graph": graph}, TeacherState(piece_id="c"))
+    state = app_mod._noted({"current_step": STEP, "graph": graph}, TeacherState(piece_id="c", user_id="u", concept_ids=["c"]))
     assert SECRET in state.notes and SECRET not in json.dumps(state.to_dict())  # not saved with the session
-    replies = ["What did you notice?" if by_tool else SECRET, "What did you count?"]
+    replies = [SECRET if where == "text" else "What did you notice?", "What did you count?"]
     tools = TurnTools({"state": {}}, kind="lesson") if by_tool else None
     seen = []
 
@@ -268,13 +269,15 @@ def test_the_tutor_reads_the_notes_and_never_repeats_them(monkeypatch, by_tool):
                 seen.append(str(given))
                 if by_tool and len(seen) == 1:
                     tools.question = SECRET
-                return {"messages": [AIMessage(content=json.dumps({"feedback": "", "action": "ask", "rung": 1, "text": replies.pop(0)}))]}
+                return {"messages": [AIMessage(content=json.dumps({"feedback": "", "action": "ask", "rung": 1, "text": replies.pop(0),
+                                                                      **({"note": SECRET} if where == "note" and len(seen) == 1 else {})}))]}
         return Agent()
 
     monkeypatch.setattr(teacher, "build_teacher", fake)
     turn = teacher.run_teacher_turn(state, "hello", model=object(), tools=tools)
     assert turn.text == "What did you count?" and not (tools and tools.question)
     assert SECRET in seen[0] and SECRET not in seen[1] and SECRET not in str(state.history)
+    assert not [n for n in state.store().notes("u", last=5) if SECRET in n.text]
 
 
 def test_a_lesson_with_no_step_or_no_graph_has_no_notes():

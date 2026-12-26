@@ -201,8 +201,9 @@ def run_teacher_turn(
             result = attempt(backup, "llm:teacher:backup", "teacher_backup")
     last = next(m for m in reversed(result["messages"]) if isinstance(m, AIMessage))
     turn = parse_turn(_text_of(last))
-    question = tools.question if tools is not None and tools.question else ""  # the page shows it after the reply
-    if state.notes and course_graph.copied(f"{_read_text(turn, tools)} . {question}", state.notes):
+    # Every string it wrote, not only what is shown now: a saved hunch comes back in later lessons.
+    wrote = [turn.model_dump(mode="json"), tools.question or "" if tools else "", tools.chart or {} if tools else ""]
+    if state.notes and course_graph.copied(" . ".join(course_graph.texts(wrote)), state.notes):
         state.notes = ""  # the turn is asked again without them, so nothing private can be in it
         return run_teacher_turn(state, message, model=model, context=context, tools=tools)
     if turn.action == TeacherAction.card:
