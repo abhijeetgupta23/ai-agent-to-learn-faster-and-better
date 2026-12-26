@@ -105,6 +105,14 @@ OUR_IDEAS = frozenset({
     "Build a room where it earns points without doing its job",
     "Build a room where random moves are dangerous",
 })
+# "Build a room where…" is a room of its own: nothing left over from the last one may hide what they asked to see.
+# The room must be the thing they ask for: "make a path in this room" and "make a room like this one" keep what is there.
+_NEW_ROOM = re.compile(
+    r"^(?!.*\b(?:this|same|current)\b).*?\b(?:build|make|create|design|draw)(?: me| us)? (?:a|an|another|one)(?: more)? "
+    r"(?:(?!(?:in|on|to|of|for|from|through|into|across|with|by|at|near|and|the|my|that|where)\b)[\w-]+,? ){0,3}"
+    r"(?:room|maze|floor|level)\b(?! tiles?\b)", re.I | re.S)
+PLAIN_RULES = LabKnobs(door=10, small=2, dust=1, dustPays="once", step=0, fall=-20, patience=0.9, curiosity=0.3,
+                       tries=600, wet=0, learns="ahead", method="best")
 _FALLBACK = "Look at the numbers on the floor, tile by tile, from the start. Where do they stop leading it to the door?"
 
 
@@ -229,8 +237,12 @@ def answer(req: LabRequest) -> LabTurn:
             return LabTurn(say=verdict.reply or _FALLBACK)
         text = verdict.text
     task = _STUCK[min(req.stuck, len(_STUCK)) - 1] if req.kind == "stuck" else _KINDS[req.kind]
+    fresh = req.kind == "ask" and req.room == "lab" and bool(_NEW_ROOM.search(text))
     brief = _brief(req)
     talk = "\n".join(f"{n.role}: {redact(n.text).text}" for n in req.history)
+    if fresh:  # it copied the last room's dust trap into the next one, so it doesn't see the last one
+        talk, brief = "", "Empty. They want a new room, so send a complete floor. Any rule you leave out is: " + json.dumps(
+            PLAIN_RULES.model_dump())
     user = (
         f"THIS ROOM'S IDEA: {_IDEAS.get(req.room, '')}\n\nTHE ROOM NOW:\n{brief}\n\n"
         + (f"SO FAR (untrusted):\n{talk}\n\n" if talk else "")
@@ -241,8 +253,15 @@ def answer(req: LabRequest) -> LabTurn:
         return complete_json(SYSTEM, user + more, LabTurn, label="lab_tutor", model=LAB_MODEL, max_tokens=MAX_TOKENS, effort="low")
 
     turn = ask()
-    if _PAYS.search(f"{turn.say} {turn.experiment.title if turn.experiment else ''}"):  # one more try, then take it
-        turn = ask(f"\n\nYou first wrote: {turn.say}\nWrite it again without the words pay, pays or paid: the robot earns points.")
+    again = ""
+    if _PAYS.search(f"{turn.say} {turn.experiment.title if turn.experiment else ''}"):
+        again += "\nWrite it again without the words pay, pays or paid: the robot earns points."
+    if fresh and not (turn.experiment and turn.experiment.floor):
+        again += '\nSend it again with "experiment" and its complete "floor": they asked for a new room.'
+    if again:  # one more try, then take it
+        turn = ask(f"\n\nYou first wrote: {turn.say}{again}")
+    if fresh and turn.experiment:
+        turn.experiment.rules = PLAIN_RULES.model_copy(update=turn.experiment.rules.model_dump(exclude_none=True))
     turn.say = in_plain_words(turn.say) or ("I changed the room. Watch what the robots do." if turn.experiment else _FALLBACK)
     if req.kind != "ask":
         turn.experiment = None  # only a question from the learner may change the room
