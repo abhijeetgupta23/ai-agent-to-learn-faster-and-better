@@ -20,7 +20,7 @@ from src.harness import events as real_events
 from src.harness import tracing as tracing_module
 from src.harness.retry import ExternalCallError, out_of_credit
 from src.schemas import LabTurn, ReadingArtifact
-from src.server import alerts
+from src.server import alerts, guards, run_tokens
 
 from test_admin_panel_198 import (  # noqa: F401  (the imported fixtures apply here too)
     ROOT, _admin_env, _env, _no_tracing_env, admin, client, detail, events, get, hdr, jev, listed, log,
@@ -203,6 +203,26 @@ def test_a_timed_call_that_only_charges_the_meter_still_has_its_cost_on_the_step
     with timing.timed("jev_screen", "~typesafe/jev-latest"):
         usd = cost.record("claude-haiku-5-5", {"input_tokens": 1_000_000})
     assert store.query("SELECT cost_usd FROM spans WHERE name = 'jev_screen'") == [(usd,)] and usd > 0
+
+
+def test_calls_outside_a_lesson_are_in_the_spend_too(admin, monkeypatch):
+    """Learners' own code and the 6-hourly model check (Codex on PR 289)."""
+    def paid(*a, **k):
+        cost.record("claude-haiku-5-5", {"input_tokens": 1_000_000})
+        return "hello"
+    monkeypatch.setattr(llm, "complete_messages", paid)
+    ticket = run_tokens.issue("run-288", 60)
+    r = client().post("/gateway/v1/chat/completions", headers={**hdr(), "authorization": f"Bearer {ticket}"},
+                      json={"model": llm.TEACHER_DEFAULT_MODEL, "messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code == 200, r.text
+    monkeypatch.setenv("OPS_CHECK_TOKEN", "fake-ops-token-288-long-enough-to-count")
+    for name in ("ping", "ping_jev", "ping_teacher"):
+        monkeypatch.setattr(llm, name, paid)
+    r = client().get(guards.OPS_CHECK_PATH, headers={guards.OPS_TOKEN_HEADER: "fake-ops-token-288-long-enough-to-count"})
+    assert r.status_code == 200, r.text
+    spend = admin("/admin/api/overview")["spend"]
+    assert {k["label"] for k in spend["kinds"]} == {"Learners' project code", "Checking the models still answer"}
+    assert spend["days"][-1]["usd"] == pytest.approx(spend["today_usd"])  # every charge is on a step
 
 
 def test_scoring_a_reply_is_a_step_of_that_reply(admin, store):
