@@ -30,7 +30,7 @@ from contextlib import asynccontextmanager, contextmanager
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Annotated, Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -68,7 +68,7 @@ from src.memory.patterns import placement_levels, placement_rung
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
 from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
-from src.tools import update_learner_model
+from src.tools import play_memory, update_learner_model
 from src.server import admin, alerts
 from src.server.gateway import make_router as make_gateway_router
 from src.server.desk import make_router as make_desk_router
@@ -416,7 +416,7 @@ def _save_session(session_id: str, sess: dict) -> None:
 
 
 def _save_first_turn(session_id: str, sess: dict, events: list[str], cost_usd: float) -> None:
-    """Save the kickoff turn. It runs twice: when the lesson appears, and when its game is done.
+    """Save the kickoff turn. It runs when the lesson appears, before a later game is shown, and at the end.
 
     The learner may answer in between. Then the saved session is ahead of this one, and only the
     spend is added to it.
@@ -483,10 +483,18 @@ class ActionRequest(BaseModel):
     guess: Literal["up", "same", "down"] | None = None  # will more tests pass than last time? (#131)
 
 
+class GamePicks(BaseModel):
+    """What the learner picked in the lesson's game so far, first tries included: [scene, choice], counted from 0."""
+
+    step: int = Field(ge=0)
+    picks: list[tuple[Annotated[int, Field(ge=0, le=2)], Annotated[int, Field(ge=0, le=2)]]] = Field(max_length=30)
+
+
 class RespondRequest(BaseModel):
     correct: bool
     notes: str = ""
     typed: bool = False  # notes came from the learner's answer box (a quiz score is not an answer, #175)
+    game: GamePicks | None = None  # sent once they have picked something (#298)
     action_id: str | None = Field(default=None, max_length=MAX_ACTION_ID)
 
 
@@ -692,8 +700,7 @@ def _advance_events(state: dict, step, meter: cost.CostMeter):
 def _teacher_context(state: dict) -> str:
     """The current step and the lesson shown for it, as the teacher is told."""
     context = str(state.get("current_step") or "")
-    lesson_ctx = state.get("lesson_context")
-    return context + "\n" + lesson_ctx if lesson_ctx else context
+    return "\n".join(x for x in (context, state.get("lesson_context"), play_memory.told(state.get("game"))) if x)
 
 
 def _sse_event(event_type: str, data: dict) -> str:
@@ -954,6 +961,7 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                 "messages": [],
                 "steps_taught": 0,
                 "play_stages": [],  # set by the game's thread, maybe while the session is being saved
+                "game": None,  # what the last game was and what they picked in it (#298): set the same way
             }
             session_id = uuid.uuid4().hex[:12]
             fmt = _saved_format(req.user_id)
@@ -983,6 +991,8 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
             for event in _agent_events(
                 agent_state, kickoff_message(learner, graph), session_meter, first_turn, save
             ):
+                if event.startswith("event: play") and answerable:
+                    save()  # a late game is saved before it can be played, so what is picked in it fits (#298)
                 yield event
                 if event.startswith("event: artifact") and not answerable:
                     # The lesson is on the page, and its game can take another minute: save now, so
@@ -2297,6 +2307,8 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     )
                     return
                 notes = verdict.text
+            if req.game is not None:
+                play_memory.take_picks(sess["state"].get("game"), req.game.step, req.game.picks)
             message = observation_message(req.correct, notes)
             tstate = sess.get("teacher_state")
             step = sess["state"].get("current_step")

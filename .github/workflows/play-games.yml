@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       topics:
-        description: "Topics from the home page (ai, psychology, mathematics, ...) or saved:training, separated by spaces"
+        description: "Topics from the home page (ai, psychology, mathematics, ...) or saved:training or then:ai (two lessons), separated by spaces"
         required: true
         default: "saved:training saved:feedback saved:attention"
 
@@ -41,7 +41,7 @@ jobs:
           TOPICS: ${{ inputs.topics }}   # never pasted into the script itself
         run: |
           set -f
-          real=$(printf '%s\n' $TOPICS | grep -vc '^saved:' || true)
+          real=$(printf '%s\n' $TOPICS | sed 's/^then:.*/&\n&/' | grep -vc '^saved:' || true)
           if [ "$real" -gt 4 ]; then echo "::error::At most 4 real topics at a time; got $real."; exit 1; fi
           node scripts/play_games.mjs https://adaptive-learning-2.fly.dev $TOPICS
       - name: Attach the screenshots and the games

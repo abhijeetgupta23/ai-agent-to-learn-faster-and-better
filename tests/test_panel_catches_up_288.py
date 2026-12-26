@@ -98,7 +98,7 @@ def lesson(monkeypatch, game, *, broken=False):
     return start_stream()
 
 
-def no_game(step, concept, learner, source, seen, stop, why, running, notes=""):
+def no_game(step, concept, learner, source, seen, stop, why, running, **_):
     why.append("refused: the picture covers a word")
     return None
 
