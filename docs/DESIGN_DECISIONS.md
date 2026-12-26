@@ -460,5 +460,5 @@ How to use it:
 ## D-069 · The course map reaches the tutor through the owner's panel, and its words never reach a page
 - date: 2026-12-26 · status: active · source: owner's order (a learner agent on a rough course map first)
 - replaces: nothing
-- affects: `src/course_graph.py`, `src/agent/lab_tutor.py`, `src/server/admin.py`, `src/server/admin.html`
-- why: In plain words: the map of what people usually get wrong is what makes the tutor aim well, and this code is public. So the owner adds the map on the private panel, the server keeps it, and the tutor reads one room's part. A check stops any reply that copies it. It cannot stop a reply that says the same thing in other words: teaching is doing that.
+- affects: `src/course_graph.py`, `src/agent/lab_tutor.py`, `src/tools/generate.py`, `src/agent/teacher.py`, `src/server/admin.py`, `src/server/admin.html`
+- why: In plain words: the map of what people usually get wrong is what makes the tutor aim well, and this code is public. So the owner adds the map on the private panel, the server keeps it, and the tutor reads one room's part. Any other lesson gets the one topic that is about the same thing, or nothing: a wrong topic does more harm than none. A check stops any reply that copies it. It cannot stop a reply that says the same thing in other words: teaching is doing that.
