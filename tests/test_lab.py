@@ -341,6 +341,9 @@ def test_the_input_check_knows_that_cheating_is_the_subject():
 @pytest.mark.parametrize("words, new", [
     ("Build a room where random moves are dangerous", True), ("make me a maze", True), ("Make a room where it cheats", True),
     ("make the room bigger", False), ("What if the floor was wet?", False), ("make a robot that never falls", False),
+    ("Can you build me a much harder maze?", True), ("make another room", True),
+    ("Make a path to the door in this room", False), ("make a hole in the floor", False), ("make a wall across my room", False),
+    ("make a room like this one with more dust", False), ("make a floor tile wet", False),
 ])
 def test_a_new_room_keeps_nothing_from_the_last_one(client, monkeypatch, words, new):
     """Live, 26 Dec: a room of drops kept the dust trap of the room before it, so the drops changed nothing."""

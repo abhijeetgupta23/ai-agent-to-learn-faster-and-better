@@ -106,7 +106,11 @@ OUR_IDEAS = frozenset({
     "Build a room where random moves are dangerous",
 })
 # "Build a room where…" is a room of its own: nothing left over from the last one may hide what they asked to see.
-_NEW_ROOM = re.compile(r"\b(?:build|make|create|design|draw)\b(?: me| us)? (?:a|an|another|one)\b.{0,40}?\b(?:room|maze|floor|level)\b", re.I)
+# The room must be the thing they ask for: "make a path in this room" and "make a room like this one" keep what is there.
+_NEW_ROOM = re.compile(
+    r"^(?!.*\b(?:this|same|current)\b).*?\b(?:build|make|create|design|draw)(?: me| us)? (?:a|an|another|one)(?: more)? "
+    r"(?:(?!(?:in|on|to|of|for|from|through|into|across|with|by|at|near|and|the|my|that|where)\b)[\w-]+,? ){0,3}"
+    r"(?:room|maze|floor|level)\b(?! tiles?\b)", re.I | re.S)
 PLAIN_RULES = LabKnobs(door=10, small=2, dust=1, dustPays="once", step=0, fall=-20, patience=0.9, curiosity=0.3,
                        tries=600, wet=0, learns="ahead", method="best")
 _FALLBACK = "Look at the numbers on the floor, tile by tile, from the start. Where do they stop leading it to the door?"
