@@ -438,3 +438,9 @@ How to use it:
 - replaces: the "one bridge and one gate" rule of story #252, for plans: now one of the two; extends D-064
 - affects: `src/schemas.py`, `src/tools/play.py`, `src/tools/play_review.py`
 - why: In plain words: a psychology game and a maths proof game both had the learner cross a bridge and then guard a gate. The gate had become a way to say "this answer is right, that one is wrong", which fits every lesson, so it showed nothing about either. Now a gate is for lessons about a check that really exists, a bridge is for a job done step by step, and a plan with both is sent back. A plan costs seconds to repair, so the rule sits there and not on the finished game. The gate also hid the two formulas behind "Candidate 1" and "Candidate 2", so a name like that is refused, except on the last try (D-063). And the words may not let an object act like a person: the owner pointed out that a door can't pay.
+
+## D-066e · The second try shows the amounts, and words never name something that is not there yet
+- date: 2026-12-26 · status: active · source: sixteenth live run of the games, story #278
+- replaces: nothing; extends D-066d
+- affects: `src/schemas.py`, `src/tools/play.py`
+- why: In plain words: with the new rules the maths game showed the lines of its proof, but the psychology game still had a bridge and a gate. Its drawing had been refused, and the second try may not draw, so it reached for the same two scenes. The second try is now told which ready-made stage shows the same thing, such as one bar for each price. Separately, a game about tokens opened with the headings "Your word" and "Split into" and nothing under them, because the pieces were still hidden. Words at the start with only hidden things beside them are now sent back, with the name of what is missing.

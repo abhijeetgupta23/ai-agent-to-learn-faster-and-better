@@ -20,7 +20,11 @@ log = logging.getLogger(__name__)
 
 # The live tutor's model: a game has to be ready before the lesson is.
 PLAY_MODEL = os.environ.get("ADAPTIVE_LEARNING_PLAY_MODEL", "claude-haiku-5-5")
-NO_DRAWING = "\nUse only the ready-made stages this time, not drawn.\n"
+NO_DRAWING = """
+Use only the ready-made stages this time, not drawn. Where the plan says drawn, pick the ready-made stage that shows
+the same thing: levels for prices, totals, scores or sizes, with one bar for each amount; piles for things that can be counted;
+links for what a step or a result rests on. A sum or a proof still gets no gate and no bridge.
+"""
 MAX_TOKENS = 20_000  # thinking counts toward this, and a drawing takes more of it
 EFFORT = "low"  # every game is checked by code, and a quick one is ready before the lesson
 # The most one try can cost, a call and its repair: what a session pays when a game outlives its turn.
@@ -91,7 +95,8 @@ Your own picture:
     so choose true numbers small enough to draw: 40 characters and 10 tokens, not 400 and 100. When the words name
     the pieces, each piece is its own card with its name on it.
     person: who 0 to 4 and a mood; they stand on y, so give them y 45 or more. People keep one size.
-    show 0 hides a part until a move shows it.
+    show 0 hides a part until a move shows it. The thing the learner decides about is there from the start: a word
+    naming something that is still hidden is hidden with it. Don't colour one choice red or green before it is made.
   - no start. after: {"moves": [...]}, for each option. A move has part, at (when it starts), lasts (both
     on a clock from 0 to 1, about 3 seconds in all), ease (smooth to travel, land to arrive, fall to drop,
     bounce to hit something) and only what changes: x, y, w, h, turn, thick, show, color, mood.

@@ -33,6 +33,7 @@ from src.schemas import (
     ReadingArtifact,
     WorkflowStep,
     _check_drawn,
+    _empty_headings,
     _drawn_change,
     _words,
     drawn_after,
@@ -876,3 +877,38 @@ def test_words_outside_their_shape_are_drawn_above_every_shape():
     stage = {"kind": "drawn", "parts": [{**DrawnPart.model_validate(p).model_dump()} for p in (book, window)]}
     svg = play_js(f"Stages.draw({json.dumps(stage)}, {{moves: []}}, {{moves: []}}, 1)")
     assert svg.rindex("<rect") < svg.index("Book")
+
+
+# ---- #278: the thing itself, from the start and on the second try ----
+def test_a_drawing_that_opens_with_words_only_is_refused():
+    def change(s, o):
+        for p in s["parts"]:
+            if p["shape"] not in ("text", "person"):
+                p["show"] = 0
+    with pytest.raises(ValidationError, match="only words are on the picture at the start"):
+        PlayBeat.model_validate(drawing(change))
+
+
+def test_words_over_an_empty_place_are_refused():
+    """Seen live on 26 Dec: "Your word" and "Split into" stood over seven pieces that were still hidden."""
+    parts = [{"id": "word", "shape": "text", "x": 50, "y": 12, "label": "Your word"},
+             {"id": "named", "shape": "text", "x": 50, "y": 21, "label": "Split into"},
+             {"id": "pieces", "shape": "box", "x": 50, "y": 30, "w": 84, "h": 9, "cols": 7, "show": 0},
+             {"id": "budget", "shape": "text", "x": 50, "y": 39, "label": "Budget: 5 tokens"},
+             {"id": "fill", "shape": "box", "x": 50, "y": 48, "w": 40, "h": 8, "label": "Fill"}]
+    found = _empty_headings({p["id"]: DrawnPart.model_validate(p) for p in parts})
+    assert [w.split(" has nothing")[0] for w in found] == ["'Your word'", "'Split into'"], "the budget has its bar"
+    parts[2]["show"] = 1
+    assert not _empty_headings({p["id"]: DrawnPart.model_validate(p) for p in parts})
+
+
+def test_the_second_try_is_told_what_to_show_when_it_may_not_draw(monkeypatch):
+    """Sixteenth live run: the drawing was refused, and the second try fell back to a bridge and a gate."""
+    asked = []
+
+    def fake(system, user, schema, **kw):
+        asked.append(user)
+        raise ValueError("not a game")
+    monkeypatch.setattr(play_tool, "complete_json", fake)
+    assert play_tool.write_play(STEP, CONCEPT, LEARNER) is None
+    assert "one bar for each amount" not in asked[0] and "one bar for each amount" in asked[1]

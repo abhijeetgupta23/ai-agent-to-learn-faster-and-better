@@ -1002,6 +1002,23 @@ def _check_busy(moves: list[DrawnMove], when: str) -> list[str]:
     return []
 
 
+def _empty_headings(parts: dict[str, DrawnPart]) -> list[str]:
+    """Words at the start that name something not there yet: the learner reads "Split into" over an empty place."""
+    things = [p for p in parts.values() if p.shape != "text" and p.ends is None]
+    if not any(p.show >= 0.2 and p.shape != "person" for p in things):
+        return ["only words are on the picture at the start: show the thing the learner decides about"]
+
+    def beside(word: DrawnPart, p: DrawnPart) -> bool:
+        x0, y0, x1, y1 = _box(p)
+        return math.hypot(max(x0 - word.x, 0, word.x - x1), max(y0 - word.y, 0, word.y - y1)) <= _BESIDE
+    wrong = []
+    for word in (p for p in parts.values() if p.shape == "text" and p.show >= 0.2):
+        near = [p for p in things if beside(word, p)]
+        if near and all(p.show < 0.2 for p in near):
+            wrong.append(f"{word.label!r} has nothing beside it at the start: show {near[0].id} from the start, or hide these words until it appears")
+    return wrong
+
+
 def _box(p: DrawnPart) -> tuple[float, float, float, float]:
     if p.shape == "person":
         return p.x - 6, p.y - 2, p.x + 6, p.y + 2  # people may stand close: only their feet count
@@ -1020,6 +1037,7 @@ def _turned(p: DrawnPart, x0: float, y0: float, x1: float, y1: float) -> tuple[f
     return p.x + min(xs), p.y + min(ys), p.x + max(xs), p.y + max(ys)
 
 
+_BESIDE = 14  # how near a thing has to be for words to be read as its name
 _SLIP = 15  # how far off the edge a part may end and still be moved back: a slip, not another place
 
 
@@ -1235,6 +1253,7 @@ class PlayBeat(_Strict):
         _grow_small(self.stage, [o.after for o in self.options])
         _keep_inside(self.stage, [o.after for o in self.options])
         wrong, ends = _check_drawn(first, "at the start"), []  # every problem at once: the model gets one repair
+        wrong += _empty_headings(first)
         for o in self.options:
             end = drawn_after(self.stage, o.after)
             wrong += _check_drawn(end, f"after {o.text!r}")
