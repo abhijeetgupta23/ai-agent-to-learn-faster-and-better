@@ -4,6 +4,8 @@
 //
 // A topic (an id from the home page) starts ONE real lesson, which costs a few cents, and plays the
 // game that comes with it. "saved:<name>" plays evals/golden/scenes/<name>.json and costs nothing.
+// "then:<topic>" also picks wrong in the first scene of that lesson's game, asks the tutor about it, and goes on to
+// the next lesson, so its log shows whether the tutor and the next game know what was picked (#298). Two lessons, two costs.
 // In every scene it takes each wrong choice, tries again, then takes the right one, to the end.
 // Fails on: no game, a button that doesn't work, two choices that end in the same picture with the
 // words hidden, words over words or outside the frame, sideways scroll, or an error on the page.
@@ -39,7 +41,7 @@ async function open(browser, size, problems) {
 }
 
 // One real lesson: the game the agent wrote for it, how long both took, and what the lesson cost.
-async function writtenFor(browser, topic, problems) {
+async function writtenFor(browser, topic, problems, goOn = false) {
   const page = await open(browser, SIZES[0], problems);
   try {
     if (!(await page.evaluate((t) => DOMAINS.some((d) => d.id === t), topic))) throw new Error(`no topic called ${topic} on the home page`);
@@ -73,8 +75,41 @@ async function writtenFor(browser, topic, problems) {
     else if (seen.cost === null) problems.push(`the lesson did not finish in ${LESSON_MS / 60_000} minutes`);
     else if (!seen.lessonAt) problems.push(`the turn ended without a lesson on the page: ${seen.tools.join("; ") || "no reason given"}`);
     await page.screenshot({ path: `${OUT}/${topic}-lesson.png`, fullPage: true });
+    if (goOn && seen.play && !seen.error) seen.after = await wentOn(page, seen.play, problems);
     return seen;
   } finally { await page.context().close(); }
+}
+
+// The same lesson, one wrong pick later: what the tutor says about it, and the game of the next lesson.
+async function wentOn(page, play, problems) {
+  const first = play.beats[0], wrong = first.options.find((o) => !o.right), said = [];
+  await page.evaluate(() => { const before = window.dispatch; window.turn = null; window.dispatch = (event, p) => {
+    if (event === "teacher_turn") turn.said.push(p.text);
+    if (event === "play") turn.play = p.play;
+    if (event === "artifact") turn.lesson = p.artifact;
+    if (event === "turn_done" || event === "error") Object.assign(turn, { done: true, cost: p.cost?.session_usd ?? null, error: event === "error" ? p.message : "" });
+    return before(event, p);
+  }; });
+  const answer = async (correct, words) => { // through the page's own answer, so the picks go along the way they do for a learner
+    await page.evaluate(([c, w]) => { window.turn = { said: [], done: false }; submitResponse(c, w, Boolean(w)); }, [correct, words]);
+    await page.waitForFunction(() => turn.done, null, { timeout: LESSON_MS });
+    const turn = await page.evaluate(() => window.turn);
+    if (turn.error) throw new Error(`the tutor did not answer: ${turn.error}`);
+    said.push(`LEARNER: ${words || "(I've got it)"}`, ...turn.said.map((t) => `TUTOR: ${t}`));
+    return turn;
+  };
+  try {
+    const box = page.locator("#feed section.play");
+    await box.getByRole("button", { name: wrong.text, exact: true }).click({ timeout: STEP_MS });
+    await box.locator(".play-next").waitFor({ timeout: STEP_MS });
+    said.push(`PICKED, wrong: ${wrong.text}`);
+    await answer(false, "I picked wrong in the first scene of the game. What did I miss?");
+    const asked = await answer(true, "");
+    let next = asked;
+    if (!asked.lesson) next = await answer(true, await page.evaluate(() => [...document.querySelectorAll("#feed .lesson .takeaways li, #feed .lesson li")].map((li) => li.textContent.trim()).join(" ").slice(0, 900)) || first.options.find((o) => o.right).happens);
+    if (!next.play) problems.push(`no second game to compare: ${next.lesson ? "the next lesson had none" : "the check question was not passed"}`);
+    return { said, play: next.play ?? null, cost: next.cost };
+  } catch (e) { problems.push(`after the game: ${e.message.split("\n")[0]}`); return { said, play: null, cost: null }; }
 }
 
 // Words the learner can't read right now, and a page that scrolls sideways.
@@ -151,7 +186,7 @@ await Promise.all(topics.map(async (topic, i) => {
     if (topic.startsWith("saved:")) play = saved(topic.slice(6));
     else {
       await new Promise((r) => setTimeout(r, i * 5000)); // real lessons start one after another
-      seen = await writtenFor(browser, topic, problems);
+      seen = await writtenFor(browser, topic.replace(/^then:/, ""), problems, topic.startsWith("then:"));
       play = seen.play;
     }
     if (play) {
@@ -159,7 +194,7 @@ await Promise.all(topics.map(async (topic, i) => {
       await Promise.all(SIZES.map((size) => playAt(browser, size, name, play, problems)));
     } else problems.push(`no game came with the lesson: ${seen.why || "no reason given"}`);
   } catch (e) { problems.push(e.message.split("\n")[0]); }
-  rows.push({ topic, play, why: seen.why || "", fromMap: !!seen.fromMap, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
+  rows.push({ topic, play, why: seen.why || "", after: seen.after ?? null, fromMap: !!seen.fromMap, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
 }));
 await browser.close();
 
@@ -171,6 +206,11 @@ for (const r of rows) {
   if (r.play && !r.topic.startsWith("saved:")) console.log(`GAME ${r.topic} ${JSON.stringify(r.play)}`);
   if (r.play && r.fromMap) console.log(`NOTE ${r.topic}: planned with the course map`);
   if (r.play && r.why) console.log(`NOTE ${r.topic}: before this game was shown: ${r.why}`);
+  if (r.after) {
+    r.after.said.forEach((line) => console.log(`AFTER ${r.topic}: ${line}`));
+    if (r.after.play) console.log(`NEXT GAME ${r.topic} ${JSON.stringify(r.after.play)}`);
+    if (r.after.cost !== null) console.log(`AFTER ${r.topic}: the session cost $${r.after.cost.toFixed(4)} in all`);
+  }
   r.problems.forEach((p) => console.log(`PROBLEM ${r.topic}: ${p}`));
 }
 console.log("\n" + table);
