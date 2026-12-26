@@ -199,7 +199,8 @@
     if (held) el.focus({ preventScroll: true });
     $("tutor").hidden = !!room.alone || phase === "guess" || phase === "watch" && !trial && !room.open;
     $("back").hidden = !trial || !!play;
-    $("ideas").innerHTML = trial || !room.ideas ? "" : room.ideas.map(t => `<button type="button" data-idea="${esc(t)}">${esc(t)}</button>`).join("");
+    $("ideas").innerHTML = trial || !room.ideas ? "" : room.ideas.map(([ask, why]) => `<button type="button" data-idea="${esc(ask)}"><b>${esc(ask)}</b><span>${esc(why)}</span></button>`).join("");
+    $("ideas-lead").hidden = !!trial || !room.ideas;
     lockTutor(!!play);
   }
   function lockTutor(on) { $("ask-send").disabled = on; document.querySelectorAll("#ideas button, [data-do=stuck]").forEach(b => { b.disabled = on; }); }
@@ -237,7 +238,7 @@
   }
 
   // ---- the tutor ----
-  function tutorSays(words, busy) { $("tutor-says").textContent = words || "Ask me why, or pick a “what if” and I’ll try it on the robots."; $("tutor-says").classList.toggle("busy", !!busy); }
+  function tutorSays(words, busy) { $("tutor-says").textContent = words || "Ask me anything about these robots."; $("tutor-says").classList.toggle("busy", !!busy); }
   async function askTutor(kind, text) {
     const turn = ++turnNo, here = room.id;
     if (kind === "stuck") stuck++;

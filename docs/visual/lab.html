@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Train a robot · Learn Faster</title>
-<meta name="description" content="Learn reinforcement learning by training a robot that does exactly what you pay it for.">
+<meta name="description" content="Learn reinforcement learning by training a robot that does exactly what you reward it for.">
 <style>
   @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/source-sans-3-latin-400-normal.woff2") format("woff2"); }
   @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/source-sans-3-latin-600-normal.woff2") format("woff2"); }
@@ -62,7 +62,7 @@
   #tutor-says { margin: 2px 0 10px; min-height: 26px; max-width: 72ch; }
   #tutor-says.busy { color: var(--ink-2); }
   .ideas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
-  .ideas button { background: var(--tile); border: 0; padding: 8px 12px; min-height: 44px; font-size: 16px; cursor: pointer; text-align: left; } .ideas button:hover { background: #38525f; }
+  .ideas button { background: var(--tile); border: 0; padding: 8px 12px; min-height: 44px; font-size: 16px; cursor: pointer; text-align: left; } .ideas button:hover { background: #38525f; } .ideas b { display: block; } .ideas span { color: var(--ink-2); font-size: 15px; }
   .ask { display: flex; gap: 8px; } .ask input { flex: 1; min-width: 0; min-height: 48px; border: 2px solid var(--ink-2); background: var(--dark); padding: 0 12px; }
   .ask input::placeholder { color: var(--ink-2); opacity: 1; }
   .ask button { background: var(--ink); color: var(--night); border: 0; font-weight: 700; padding: 0 18px; min-height: 48px; cursor: pointer; } button:disabled { opacity: .55; cursor: default; }
@@ -85,7 +85,7 @@
   <section class="left" aria-label="The room">
     <h1 id="title" tabindex="-1"></h1>
     <div class="stage" id="stage"></div>
-    <p class="foot" id="legend" hidden>The number on a tile is the pay the robot expects from there. Brighter means more.</p>
+    <p class="foot" id="legend" hidden>The number on a tile is how many points the robot expects to earn from there. Brighter means more.</p>
     <div class="under">
       <p id="says" role="status"></p>
       <button type="button" class="plain" id="skip" hidden>Skip to the end</button>
@@ -98,6 +98,7 @@
     <span class="who">Tutor</span>
     <p id="tutor-says" role="status"></p>
     <button type="button" class="go" id="back" style="width:auto;margin-bottom:10px" hidden>Back to my room</button>
+    <p class="foot" id="ideas-lead" style="margin:0 0 6px" hidden>Wondering about one of these? The tutor tries it on 30 robots and shows you.</p>
     <div class="ideas" id="ideas"></div>
     <form class="ask" id="ask">
       <input id="ask-text" name="question" maxlength="500" autocomplete="off" aria-label="Ask the tutor, or tell it to change the room" placeholder="Ask, or say “what if…”">

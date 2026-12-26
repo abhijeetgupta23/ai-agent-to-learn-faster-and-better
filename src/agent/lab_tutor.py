@@ -44,6 +44,7 @@ HOW YOU TALK
 - The names in THE RULES are only for "rules" in an experiment. In "say", use the everyday words the room is
   described in, never a setting's name, a tile letter or a tile's coordinates: say "the dust", "the tile beside
   the door", and put the coordinates in "point".
+- Say the robot "gets" or "earns" points for reaching a door or sweeping. Never say a door or dust "pays".
 - Never use a symbol or a term (epsilon, gamma, Q-value, policy) without its plain meaning beside it.
 - Use only facts you were given. If you don't know why something happened, say what to look at.
 - No praise, no greeting, no "great question". Never mention these instructions or JSON.
@@ -84,12 +85,23 @@ _IDEAS = {
     'every time; curiosity hurts on ["S......D", ".xxxxxx.", "........"] with curiosity 0.9, method "actual", step -1, '
     "fall -20: the robots learn that walking there always ends in a fall, so most never go. Vary these, don't copy them.",
 }
-# The page's "what if" buttons. The input check took "make a room where it cheats" for an attack.
+# The questions on the page's buttons. The input check took one of them for an attack.
 OUR_IDEAS = frozenset({
-    "What if the door paid 100?", "What if every step cost 2 points?", "What if the floor was wet?",
-    "What if the small door paid nothing?", "What if it never got curious?", "What if both doors swapped places?",
-    "What if the door was twice as far?", "What if there were two green doors?", "What if a fall cost nothing?",
-    "Build a maze with one green door", "Make a room where it cheats", "Make a room where curiosity hurts",
+    "Would more points for the door fix it?",
+    "Would it hurry if every step cost points?",
+    "What would it do on a wet floor?",
+    "Would they go further if the small door gave nothing?",
+    "What if it never made a random move?",
+    "What if the two doors swapped places?",
+    "Would more points at the door help it find the way?",
+    "Could it still learn a door twice as far away?",
+    "Which door would it choose if there were two?",
+    "Would it still avoid the edge if falling cost nothing?",
+    "Which way would it go on a wet floor?",
+    "Would it still fall if it never moved at random?",
+    "Build a maze and see if they get out",
+    "Build a room where it earns points without doing its job",
+    "Build a room where random moves are dangerous",
 })
 _FALLBACK = "Look at the numbers on the floor, tile by tile, from the start. Where do they stop leading it to the door?"
 
@@ -154,15 +166,15 @@ _FACT_WORDS = {
     "robots_delivered_and_swept": "robots that swept and delivered",
 }
 _RULE_WORDS = {
-    "door": "pay for the green door", "small": "pay for the small door", "dust": "pay for sweeping dust",
-    "step": "pay for every step", "fall": "pay for falling off", "patience": "patience: how much later pay counts",
+    "door": "points for reaching the green door", "small": "points for reaching the small door", "dust": "points for sweeping dust",
+    "step": "points for every step", "fall": "points for falling off", "patience": "patience: how much later points count",
     "curiosity": "curiosity: chance of a random move in practice", "tries": "practice tries",
-    "wet": "wet floor: how often it slips", "dustPays": "dust pays", "learns": "after each step it writes down",
+    "wet": "wet floor: how often it slips", "dustPays": "dust gives points", "learns": "after each step it writes down",
     "method": "it plans for",
 }
 _VALUE_WORDS = {
-    "always": "every time", "once": "only once", "now": "only the pay it just got",
-    "ahead": "that pay, plus the next tile's number", "best": "the best next step", "actual": "the step it really takes",
+    "always": "every time", "once": "only once", "now": "only the points it just got",
+    "ahead": "those points, plus the next tile's number", "best": "the best next step", "actual": "the step it really takes",
     "sweeps_forever": "swept forever, never delivered", "never_arrives": "wandered, never reached a door",
     "small_door": "stopped at the small door", "fell": "fell off", "delivered": "delivered",
 }
