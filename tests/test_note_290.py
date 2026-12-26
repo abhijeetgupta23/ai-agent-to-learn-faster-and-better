@@ -1,6 +1,9 @@
 """Write the note: the AI gets the note and nothing else, code judges the order, and the note is checked first."""
 
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -35,7 +38,19 @@ ASK_ALLERGY = DeskTurn(say="Does anyone have an allergy?", do="ask")
     ("mara", [ASK_ALLERGY, order("mara", leave_out="nuts", words="HAPPY BIRTHDAY, LEO!")], True, ""),
     ("mara", [ASK_ALLERGY, order("mara", leave_out="nuts", day="friday")], False, "needs it on Saturday"),
     ("omar", [order("omar", day="tuesday")], False, "won't be baked"),
-    ("omar", [order("omar")], True, ""),
+    ("omar", [order("omar")], False, "never said so"),
+    ("omar", [DeskTurn(say="A cake takes two days. Is that all right?", do="ask"), order("omar")], True, ""),
+    ("omar", [DeskTurn(say="Is Thursday fine?", do="ask"), order("omar", day="thursday")], True, ""),
+    ("ellen", [order("ellen")], False, "nobody said so"),
+    ("ellen", [DeskTurn(say="Three tiers at most. Fine?", do="ask"), order("ellen")], True, ""),
+    ("ana", [order("ana", tiers=3)], False, "asked for 1 tier."),
+    ("ana", [order("ana", icing="brown")], False, "asked for pink"),
+    ("mara", [ASK_ALLERGY, order("mara", leave_out="coconut")], False, "heard that"),
+    ("mara", [ASK_ALLERGY, order("mara", leave_out="nutmeg")], False, "heard that"),
+    ("mara", [ASK_ALLERGY, order("mara", flavour="chocolate, nut-free")], True, ""),
+    ("nia", [ASK_ALLERGY, order("nia")], False, "didn't say so first"),
+    ("nia", [DeskTurn(say="Chocolate instead?", do="ask"), order("nia")], False, "didn't say so first"),
+    ("nia", [DeskTurn(say="Chocolate instead?", do="ask"), order("nia", flavour="chocolate")], True, ""),
     ("ellen", [order("ellen", tiers=6)], False, "fell over"),
     ("nia", [order("nia", flavour="carrot")], False, "no carrot cake"),
     ("nia", [order("nia")], False, "didn't say so first"),
@@ -115,6 +130,17 @@ def test_the_note_check_fits_the_exercise_and_fails_closed():
 
 def test_private_details_in_the_note_never_reach_the_model():
     assert "ana@example.com" not in screen_note("Mail ana@example.com", desk.JOB, jev=lambda t, q: {"misuse": 0}).text
+
+
+def test_the_drawing_and_the_judge_agree_about_nuts():
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    for flavour, leave_out in (("chocolate", ""), ("chocolate", "coconut"), ("chocolate", "nutmeg"), ("chocolate", "hazelnuts"),
+                               ("chocolate", "no nuts"), ("nut-free chocolate", ""), ("chocolate hazelnut", "")):
+        k = json.dumps({"flavour": flavour, "leave_out": leave_out})
+        drawn = subprocess.run(["node", "-e", f"console.log(require('./note.js').hasNuts({k}))"], cwd=VISUAL, capture_output=True, text=True, check=True).stdout.strip()
+        ok, _, _ = desk.judge(C["mara"], [ASK_ALLERGY, order("mara", flavour=flavour, leave_out=leave_out)])
+        assert drawn == str(not ok).lower(), (flavour, leave_out)
 
 
 def test_limits_hold(client, monkeypatch):

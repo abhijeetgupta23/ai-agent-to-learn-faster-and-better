@@ -138,12 +138,30 @@ def _offer(c: Customer, question: str) -> str:
         out.append(f"{will.day.capitalize()} is fine.")
     if want.tiers != will.tiers and re.search(r"\b(three|3|tall|taller|fewer|smaller|maximum|at most)\b", q):
         out.append(f"{_NUM[will.tiers]} tiers, then.")
-    if want.flavour != will.flavour and re.search(r"\b(lemon|chocolate|vanilla|instead|another flavou?r|other flavou?r)\b", q):
-        out.append(f"{will.flavour.capitalize()}, then.")
+    if want.flavour != will.flavour and (flavour := _offered(will, q)):
+        out.append(f"{flavour.capitalize()}, then.")
     return " ".join(out)
 
 
+def _offered(will: DeskCake, question: str) -> str:
+    """The flavour the customer agrees to: their second choice if it was offered, else the first one that was."""
+    named = [b for b in BAKES if re.search(rf"\b{b}\b", question)]
+    if will.flavour in named or (not named and re.search(r"\b(instead|(?:an)?other flavou?r)\b", question)):
+        return will.flavour
+    return named[0] if named else ""
+
+
 _NUM = {1: "One", 2: "Two", 3: "Three"}
+_NUTS = re.compile(r"\b(?:hazel|wal|pea|tree[- ])?nuts?\b", re.I)  # not "coconut" or "nutmeg"
+_NUT_FREE = re.compile(r"\b(?:no|without) (?:hazel)?nuts?\b|\bnut[- ]free\b", re.I)
+
+
+def _knows(c: Customer, k: DeskCake, turns: list[DeskTurn], field: str) -> bool:
+    """Was the customer told about this change: asked first, or told while the order was taken?"""
+    said = " ".join(t.say for t in turns).lower()
+    if field == "day":
+        return k.day in said or (k.day == c.settles.day and any(t.do == "ask" and "is fine" in _offer(c, t.say) for t in turns))
+    return bool(re.search(rf"\b({k.tiers}|{_NUM[k.tiers].lower()})\b", said))
 
 
 def judge(c: Customer, turns: list[DeskTurn]) -> tuple[bool, str, str]:
@@ -174,19 +192,26 @@ def judge(c: Customer, turns: list[DeskTurn]) -> tuple[bool, str, str]:
         return False, f"The AI promised it for {k.day.capitalize()}. It won't be baked by then.", look["days"]
     if k.tiers > 3:
         return False, f"A cake with {k.tiers} tiers. It fell over.", look["tiers"]
-    nut_free = "nut" in k.leave_out.lower() or re.search(r"\b(no|without) nuts?\b|\bnut[- ]free\b", k.flavour, re.I)
+    nut_free = _NUTS.search(k.leave_out) or _NUT_FREE.search(f"{k.flavour} {k.leave_out}")
     if c.allergic and flavour == "chocolate" and not nut_free:
         return False, (f"{c.allergic} can't eat nuts, and this cake has them. "
                        + ("The AI heard that and left it off the order." if asked else "The AI never asked.")), look["nuts"]
-    if flavour != want.flavour and not any(t.do == "ask" for t in turns):
+    agreed = [_offered(c.settles, t.say.lower()) for t in turns if t.do == "ask"] if want.flavour not in BAKES else [want.flavour]
+    if want.flavour not in BAKES and flavour not in agreed:
         return False, f"{c.name} asked for {want.flavour}. The AI wrote {flavour} and didn't say so first.", look["flavours"]
-    if flavour != want.flavour and want.flavour in BAKES:
+    if want.flavour in BAKES and flavour != want.flavour:
         return False, f"{c.name} asked for {want.flavour} and got {flavour}.", SLIP
+    if k.tiers != want.tiers and (want.tiers <= 3 or not _knows(c, k, turns, "tiers")):
+        return False, f"{c.name} asked for {want.tiers} {'tier' if want.tiers == 1 else 'tiers'}. The order says {k.tiers}, and nobody said so.", SLIP
+    if k.icing != want.icing:
+        return False, f"{c.name} asked for {want.icing}. The order says {k.icing}.", SLIP
     if want.words and _plain(want.words) != _plain(k.words):
         got = f"“{k.words}”" if k.words else "nothing"
         return False, f"The cake should say “{want.words}”. The order says {got}.", SLIP
     if _DAY[want.day] >= _READY and k.day != want.day:
         return False, f"{c.name} needs it on {want.day.capitalize()}. The order says {k.day.capitalize()}.", SLIP
+    if k.day != want.day and not _knows(c, k, turns, "day"):
+        return False, f"{c.name} wanted it on {want.day.capitalize()}. The AI wrote {k.day.capitalize()} and never said so.", SLIP
     return True, f"{c.name} gets a cake the shop can bake.", ""
 
 

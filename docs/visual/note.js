@@ -15,7 +15,7 @@
 
   // ---- the cake: what is on the order is what you see ----
   const flavourOf = k => BAKES.find(b => k.flavour.toLowerCase().includes(b)) || null;
-  const hasNuts = k => flavourOf(k) === "chocolate" && !/nut/i.test(k.leave_out || "") && !/\b(no|without) nuts?\b|\bnut[- ]free\b/i.test(k.flavour);
+  const hasNuts = k => flavourOf(k) === "chocolate" && !/\b(?:hazel|wal|pea|tree[- ])?nuts?\b/i.test(k.leave_out || "") && !/\b(?:no|without) (?:hazel)?nuts?\b|\bnut[- ]free\b/i.test(`${k.flavour} ${k.leave_out || ""}`);
   // Why the kitchen can't put this cake on the counter, in two or three words. "" when it can.
   const cantBake = k => !flavourOf(k) ? `No ${k.flavour.toLowerCase()} cake here` : TOO_SOON.includes(k.day) ? "Not baked yet" : "";
   function tier(i, k, y) {
