@@ -70,6 +70,16 @@ class ExternalCallError(Exception):
         }
 
 
+# What the host says when it drops an answer it had already started (#274). A timeout is left out: see `is_timeout`.
+_DROPPED = {"overloaded_error", "api_error", "rate_limit_error"}
+
+
+def _dropped_midway(exc: anthropic.APIStatusError) -> bool:
+    """The answer started with HTTP 200 and the error came inside it, so the status says nothing."""
+    error = exc.body.get("error") if isinstance(exc.body, dict) else None
+    return exc.status_code < 400 and isinstance(error, dict) and error.get("type") in _DROPPED
+
+
 def is_transient(exc: Exception) -> bool:
     """
     Classify an exception as worth retrying.
@@ -84,7 +94,7 @@ def is_transient(exc: Exception) -> bool:
         return True
     # Status-bearing SDK errors: retry rate limits and server-side failures.
     if isinstance(exc, anthropic.APIStatusError):
-        return exc.status_code == 429 or exc.status_code >= 500
+        return exc.status_code == 429 or exc.status_code >= 500 or _dropped_midway(exc)
     # Raw httpx (future URL fetches go through this same wrapper).
     if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
         return True

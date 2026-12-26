@@ -1,12 +1,17 @@
 """
 Offline tests for the failure-handling harness (src/harness/).
 
-No API key, no network: failures are simulated and sleeps are injected as
+No API key, no network beyond this machine: failures are simulated and sleeps are injected as
 no-ops, so these exercise the retry/budget primitives in isolation.
 """
 
 from __future__ import annotations
 
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import anthropic
 import httpx
 import pytest
 
@@ -72,6 +77,41 @@ def test_backoff_schedule_is_linear():
     with pytest.raises(ExternalCallError):
         call_with_retries(always_down, label="t", sleep=waits.append)
     assert waits == [1.0, 2.0]
+
+
+@pytest.mark.parametrize("kind, again", [
+    ("overloaded_error", True), ("api_error", True), ("rate_limit_error", True),
+    ("invalid_request_error", False), ("authentication_error", False), (None, False)])
+def test_an_answer_dropped_after_it_started_is_tried_again(kind, again):
+    """#274: the stream opens with HTTP 200 and the error arrives inside it, through the real SDK."""
+    sse = f'event: error\ndata: {{"type": "error", "error": {{"type": {json.dumps(kind)}, "message": "x"}}}}\n\n'
+    asked = []
+
+    class Host(BaseHTTPRequestHandler):
+        def do_POST(self):
+            asked.append(1)
+            self.rfile.read(int(self.headers["content-length"]))
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(sse.encode())
+
+        def log_message(self, *a):
+            pass
+    host = ThreadingHTTPServer(("127.0.0.1", 0), Host)
+    threading.Thread(target=host.serve_forever, daemon=True).start()
+    client = anthropic.Anthropic(api_key="test", base_url=f"http://127.0.0.1:{host.server_port}", max_retries=0)
+
+    def ask():
+        with client.messages.stream(model="m", max_tokens=1, messages=[{"role": "user", "content": "hi"}]) as s:
+            return s.get_final_message()
+    try:
+        with pytest.raises(ExternalCallError) as failed:
+            call_with_retries(ask, label="x", sleep=lambda _: None)
+    finally:
+        host.shutdown()
+        host.server_close()
+    assert failed.value.transient is again and len(asked) == (3 if again else 1)
 
 
 def test_transient_classification():
