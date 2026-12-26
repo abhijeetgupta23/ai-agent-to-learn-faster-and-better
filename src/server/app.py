@@ -287,11 +287,13 @@ _VISUAL_DIR = Path(__file__).resolve().parents[2] / "docs" / "visual"
 
 
 class _FreshFiles(StaticFiles):
-    """Static files a browser must check before reusing, so a deploy reaches returning visitors."""
+    """Static files a browser must check before reusing, so a deploy reaches returning visitors.
+    Fonts never change, so they are kept: re-checking them made the letters change shape on every page."""
 
-    def file_response(self, *args, **kwargs) -> Response:
-        response = super().file_response(*args, **kwargs)
-        response.headers["Cache-Control"] = "no-cache"
+    def file_response(self, full_path, *args, **kwargs) -> Response:
+        response = super().file_response(full_path, *args, **kwargs)
+        kept = str(full_path).endswith(".woff2")
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if kept else "no-cache"
         return response
 
 

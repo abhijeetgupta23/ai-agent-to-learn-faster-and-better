@@ -3,39 +3,50 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#0e1920" />
 <title>Learn Faster</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <script defer="defer" src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer="defer" src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<link rel="preload" href="fonts/fraunces-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin="">
 <style>
+  /* One look for the whole site (D-071): the evening shop. lab.html uses the same values. */
   :root {
-    --paper: #f3f5f2;
-    --paper-2: #e6ebe7;
-    --border: #d0d9d3;
-    --ink: #1a2420;
-    --ink-2: #3f4f47;
-    --muted: #55605a;
-    --board: #1f4d3a;
-    --board-d: #163a2b;
-    --board-2: #285a4a;
-    --board-line: #3a7059;
-    --on-board: #f1f6f2;
-    --on-board-muted: #b9d4c6;
-    --chalk: #f4d35e;
-    --chalk-d: #c9a227;
-    --chalk-ink: #f1f6f2;
-    --chalk-ink-2: #c3d6cc;
+    color-scheme: dark;
+    --paper: #14212a;        /* the page */
+    --paper-2: #22343f;      /* one step lighter: panels, rows */
+    --field: #0b1419;        /* where you type */
+    --border: #4a626e;
+    --ink: #f3ede1;
+    --ink-2: #c9d3d6;
+    --muted: #a9b7bd;
+    --board: #0e1920;        /* top bar, hero, tutor column, footer */
+    --board-d: #0b1419;
+    --board-2: #22343f;
+    --board-line: #4a626e;
+    --known: #1f5c47;        /* an idea you already have */
+    --on-board: #f3ede1;
+    --on-board-muted: #a9b7bd;
+    --chalk: #f3b561;        /* the lamp: what to press, where you are */
+    --chalk-d: #ffc97c;
+    --chalk-ink: #f3ede1;
+    --chalk-ink-2: #c9d3d6;
+    --on-chalk: #14212a;     /* text on lamp or cream */
     --phase-plan: #fbbf24;
-    --phase-generate: #6ee7b7; /* 5.2:1 on --board-2 (was #34d399, 4.1:1) */
+    --phase-generate: #6ee7b7;
     --phase-observe: #f9a8d4;
     --phase-adapt: #7dd3fc;
-    --accent: #1f4d3a;
-    --good: #1d7a45;
-    --good-bg: #e3f3e9;
-    --bad: #b4234f;
-    --bad-bg: #fbe6ed;
-    --tint: #e8eeea;
+    --accent: #f3b561;
+    --good: #7fddb0;
+    --good-bg: #1c3f36;
+    --bad: #ff9c86;
+    --bad-bg: #43272a;
+    --tint: #2b414d;
     --gutter: clamp(16px, 4vw, 48px);
+    --edge: max(var(--gutter), calc((100vw - 1512px) / 2 + var(--gutter))); /* every page lines up with the logo */
   }
   @font-face { font-family: "Fraunces"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/fraunces-latin-600-normal.woff2") format("woff2"); }
   @font-face { font-family: "Fraunces"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/fraunces-latin-700-normal.woff2") format("woff2"); }
@@ -57,15 +68,16 @@
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
   }
+  html { background: var(--board); } /* a short page ends in the footer's colour */
   a { color: inherit; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 16px 80px; }
+  .wrap { padding: 40px var(--edge) 80px; }
   .skip { position: absolute; left: -999px; top: 8px; background: var(--paper); color: var(--ink);
     padding: 12px 16px; z-index: 9; font-weight: 600; }
   .skip:focus { left: 16px; }
 
   /* Frame: plain board bar and a big footer */
   header { background: var(--board); color: var(--on-board); }
-  .bar-in { max-width: 1280px; margin: 0 auto; padding: 0 var(--gutter);
+  .bar-in { padding: 0 var(--edge);
     display: flex; align-items: center; gap: 8px 28px; flex-wrap: wrap; min-height: 64px; }
   .mark { margin-right: auto; padding: 11px 0;
     font: 700 22px/1 Fraunces, Georgia, serif; color: var(--chalk-ink); text-decoration: none; }
@@ -76,45 +88,50 @@
   header nav a:hover, header nav button:hover { color: var(--chalk-ink); }
   header nav button.active { color: var(--chalk-ink); text-decoration: underline;
     text-decoration-color: var(--chalk); text-decoration-thickness: 3px; text-underline-offset: 8px; }
-  body:has(.work:not([hidden])) .bar-in { max-width: none; } /* the course screen runs edge to edge */
   .session-ctl { display: flex; align-items: center; gap: 16px; }
   .session-ctl[hidden] { display: none; }
   #status { color: var(--chalk-ink-2); font-size: 14px; }
-  #change-topic { background: var(--board-2); color: var(--chalk-ink); border: 0; border-radius: 0;
+  #change-topic { white-space: nowrap; background: var(--board-2); color: var(--chalk-ink); border: 0; border-radius: 0;
     min-height: 44px; padding: 0 16px; font-size: 16px; font-weight: 600; cursor: pointer; }
   #change-topic:hover { background: var(--board-line); }
+  /* Things that arrive later have their place kept, so nothing moves when they do (D-071) */
+  main { min-height: calc(100vh - 64px); } /* the footer never jumps into view between pages */
+  .doors[hidden] { display: block !important; visibility: hidden; }
+  .doors { min-height: 82px; }
+  #results-host:has([data-wait]) { min-height: 360px; }
+  #ev-cases:empty { min-height: 432px; }
   footer { background: var(--board); color: var(--chalk-ink-2); }
-  .foot-in { max-width: 1280px; margin: 0 auto; padding: 56px var(--gutter) 40px; }
+  .foot-in { padding: 56px var(--edge) 40px; }
   .foot-name { font: 700 clamp(40px, 14.5vw, 188px)/1 Fraunces, Georgia, serif; color: var(--chalk-ink-2);
     letter-spacing: -0.02em; white-space: nowrap; }
   .foot-in p { margin: 24px 0 0; font-size: 16px; }
 
-  /* Focus: always visible; chalk on the board, green on paper */
+  /* Focus: always visible, in the lamp colour */
   button:focus-visible, a:focus-visible, input:focus-visible, .chip:focus-visible,
   summary:focus-visible, .opt:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   header :focus-visible, .hero :focus-visible, .side :focus-visible, footer :focus-visible { outline-color: var(--chalk); }
 
   /* Buttons: square and flat. One chalk button per screen. */
   button.primary {
-    background: var(--chalk); color: var(--ink); border: 0; padding: 0 28px; min-height: 52px;
+    background: var(--chalk); color: var(--on-chalk); border: 0; padding: 0 28px; min-height: 52px;
     border-radius: 0; font-size: 18px; font-weight: 700; cursor: pointer; transition: background-color .12s;
   }
   button.primary:hover { background: var(--chalk-d); }
   button.primary:disabled { opacity: .5; cursor: not-allowed; }
-  button.good { background: var(--chalk); color: var(--ink); border: 0; padding: 0 24px; min-height: 48px;
+  button.good { background: var(--chalk); color: var(--on-chalk); border: 0; padding: 0 24px; min-height: 48px;
     border-radius: 0; font-size: 18px; font-weight: 700; cursor: pointer; }
   button.good:hover { background: var(--chalk-d); }
   button.quiet { background: transparent; color: var(--ink); border: 0; padding: 0 4px; min-height: 48px;
     border-radius: 0; font-size: 18px; font-weight: 600; cursor: pointer;
     text-decoration: underline; text-decoration-color: var(--chalk-d); text-decoration-thickness: 3px; text-underline-offset: 5px; }
-  button.ghost { background: var(--paper-2); color: var(--ink); border: 0; padding: 0 18px; min-height: 44px;
+  button.ghost { background: var(--tint); color: var(--ink); border: 0; padding: 0 18px; min-height: 44px;
     border-radius: 0; font-size: 16px; font-weight: 600; cursor: pointer; }
-  input[type=text], input.txt { padding: 0 14px; min-height: 48px; border: 0; border-radius: 0;
-    font-size: 16px; background: var(--paper-2); color: var(--ink); min-width: 160px; }
+  input[type=text], input.txt { padding: 0 14px; min-height: 48px; border: 2px solid var(--ink-2); border-radius: 0;
+    font-size: 16px; background: var(--field); color: var(--ink); min-width: 160px; }
 
   /* Home: the hero is the board */
   .hero { background: var(--board); color: var(--chalk-ink); padding: 56px 0 72px; }
-  .hero-in { max-width: 1280px; margin: 0 auto; padding: 0 var(--gutter);
+  .hero-in { padding: 0 var(--edge);
     display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 48px; align-items: start; }
   .hero-h1 { font-size: clamp(34px, 5vw, 64px); line-height: 1.02; letter-spacing: -0.03em; margin: 0 0 24px; }
   .lede { font-size: 21px; line-height: 1.5; color: var(--chalk-ink-2); max-width: 36ch; margin: 0 0 32px; }
@@ -139,7 +156,7 @@
   .hero svg .edge { stroke: var(--chalk-ink-2); stroke-width: 2; fill: none; stroke-linecap: round; }
   .hero svg .edge.ok { stroke: var(--chalk-ink); }
   .hero svg .node { fill: var(--board-2); }
-  .hero svg .node.ok { fill: #2d5f4e; }
+  .hero svg .node.ok { fill: var(--known); }
   .hero svg text { font: 600 17px "Source Sans 3", system-ui, sans-serif; fill: var(--chalk-ink); text-anchor: middle; }
   .hero svg .tick { fill: var(--chalk-ink-2); font-weight: 400; font-size: 15px; }
   .hero svg .gap-ring { fill: none; stroke: var(--chalk); stroke-width: 4; stroke-linecap: round; }
@@ -158,7 +175,7 @@
 
   /* Home: sections on paper, each composed differently */
   .s { padding: 112px 0; }
-  .s-in { max-width: 1280px; margin: 0 auto; padding: 0 var(--gutter);
+  .s-in { padding: 0 var(--edge);
     display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start; }
   .s-h { font-size: clamp(30px, 3.4vw, 44px); line-height: 1.08; letter-spacing: -0.02em; margin: 0 0 12px; }
   .sub { color: var(--ink-2); margin: 0 0 32px; max-width: 60ch; }
@@ -166,15 +183,15 @@
   .pick { list-style: none; padding: 0; margin: 0 0 24px; }
   .pick a { display: block; padding: 12px 0; font-size: 19px; text-underline-offset: 5px; }
   .pick a[aria-current] { font-weight: 700; text-decoration-color: var(--chalk-d); text-decoration-thickness: 3px; }
-  button.watch-replay { background: var(--board); color: var(--chalk-ink); border: 0; border-radius: 0;
+  button.watch-replay { background: var(--chalk-ink); color: var(--on-chalk); border: 0; border-radius: 0;
     min-height: 48px; padding: 0 22px; font-size: 18px; font-weight: 700; cursor: pointer; }
-  button.watch-replay:hover { background: var(--board-2); }
+  button.watch-replay:hover { background: #fff; }
   button.watch-replay:disabled { opacity: .5; cursor: not-allowed; }
   .chat { background: var(--paper); padding: 28px; }
   .msg { max-width: 52ch; margin: 0 0 18px; }
   .msg b { display: block; font-size: 15px; color: var(--ink-2); font-weight: 600; margin-bottom: 2px; }
   .msg p { margin: 0; font-size: 19px; }
-  .why { background: var(--board); color: var(--chalk-ink); padding: 14px 16px; margin-top: 10px; font-size: 17px; }
+  .why { background: var(--tint); color: var(--chalk-ink); padding: 14px 16px; margin-top: 10px; font-size: 17px; }
   .why mark { background: none; color: var(--chalk); font-weight: 700; }
   .msg.you { margin-left: auto; background: var(--paper-2); padding: 12px 16px; width: fit-content; }
   .quiet-link { font-weight: 700; text-underline-offset: 5px; text-decoration-color: var(--chalk-d); text-decoration-thickness: 3px; }
@@ -182,15 +199,13 @@
   .res th { text-align: left; font-weight: 600; color: var(--ink-2); padding: 0 12px 10px 12px; }
   .res td { padding: 14px 12px; vertical-align: top; }
   .res tr:nth-child(even) td { background: var(--paper-2); }
-  .res .pass { font-weight: 700; color: var(--board); }
+  .res .pass { font-weight: 700; color: var(--good); }
   .res .fail { font-weight: 700; color: var(--bad); }
   .res-note { margin: 0; color: var(--ink-2); }
 
-  /* Lesson: paper on the left, the board beside it */
+  /* Lesson on the left, the tutor's column beside it */
   .split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); align-items: stretch;
     min-height: calc(100vh - 64px); }
-  /* On a wide screen both columns keep to the header's edges. */
-  .split { --edge: max(var(--gutter), calc((100vw - 1280px) / 2 + var(--gutter))); }
   .main-col { min-width: 0; padding: 56px var(--gutter) 96px var(--edge); }
   #feed { max-width: 760px; }
   .lesson { background: var(--paper); color: var(--ink); font-size: 18px; line-height: 1.55; max-width: 760px;
@@ -209,17 +224,18 @@
   .body pre code { padding: 0; font-size: 15px; line-height: 1.5; }
   /* Format switch + drawn sketch (#154) */
   .fmt-switch { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
-  .fmt-pill { min-height: 44px; padding: 0 18px; border: 2px solid var(--board); border-radius: 0; background: transparent;
-    color: var(--board); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .fmt-pill { min-height: 44px; padding: 0 18px; border: 2px solid var(--ink-2); border-radius: 0; background: transparent;
+    color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
   .fmt-pill:hover { background: var(--paper-2); }
-  .fmt-pill:focus-visible { outline: 3px solid var(--board); outline-offset: 2px; }
-  .fmt-pill[aria-pressed="true"] { background: var(--board); color: var(--on-board); }
+  .fmt-pill:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .fmt-pill[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-chalk); }
   .fmt-pill[hidden] { display: none; }
-  .sketch { margin: 0 0 20px; background: #fff; padding: 12px 16px 14px; }
+  .sketch { margin: 0 0 20px; background: var(--paper-2); padding: 12px 16px 14px; }
   .sketch svg { display: block; max-width: 100%; height: auto; }
-  .sketch .sk-box { fill: var(--tint); stroke: var(--board); stroke-width: 1.5; }
+  .sketch .sk-box { fill: var(--paper); stroke: var(--ink-2); stroke-width: 1.5; }
   .sketch .sk-node { font-size: 16px; font-weight: 600; fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
-  .sketch .sk-edge { stroke: var(--board); stroke-width: 1.5; fill: none; }
+  .sketch .sk-edge { stroke: var(--ink-2); stroke-width: 1.5; fill: none; }
+  .sketch .sk-gap { fill: var(--paper-2); }
   .sketch .sk-verb { font-size: 14px; fill: var(--ink-2); text-anchor: middle; dominant-baseline: central; }
   .sketch figcaption { font-size: 15px; color: var(--ink-2); margin-top: 8px; }
   .tt-card { display: flex; flex-direction: column; }
@@ -229,14 +245,14 @@
   .tt-card > .respond { order: 3; }
   .fmt-text .tt-card > .sketch-wrap, .fmt-text .tt-card > .lesson-chart { order: 2; }
   .fmt-text .tt-card > .body { order: 1; }
-  .sketch-fold > summary { cursor: pointer; font-weight: 600; color: var(--board); min-height: 44px; display: flex; align-items: center; }
+  .sketch-fold > summary { cursor: pointer; font-weight: 600; color: var(--ink); min-height: 44px; display: flex; align-items: center; }
   .sketch-fold[open] > summary { display: none; }
   .fmt-picture .tt-card .body p { font-size: 17px; }
   .lesson-chart { margin: 16px 0 6px; }
-  .lesson-chart img { width: 100%; max-width: 560px; display: block; border-radius: 0; background: var(--paper); }
+  .lesson-chart img { width: 100%; max-width: 560px; display: block; border-radius: 0; background: #f3ede1; } /* a chart image has dark words */
   .lesson-chart figcaption { font-size: 14px; color: var(--ink-2); margin-top: 5px; font-style: italic; }
   .takeaways { margin-top: 24px; background: var(--paper-2); padding: 18px 22px; }
-  .tk-h { font-weight: 700; margin: 0 0 8px; color: var(--board); }
+  .tk-h { font-weight: 700; margin: 0 0 8px; }
   .takeaways li { margin-bottom: 6px; }
   .turn { margin: 0 0 22px; max-width: 62ch; }
   .turn .who { display: block; font-size: 15px; color: var(--ink-2); font-weight: 600; margin-bottom: 2px; }
@@ -297,33 +313,37 @@
   .jstep.active .jstate { display: none; }
   .jstep.done .jstate::before { content: "\2713  "; color: var(--good); font-weight: 700; }
 
-  .warmup { margin-top: 14px; padding: 14px; background: var(--paper-2); border-radius: 8px; }
+  .warmup { margin-top: 14px; padding: 14px; background: var(--paper-2); }
   .warmup label { display: block; font-size: 17px; color: var(--ink); margin-bottom: 8px; }
   #warmup-guess { display: block; box-sizing: border-box; width: 100%; max-width: 100%; min-height: 44px;
-    padding: 10px 12px; font: inherit; font-size: 16px; color: var(--ink); background: var(--paper);
-    border: 2px solid var(--border); border-radius: 8px; resize: vertical; }
+    padding: 10px 12px; font: inherit; font-size: 16px; color: var(--ink); background: var(--field);
+    border: 2px solid var(--ink-2); border-radius: 0; resize: vertical; }
   .stopped p { margin: 0 0 20px; }
   .main-col:has(.stopped) + .side > * { display: none; } /* no lesson, so nothing to explain */
-  #feed > .lesson:first-child { scroll-margin-top: 240px; } /* the first lesson opens at the top, header in view */
+  #feed > .lesson:first-child { scroll-margin-top: 480px; } /* the first lesson opens at the top, header in view */
   .stopped .btns, .replay-end .btns { display: flex; flex-wrap: wrap; gap: 8px 20px; }
   .replay-end { padding: 20px; margin: 24px 0 0; background: var(--paper-2); }
   .replay-end p { margin: 0 0 14px; font-weight: 600; }
   .your-guess { margin: 0 0 14px; padding: 8px 12px; font-size: 16px; color: var(--ink-2);
-    background: var(--paper-2); border-left: 3px solid var(--accent); border-radius: 4px;
+    background: var(--paper-2); border-left: 3px solid var(--accent);
     overflow-wrap: anywhere; white-space: pre-wrap; }
 
   /* The board column: map, why, plan, details */
   .side { background: var(--board); color: var(--chalk-ink); padding: 32px var(--edge) 32px var(--gutter); }
   .board-col { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto;
     scrollbar-width: thin; scrollbar-color: var(--board-line) transparent; }
-  .board-map { width: 100%; max-width: 300px; height: auto; display: block; margin: 0 auto 20px; }
+  .map-slot { display: grid; width: 100%; max-width: 300px; aspect-ratio: 360 / 344; margin: 0 auto 20px; }
+  .map-slot svg { grid-area: 1 / 1; width: 100%; height: 100%; display: block; min-height: 0; }
+  .map-wait circle { fill: var(--board-2); } .map-wait path { stroke: var(--board-2); stroke-width: 2; }
+  .board-map:not([hidden]) + .map-wait { display: none; }
   .board-map .gedge { stroke: var(--chalk-ink-2); stroke-width: 2; fill: none; }
   .board-map .gnode circle { fill: var(--board-2); }
-  .board-map .gnode.known circle { fill: #2d5f4e; }
+  .board-map .gnode.known circle { fill: var(--known); }
   .board-map text { font: 600 14px "Source Sans 3", system-ui, sans-serif; fill: var(--chalk-ink); text-anchor: middle; }
   .board-map .gtarget { fill: none; stroke: var(--chalk); stroke-width: 3.5; }
   .why-box h2 { font-size: 24px; line-height: 1.15; margin: 0 0 12px; }
-  .why-box p { color: var(--chalk-ink-2); font-size: 17px; margin: 0 0 20px; }
+  .why-box p { color: var(--chalk-ink-2); font-size: 17px; margin: 0 0 20px; min-height: 4.65em; }
+  #plan-host { display: flow-root; min-height: 184px; } #plan-host[hidden] { display: block !important; visibility: hidden; }
   .plan { list-style: none; margin: 0 0 20px; padding: 0; }
   .plan li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 14px; font-size: 17px; color: var(--chalk-ink-2); }
   .plan li.done { color: var(--on-board-muted); }
@@ -346,8 +366,8 @@
   .fnode text { fill: var(--on-board-muted); font-size: 12px; }
   .fnode.active rect { stroke: var(--chalk); animation: fpulse 1.2s ease-in-out infinite; }
   .fnode.active text { fill: var(--on-board); font-weight: 700; }
-  .fnode.done rect { stroke: #2ea043; }
-  .fnode.done text { fill: #7ee2a8; }
+  .fnode.done rect { stroke: var(--good); }
+  .fnode.done text { fill: var(--good); }
   @keyframes fpulse { 50% { stroke-opacity: .35; stroke-width: 3; } }
 
   /* The trace: receipts for each decision */
@@ -400,7 +420,7 @@
   }
 
   /* Evals view */
-  .ev-hero { margin: 6px 4px 18px; }
+  .ev-hero { margin: 0 0 18px; }
   .ev-hero h2 { font-size: 22px; margin: 0 0 4px; }
   .ev-hero .big-pass { display: inline-flex; align-items: baseline; gap: 8px; }
   .ev-hero .pct { font-size: 30px; font-weight: 800; color: var(--good); }
@@ -430,7 +450,7 @@
   .ev-scn { font-weight: 600; font-size: 15px; flex: 1; min-width: 200px; }
   .ev-mini { font-size: 12px; color: var(--muted); }
   .ev-hint { font-size: 12px; color: var(--muted); }
-  .jscore { font-size: 14px; font-weight: 700; color: var(--board); background: var(--tint); border-radius: 0; padding: 2px 9px; }
+  .jscore { font-size: 14px; font-weight: 700; color: var(--ink); background: var(--tint); border-radius: 0; padding: 2px 9px; }
   [hidden] { display: none !important; }
 
   /* Tablet: one column everywhere */
@@ -467,7 +487,7 @@
   #checkin-question { font-size: 22px; line-height: 1.45; margin: 0 0 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
   #checkin-form label, #placement-form label { display: block; font-weight: 700; margin: 0 0 6px; }
   #checkin-answer, #placement-form textarea { display: block; width: 100%; min-height: 168px; resize: vertical; margin: 0 0 16px; padding: 12px;
-    border: 2px solid var(--on-board-muted); border-radius: 0; background: #fff; color: var(--ink);
+    border: 2px solid var(--on-board-muted); border-radius: 0; background: var(--field); color: var(--ink);
     font: 18px/1.45 "Source Sans 3", system-ui, sans-serif; }
   /* light, not chalk: #start stays the one chalk-filled button on the page */
   #checkin-send, #checkin-back, #placement-send { background: var(--chalk-ink); color: var(--board-d); border: 0; border-radius: 0;
@@ -492,15 +512,9 @@
   #placement-send { min-height: 52px; }
   #placement-skip:disabled { cursor: not-allowed; color: var(--on-board-muted); }
   #placement-line { margin: 0 0 16px; padding: 12px; background: var(--paper-2); font-weight: 600; }
-  /* The course screen in the evening look (D-054): the page's own names, darker values */
-  .work { --paper: #14212a; --paper-2: #22343f; --ink: #f3ede1; --ink-2: #c9d3d6; --muted: #a9b7bd; --field: #0b1419; --on-chalk: #14212a;
-    --board: #0e1920; --board-d: #0b1419; --board-2: #22343f; --board-line: #4a626e; --on-board: #f3ede1; --on-board-muted: #a9b7bd;
-    --chalk: #e8b35a; --chalk-d: #f0c67f; --chalk-ink: #f3ede1; --chalk-ink-2: #c9d3d6; --accent: #e8b35a; --good: #7fddb0;
-    --bad: #ff9c86; --bad-bg: #43272a; --tint: #2b414d; background: var(--paper); color: var(--ink); color-scheme: dark; }
-  body:has(.work:not([hidden])) header, body:has(.work:not([hidden])) #change-topic { background: #0e1920; } /* the header joins the evening */
   .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 492px); min-height: 70vh; }
   .work[hidden] { display: none; }
-  .work-main { padding: 24px var(--gutter) 56px; min-width: 0; }
+  .work-main { padding: 24px var(--gutter) 56px var(--edge); min-width: 0; }
   .work-h { font-size: clamp(28px, 4vw, 36px); line-height: 1.1; margin: 0 0 16px; }
   .brief { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 24px; }
   .brief-cell { background: var(--paper-2); padding: 12px; font-size: 17px; line-height: 1.4; }
@@ -556,7 +570,7 @@
   .run-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   .run-chart p.run-caption { margin-top: 12px; font-size: 15px; }
   .run-caption .run-dot { margin: 0 4px 0 8px; }
-  .work-side { background: var(--board); color: var(--chalk-ink); padding: 24px var(--gutter); min-width: 0; }
+  .work-side { background: var(--board); color: var(--chalk-ink); padding: 24px var(--edge) 24px var(--gutter); min-width: 0; }
   .work-side h2 { font-size: 24px; margin: 0 0 12px; }
   #tutor-turns { list-style: none; margin: 0; padding: 0; }
   #tutor-turns li { border-left: 3px solid var(--on-board-muted); padding: 0 0 0 12px; margin: 0 0 14px; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -693,10 +707,11 @@
     .steps li { display: flex; align-items: center; gap: 14px; }
     .steps svg { flex: none; }
     .hero-in, .s-in, .split { grid-template-columns: 1fr; }
-    .bar-in { padding-top: 12px; gap: 0 20px; }
-    .mark { width: 100%; margin-right: 0; padding: 0 0 4px; }
-    header nav { gap: 20px; }
-    .session-ctl { width: 100%; padding-bottom: 8px; }
+    .bar-in { gap: 0 16px; min-height: 56px; }
+    .mark, header nav { min-height: 56px; display: flex; align-items: center; } /* same spot with or without the lesson row below */
+    header nav { gap: 16px; }
+    #nav-replays { display: none; } /* one row; the recorded lessons are further down home */
+    .session-ctl { order: 1; width: 100%; justify-content: space-between; padding-bottom: 8px; }
     .lede { font-size: 19px; }
     .chips { gap: 4px 8px; }
     .chip { font-size: 17px; padding: 0 10px; }
@@ -709,9 +724,9 @@
     .check { padding: 20px; }
     .turn.you { margin-left: 24px; }
     .side, .board-col { display: contents; }
-    .board-map { display: none; }
+    .map-slot, #plan-host[hidden] { display: none !important; } #plan-host { min-height: 0; }
     .why-box { order: -1; background: var(--board); color: var(--chalk-ink); padding: 24px var(--gutter); }
-    .why-box p { margin: 0; }
+    .why-box p { margin: 0; min-height: 4.65em; }
     .plan { background: var(--board); margin: 0; padding: 16px var(--gutter); }
     details.how { margin: 0 var(--gutter) 48px; }
     .btns { flex-direction: column; align-items: stretch; }
@@ -727,15 +742,15 @@
 <header>
   <div class="bar-in">
     <a class="mark" href="#main" onclick="goHome(); return false">Learn Faster</a>
-    <nav aria-label="Main">
-      <button id="nav-learn" class="active" onclick="showView('learn')">Learn</button>
-      <a id="nav-replays" href="#replays" onclick="showView('learn')">Watch a lesson</a>
-      <button id="nav-evals" onclick="showView('evals')">How we test it</button>
-    </nav>
     <div class="session-ctl" id="session-ctl" hidden="">
       <span id="status" aria-live="polite">ready</span>
       <button id="change-topic" type="button" onclick="resetToSetup()">change topic</button>
     </div>
+    <nav aria-label="Main">
+      <button id="nav-learn" class="active" onclick="showView('learn')">Learn</button>
+      <a id="nav-replays" href="#replays" onclick="toReplays()">Watch a lesson</a>
+      <button id="nav-evals" onclick="showView('evals')">How we test it</button>
+    </nav>
   </div>
 </header>
 
@@ -752,7 +767,16 @@
       <p class="lede">Pick a subject and the tutor finds the one idea holding the rest up, then teaches that.</p>
       <button class="resume" id="resume" type="button" onclick="resumeLesson()" hidden="">Back to your lesson</button>
       <p class="field-q" id="pick-q">What do you want to learn?</p>
-      <div class="chips" id="domain-chips" role="group" aria-labelledby="pick-q"></div>
+      <div class="chips" id="domain-chips" role="group" aria-labelledby="pick-q">
+        <button type="button" class="chip" data-domain="ai" aria-pressed="true">AI and LLMs<span class="idea-count">13 ideas</span></button>
+        <button type="button" class="chip" data-domain="cognitive_biases" aria-pressed="false">Cognitive biases<span class="idea-count">7 ideas</span></button>
+        <button type="button" class="chip" data-domain="psychology" aria-pressed="false">Psychology<span class="idea-count">7 ideas</span></button>
+        <button type="button" class="chip" data-domain="persuasion" aria-pressed="false">Persuasion<span class="idea-count">8 ideas</span></button>
+        <button type="button" class="chip" data-domain="game_theory" aria-pressed="false">Game theory<span class="idea-count">7 ideas</span></button>
+        <button type="button" class="chip" data-domain="microeconomics" aria-pressed="false">Microeconomics<span class="idea-count">7 ideas</span></button>
+        <button type="button" class="chip" data-domain="mathematics" aria-pressed="false">Mathematics<span class="idea-count">8 ideas</span></button>
+        <button type="button" class="chip" data-domain="ethics" aria-pressed="false">Ethics<span class="idea-count">7 ideas</span></button>
+      </div>
       <div class="row">
         <input type="hidden" id="domain" value="ai" />
         <button class="primary" id="start" onclick="startSession()">Start learning</button>
@@ -848,7 +872,7 @@
       <p class="sub">Three separate AI judges grade each decision against learning-science rules. Six test learners, last run in June 2026.</p>
       <a class="quiet-link" href="#evals" onclick="showView('evals'); return false">See the full results</a>
     </div>
-    <div id="results-host"><p class="res-note">Loading the results.</p></div>
+    <div id="results-host"><p class="res-note" data-wait="">Loading the results.</p></div>
   </div>
 </section>
 
@@ -861,7 +885,10 @@
   </div>
   <aside class="side" aria-label="Where you are">
     <div class="board-col">
-      <svg class="board-map" id="board-map" viewBox="0 0 360 196" role="img" aria-label="Your map" hidden=""></svg>
+      <div class="map-slot">
+        <svg class="board-map" id="board-map" viewBox="0 0 360 196" role="img" aria-label="Your map" hidden=""></svg>
+        <svg class="map-wait" viewBox="0 0 360 344" aria-hidden="true"><path d="M180 52V288"/><circle cx="180" cy="52" r="48"/><circle cx="180" cy="172" r="48"/><circle cx="180" cy="288" r="48"/></svg>
+      </div>
       <div class="why-box">
         <h2>Why this lesson</h2>
         <p id="why-text">The tutor is working out what you need first.</p>
@@ -1317,21 +1344,14 @@ function renderEvals(d) {
   });
 }
 
+// The chips are in the page itself, so they never arrive late and push "Start learning" down.
 (function initChips() {
-  const wrap = document.getElementById("domain-chips");
-  DOMAINS.forEach((d, i) => {
-    const el = document.createElement("button");
-    el.className = "chip";
-    el.type = "button";
-    el.setAttribute("aria-pressed", i === 0 ? "true" : "false");
-    el.innerHTML = esc(d.label) + `<span class="idea-count">${d.ideas} ideas</span>`;
-    el.dataset.domain = d.id;
+  document.querySelectorAll("#domain-chips .chip").forEach(el => {
     el.onclick = () => {
       document.querySelectorAll("#domain-chips .chip").forEach(c => c.setAttribute("aria-pressed", "false"));
       el.setAttribute("aria-pressed", "true");
-      document.getElementById("domain").value = d.id;
+      document.getElementById("domain").value = el.dataset.domain;
     };
-    wrap.appendChild(el);
   });
 })();
 
@@ -1406,6 +1426,10 @@ function goHome() {
   showView("learn");
   resetToSetup(true);
 }
+// The recorded lessons are on home, so the link leaves an open lesson the way the logo does.
+function toReplays() {
+  if (document.getElementById("home").style.display === "none") goHome(); else showView("learn");
+}
 function resumeLesson() {
   const course = savedCourse();
   if (course) restoreCourse(course); else restoreSession();
@@ -1443,7 +1467,6 @@ function resetToSetup(keepSaved = false) {
   document.getElementById("split").hidden = true;
   document.getElementById("home").style.display = "";
   document.getElementById("session-ctl").hidden = true;
-  document.getElementById("nav-replays").hidden = false; // the replay section is on home again
   setStatus("");
   document.getElementById("start").disabled = false;
   setFeaturedEnabled(true);
@@ -2023,7 +2046,7 @@ function diagramSvg(d, availW) {
     // Nothing free: keep the narrowest label at the middle, pulled back inside the sketch.
     at = at || { x: Math.min(Math.max(mid.x, tw / 2), vw - tw / 2), y: Math.min(Math.max(mid.y, th / 2), vh - th / 2) };
     placed.push({ x: at.x, y: at.y, w: tw, h: th });
-    verbs += `<rect x="${at.x - tw / 2}" y="${at.y - th / 2}" width="${tw}" height="${th}" fill="#fff"/>` +
+    verbs += `<rect x="${at.x - tw / 2}" y="${at.y - th / 2}" width="${tw}" height="${th}" class="sk-gap"/>` +
       `<text class="sk-verb" x="${at.x}" y="${at.y - (ls.length - 1) * 8.5}">` +
       ls.map((l, i) => `<tspan x="${at.x}" dy="${i ? 17 : 0}">${esc(l)}</tspan>`).join("") + `</text>`;
   });
@@ -2146,7 +2169,7 @@ function renderLesson(a, step) {
   renderMath(card);
   const stay = playMeetsLesson(card);
   if (!stay && currentFormat === "listen" && haveVoice()) speakCard(card); // mid-game it waits for "Read the lesson"
-  if (!stay) (firstSaid || playing?.box || card).scrollIntoView({ behavior: "smooth", block: "start" });
+  if (!stay) (firstSaid || playing?.box || card).scrollIntoView({ block: "start" }); // at its first line, without a ride
 }
 
 // ---- playable quiz: click options, get graded, then continue ----
@@ -2229,8 +2252,7 @@ function addRespond(card, step, artifact) {
       <button class="good" onclick="respondWith(this, true)">I’ve got it</button>
       <button class="quiet" onclick="respondWith(this, false)">I’m stuck, explain it differently</button>
     </div>`;
-  card.appendChild(r);
-  if (!midGame()) r.scrollIntoView({ behavior: "smooth", block: "end" });
+  card.appendChild(r); // the page stays where it is: the learner reads from the top down to this
 }
 // After a failed turn, put the answer buttons back on the last lesson card so the learner can retry.
 function restoreRespond() {
@@ -2382,7 +2404,6 @@ function startSession() {
   // Swap the home for the lesson area; the header shows status and "change topic".
   document.getElementById("home").style.display = "none";
   document.getElementById("session-ctl").hidden = false;
-  document.getElementById("nav-replays").hidden = true; // its target (#replays, on home) is hidden during a session
   document.getElementById("why-text").textContent = WHY_DEFAULT;
   document.getElementById("plan-host").hidden = true;
   ["split", "feed"].forEach(id => { document.getElementById(id).hidden = false; });
@@ -2552,6 +2573,7 @@ function dispatch(event, p) {
     applyFormat(currentFormat);
     if (currentFormat === "listen" && haveVoice()) speakCard(card); // a saved Listen choice reads each new card
     addRespond(card, lastStep, null); // the learner can answer again
+    if (!midGame()) card.scrollIntoView({ behavior: "smooth", block: "nearest" }); // the answer to what they just pressed
     return;
   }
   if (event === "effects") {
@@ -2746,7 +2768,6 @@ async function restoreSession() {
     } catch (e) {}
     document.getElementById("home").style.display = "none";
     document.getElementById("session-ctl").hidden = false;
-    document.getElementById("nav-replays").hidden = true;
     document.getElementById("plan-host").hidden = true;
     ["split", "feed"].forEach(el => { document.getElementById(el).hidden = false; });
     if (saved.format_choice) dispatch("profile", { format_choice: saved.format_choice });
@@ -3288,7 +3309,6 @@ function enterCourseScreen(i) {
   document.getElementById("home").style.display = "none";
   document.getElementById("work").hidden = false;
   document.getElementById("session-ctl").hidden = false;
-  document.getElementById("nav-replays").hidden = true;
   setStatus("Your turn");
   showMilestone(i);
   window.scrollTo(0, 0);
@@ -3344,7 +3364,6 @@ async function placementReply(courseId, what, body) {
 }
 function showPlacement(title) {
   document.getElementById("home").style.display = "none";
-  document.getElementById("nav-replays").hidden = true;
   document.getElementById("placement-title").textContent = title;
   document.getElementById("placement").hidden = false;
   window.scrollTo(0, 0);
@@ -3359,7 +3378,6 @@ function leavePlacement() {
   restoreGen++; // replies still on their way are dropped
   hidePlacement();
   leaveCourse();
-  document.getElementById("nav-replays").hidden = false;
   document.querySelectorAll(".course-door").forEach(b => { b.disabled = false; });
   window.scrollTo(0, 0);
 }
@@ -3628,7 +3646,6 @@ function hideCheckin() {
 function leaveCheckin() {
   hideCheckin();
   byId("home").style.display = "";
-  byId("nav-replays").hidden = false;
   window.scrollTo(0, 0);
 }
 function openCheckin(piece) {
@@ -3636,7 +3653,6 @@ function openCheckin(piece) {
   if (checkin !== piece) byId("checkin-answer").value = ""; // the same card keeps the typed answer
   checkin = piece;
   byId("home").style.display = "none";
-  byId("nav-replays").hidden = true;
   byId("checkin").hidden = false;
   byId("checkin-title").textContent = piece.title;
   byId("checkin-result").hidden = true;
@@ -3727,6 +3743,7 @@ byId("checkin-home").addEventListener("click", leaveCheckin);
 byId("checkin-back").addEventListener("click", backToPiece);
 loadCheckins();
 
+if (location.hash === "#evals") showView("evals"); // the robot page links here
 // The home shows the same results the eval view does.
 getEvals().then(renderHomeResults).catch(showResultsFailure);
 </script>

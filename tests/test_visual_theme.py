@@ -150,26 +150,26 @@ def _uses_var(value, var_name):
     return f"var({var_name})" in value
 
 
-def test_header_and_footer_use_chalkboard_green():
+def test_header_and_footer_use_the_board_colour():
     board, _ = BOARD()
     for sel in ("header", "footer"):
         assert _uses_var(_bg(sel), board) or _resolve(_bg(sel)) == BOARD()[1], sel
 
 
-def test_page_and_lesson_use_light_paper():
+def test_page_and_lesson_use_the_evening_ground():  # D-071 replaces the light paper of D-002
     for sel in ("body", ".lesson"):
         h = _resolve(_bg(sel))
         assert h, f"{sel} background not a plain colour/var"
-        assert _lum(h) > 0.7, f"{sel} background not light: {h}"
+        assert _lum(h) < 0.05, f"{sel} background not dark: {h}"
 
 
-# ---------- reading is dark on light ----------
-def test_lesson_text_is_dark_on_light_at_7_to_1():
+# ---------- reading is light on dark ----------
+def test_lesson_text_is_light_on_dark_at_7_to_1():
     for sel in (".lesson", ".body"):
         fg = _prop(sel, "color") or _prop(".lesson", "color") or _prop("body", "color")
         fg = _resolve(fg)
         bg = _resolve(_bg(".lesson"))
-        assert _lum(bg) > _lum(fg), sel
+        assert _lum(bg) < _lum(fg), sel
         assert _ratio(fg, bg) >= 7, (sel, _ratio(fg, bg))
 
 
@@ -293,8 +293,4 @@ def test_eval_tab_has_no_separate_colour_scheme():
 
 def test_only_one_root_palette_no_redefinition_elsewhere():
     outside = re.sub(r":root\s*\{[^}]*\}", "", CSS_NC)
-    # The course screen's evening look (D-054, #232) is the one other palette, set once on .work.
-    evening = re.findall(r"(?m)^\s*\.work\s*\{[^}]*--paper:[^}]*\}", outside)
-    assert len(evening) == 1
-    outside = outside.replace(evening[0], "")
     assert not re.search(r"(^|[;{\s])--(bg|ink|paper|board|chalk|muted)[\w-]*\s*:", outside)

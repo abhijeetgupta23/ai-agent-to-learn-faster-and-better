@@ -20,7 +20,7 @@ How to use it:
 - why: four outfits made the app feel inconsistent, and the main one was the generic purple of AI-made apps.
 
 ## D-002 · Board + paper
-- date: 2026-10-20 · status: active · source: owner (#65)
+- date: 2026-10-20 · status: replaced by D-071 · source: owner (#65)
 - replaces: —
 - affects: `--board` (header, tutor's brain), `--bg` / `--paper` (page, lessons)
 - why: chalkboard green gives the classroom identity; lessons sit on light paper because dark-on-light text is read more accurately (Piepenbrock, Mayr & Buchner). The green is the brand, not a learning claim: evidence that a specific hue helps learning is weak.
@@ -32,7 +32,7 @@ How to use it:
 - why: pointing at the essential part helps memory when used sparingly (signaling meta-analyses: Schneider et al. 2018, Richter et al. 2016). Large yellow areas would dilute it.
 
 ## D-004 · Cool paper, not warm cream
-- date: 2026-10-20 · status: active · source: owner (#65)
+- date: 2026-10-20 · status: replaced by D-071 · source: owner (#65)
 - replaces: warm cream `--bg: #f3eee0` (first paint in `25fa5ef`)
 - affects: `--bg`, `--paper`, `--border`, `--tint`
 - why: warm cream is one of the common looks of AI-made pages (frontend-design skill). A cool, slightly green-grey paper (`#f3f5f2`) matches the board.
@@ -468,3 +468,9 @@ How to use it:
 - replaces: nothing
 - affects: `src/course_graph.py`, `src/agent/lab_tutor.py`, `src/tools/generate.py`, `src/agent/teacher.py`, `src/server/admin.py`, `src/server/admin.html`
 - why: In plain words: the map of what people usually get wrong is what makes the tutor aim well, and this code is public. So the owner adds the map on the private panel, the server keeps it, and the tutor reads one room's part. Any other lesson gets the one topic that is about the same thing, or nothing: a wrong topic does more harm than none. A check stops any reply that copies it. It cannot stop a reply that says the same thing in other words: teaching is doing that.
+
+## D-071 · One evening look on every page, and nothing moves unless you moved it
+- date: 2026-12-26 · status: active · source: owner ("Notice how the webpage changes on click"; look C, 25 December), story #296
+- replaces: D-002 and D-004 (green board, light paper); the separate palette D-054 gave the course screen, which is now everyone's
+- affects: `docs/visual/index.html`, `docs/visual/lab.html`, `docs/visual/note.html`, font caching in `src/server/app.py`
+- why: In plain words: filmed frame by frame, one click changed the colours, the logo's place, the menu's place and sometimes how far the page was scrolled. So the site felt like several sites. Now there is one palette in `:root` and one top bar: same height, same edges (`--edge`), menu links that never come and go. The changing status text sits to the left of the menu, so it cannot push it. Anything that arrives later has its place kept, and a new lesson opens at its first line. Fonts are kept by the browser, because re-checking them on every page made the letters change shape. Lamp yellow still marks only what to press and where you are (D-003). On a phone the bar is one row, so "Watch a lesson" is reached by scrolling home.

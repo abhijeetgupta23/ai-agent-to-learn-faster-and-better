@@ -240,8 +240,8 @@ def test_idea_count_matches_the_number_of_concepts_in_the_domain():
 
 
 def test_subject_button_shows_its_count_as_ideas_and_phone_hides_it():
-    body = HTML.split("(function initChips()")[1].split("})();")[0]
-    assert re.search(r"\bideas?\b", body), "initChips must print the count with the word 'ideas'"
+    body = "".join(re.findall(r'<button type="button" class="chip".*?</button>', HTML))  # in the page since D-071
+    assert re.search(r"\bideas?\b", body), "each subject must print its count with the word 'ideas'"
     classes = set(re.findall(r"""(?:className\s*=|classList\.add\()\s*["']([\w -]+)["']""", body)) - {"chip"}
     classes |= {c for chunk in re.findall(r"""class=["']([\w -]+)["']""", body) for c in chunk.split()}
     classes.discard("chip")
@@ -358,7 +358,8 @@ def test_header_links_are_44px_tall_and_visible_at_390px():
     nav = [d for d in links if d.attrs.get("id") in ("nav-learn", "nav-evals") or "watch a lesson" in _text(d).lower()]
     assert len(nav) == 3
     rules = _phone_effective_rules()
-    for el in nav:
+    # On a phone the bar is one row (D-071): the recorded lessons are reached by scrolling home.
+    for el in [d for d in nav if d.attrs.get("id") != "nav-replays"]:
         p = _props_of(el, rules)
         assert p.get("display") != "none", _text(el)
         h = max(_px_values(p.get("min-height", "")) + _px_values(p.get("height", "")) or [0])
@@ -377,11 +378,11 @@ def _replay_section():
     return _section_with_heading("watch it teach alice")
 
 
-def test_replay_section_follows_the_hero_on_a_darker_paper_step():
+def test_replay_section_follows_the_hero_on_a_tone_step():
     _h, sec = _replay_section()
     assert _order(sec) > _order(_start())
     p = _props_of(sec)
-    assert "var(--paper-2)" in _bg(p).replace(" ", ""), "replay field must use the one-step-darker --paper-2"
+    assert "var(--paper-2)" in _bg(p).replace(" ", ""), "replay field must use the one-step-lighter --paper-2"
     assert sec.attrs.get("id"), "the section needs an id for the 'Watch a lesson' link"
 
 
@@ -405,13 +406,13 @@ def test_three_replay_links_choose_an_excerpt_and_a_separate_control_starts_it()
     assert watch.tag == "button"
 
 
-def test_replay_excerpt_has_learner_tutor_and_a_board_coloured_why_line():
+def test_replay_excerpt_has_learner_tutor_and_a_why_line_on_its_own_tone():
     _h, sec = _replay_section()
     texts = [_text(e) for e in sec.descendants()]
     why = [e for e in sec.descendants() if _text(e).startswith("Why:") and not any(
         _text(c).startswith("Why:") for c in e.children)]
     assert why, "excerpt needs a 'Why:' line"
-    assert _uses_board(_bg(_props_of(why[0]))), "the Why line sits on the board colour"
+    assert "var(--tint)" in _bg(_props_of(why[0])), "the Why line sits on a lighter tone than the chat"
     assert any(t == "Tutor" for t in texts), "excerpt labels the tutor"
     assert len(re.findall(r"\bwhy\s*:", HTML, re.I)) >= 3, "one excerpt per replay (3)"
 
@@ -750,12 +751,12 @@ def test_no_new_third_party_requests():
 
 
 # ---------- colour ----------
-def test_paper_2_is_a_slightly_darker_tone_step_than_paper():
+def test_paper_2_is_a_slightly_lighter_tone_step_than_paper():
     v = _root_vars()
     assert "--paper-2" in v, "add the --paper-2 tone-step token"
     paper = _resolve(v["--paper"])
     p2 = _resolve(v["--paper-2"])
-    assert p2 != paper and _lum(p2) < _lum(paper)
+    assert p2 != paper and _lum(p2) > _lum(paper)
     assert _ratio(paper, p2) < 1.3, "a step in tone, not a different colour"
 
 
@@ -763,10 +764,9 @@ def test_every_text_background_pair_is_at_least_4_5_to_1():
     v = _root_vars()
     pairs = [
         ("--ink", "--paper"), ("--ink", "--paper-2"),
-        ("--board", "--paper-2"), ("--board", "--paper"),
         ("--chalk-ink", "--board"), ("--chalk-ink-2", "--board"),
         ("--chalk-ink", "--board-2"), ("--chalk-ink-2", "--board-2"),
-        ("--chalk", "--board"), ("--ink", "--chalk"),
+        ("--chalk", "--board"), ("--on-chalk", "--chalk"), ("--on-chalk", "--chalk-ink"),
     ]
     for a, b in pairs:
         assert a in v and b in v, f"missing token {a if a not in v else b}"
