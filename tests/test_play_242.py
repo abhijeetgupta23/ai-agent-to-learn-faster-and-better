@@ -155,6 +155,32 @@ def test_a_state_the_page_cannot_draw_is_refused(stage, state):
         PlayBeat.model_validate(beat(stage, state, next(r for s, _, r in GOOD if s is stage)))
 
 
+LIMITED = {**LEVELS, "start": [0, 0], "limit": {"at": 4, "name": "Window"}}
+
+
+def test_a_bar_over_its_limit_looks_different_with_the_words_hidden():
+    """Tenth live run, #266: a document "over the limit" was drawn as a bar well inside its frame."""
+    PlayBeat.model_validate(beat(LIMITED, [6, 0], [3, 3]))
+    under, at, over = play_js(f"[[3, 3], [4, 0], [6, 0]].map(to => Stages.draw({json.dumps(LIMITED)}, [0, 0], to, 1, {{ mute: true }}))")
+    spill = "#D4543A"
+    assert spill not in under and spill not in at and spill in over
+    plain = play_js(f"Stages.draw({json.dumps(LEVELS)}, [5, 5], [9, 9], 1)")
+    assert spill not in plain
+
+
+def test_the_writer_is_told_a_limit_is_only_for_a_most():
+    """Codex, PR 267: going over is drawn as bad, so a pass mark would show the opposite."""
+    assert "never use it for\n  a minimum, a goal or a pass mark" in play_tool.PLAY_SYSTEM
+
+
+def test_a_limit_is_named_as_plain_text_and_stays_on_the_bars():
+    stage = {**LIMITED, "limit": {"at": 4, "name": "<b>max"}}
+    assert "&lt;b&gt;max" in play_js(f"Stages.draw({json.dumps(stage)}, [0, 0], [6, 0], 1)")
+    for limit in ({"at": 0, "name": "x"}, {"at": 10, "name": "x"}, {"at": 4}, {"at": 4, "name": ""}):
+        with pytest.raises(ValidationError):
+            PlayBeat.model_validate(beat({**LEVELS, "limit": limit}, [10, 3], [7, 7]))
+
+
 def test_the_page_and_the_check_measure_the_same_change():
     pairs = [[s["kind"], w, r] for s, w, r in GOOD]
     beats = [PlayBeat.model_validate(beat(*g)) for g in GOOD]

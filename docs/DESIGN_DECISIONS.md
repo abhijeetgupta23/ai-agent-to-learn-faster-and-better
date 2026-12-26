@@ -403,6 +403,12 @@ How to use it:
 - affects: `src/tools/play_review.py`, `src/schemas.py`, `src/tools/play.py`
 - why: In plain words: about half of single tries are refused by our own checks, and trying again makes the learner wait. The writer model is cheap, so two write at once and the first game that passes is used. The other starts nothing new. The reviewer now writes down what each picture shows before it judges, because it had let "7 single letters" through as one long bar.
 
+## D-066 · Bars can carry a limit, and what goes over it spills out
+- date: 2026-12-26 · status: active · source: tenth live run of the games, story #266
+- replaces: nothing; extends D-058
+- affects: `src/schemas.py`, `src/tools/play.py`, `src/tools/play_review.py`, `docs/visual/play-stages.js`
+- why: In plain words: a document "over the 200,000 limit" was drawn as a bar well inside its frame, so the picture said it fits. The bars had no way to show a limit. Now a scene can add one named line. The part of a bar above it turns red, gets stripes and sticks out of the frame, so it can be told apart without colour. The writer is told to use it when the words name a most that must not be passed, never for a minimum or a goal, because going over is drawn as bad, and the reviewer is told to object when they do and the picture doesn't.
+
 ## D-067 · Train a robot: the learner's rules run for real, and the tutor can run its own experiment
 - date: 2026-12-26 · status: active · source: owner ("learner agent should wow me"), story #268
 - replaces: nothing; sits beside the written lessons (D-058)

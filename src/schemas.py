@@ -798,12 +798,20 @@ class GateStage(_Strict):
     items: list[GateItem] = Field(min_length=2, max_length=3)
 
 
+class LevelsLimit(_Strict):
+    """A line across the bars; what goes over it is drawn as spilling over."""
+
+    at: int = Field(ge=1, le=9)
+    name: _line(16)
+
+
 class LevelsStage(_Strict):
     """Amounts rise and fall, 0 to 10 each."""
 
     kind: Literal["levels"]
     names: list[_line(16)] = Field(min_length=2, max_length=3)
     start: list[int]
+    limit: LevelsLimit | None = None
 
 
 class BridgeStage(_Strict):
