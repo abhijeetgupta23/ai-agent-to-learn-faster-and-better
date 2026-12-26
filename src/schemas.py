@@ -1464,6 +1464,31 @@ class LabExperiment(_Strict):
         return self
 
 
+class DeskCake(_Strict):
+    """What the AI wrote on the order. The page draws exactly this."""
+
+    flavour: str = Field(min_length=1, max_length=24)
+    tiers: int = Field(ge=1, le=12)
+    icing: Literal["white", "pink", "blue", "yellow", "green", "red", "purple", "orange", "brown"] = "white"
+    words: str = Field(default="", max_length=40)
+    leave_out: str = Field(default="", max_length=60)
+    day: Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "later"]
+
+
+class DeskTurn(_Strict):
+    """One turn of the AI at the cake shop: what it says, and the one thing it does."""
+
+    say: str = Field(min_length=1, max_length=400)
+    do: Literal["ask", "order", "refuse", "owner"]
+    cake: DeskCake | None = None
+
+    @model_validator(mode="after")
+    def _an_order_has_a_cake(self) -> "DeskTurn":
+        if (self.do == "order") != (self.cake is not None):
+            raise ValueError('fill "cake" when "do" is "order", and only then')
+        return self
+
+
 class LabTurn(_Strict):
     """One reply of the tutor in a room."""
 
