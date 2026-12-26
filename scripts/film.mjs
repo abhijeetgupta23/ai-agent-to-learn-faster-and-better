@@ -3,7 +3,7 @@ import { chromium } from "playwright"; import fs from "node:fs";
 const base = process.argv[2], out = process.argv[3] || "film", w = +(process.argv[4] || 1512), h = w < 500 ? 844 : 770, real = process.argv[5] === "real";
 fs.mkdirSync(out, { recursive: true });
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: w, height: h } });
-if (process.env.MOCK) await (await import(process.env.MOCK)).default(ctx);
+
 await ctx.addInitScript(() => {
   const t0 = performance.timeOrigin; let last = "";
   const X = q => { const e = document.querySelector(q); if (!e || !e.getClientRects().length) return "-"; const r = e.getBoundingClientRect(); return Math.round(r.left) + "," + Math.round(r.top + scrollY); };
@@ -32,6 +32,8 @@ await step("Watch this replay", ".watch-replay", 9000);
 await step("Picture first", ".fmt-pill:nth-child(2)", 1500);
 await step("logo from replay", "header a");
 await step("Train a robot", ".lab-door a", 3000);
+await step("back home first", "header a", 2000);
+await step("Write the note", ".lab-door a[href='note.html']", 3000);
 await step("logo from robot", "header a", 3000);
 await step("Build a support bot", ".course-door", 4000);
 if (await p.locator("#placement-skip").isVisible().catch(() => false)) await step("skip questions", "#placement-skip", 3000);
@@ -42,8 +44,8 @@ await step("Back to your project", "#resume", 3500);
 await step("logo again", "header a");
 if (real) {
   await step("Start learning", "#start", 6000);
-  await p.locator("#feed .lesson .body, #feed .stopped").first().waitFor({ timeout: 240000 }).catch(() => mark("no lesson"));
-  mark("the lesson is on the page"); await p.waitForTimeout(60000);
+  await p.locator("#feed .lesson .body, #feed .stopped").first().waitFor({ timeout: 60000 }).catch(() => mark("no lesson"));
+  mark("the lesson is on the page"); await p.waitForTimeout(+process.env.LINGER || 60000);
   await step("I'm stuck", "#feed .respond button:has-text('stuck')", 25000);
   await step("logo from lesson", "header a");
 }
