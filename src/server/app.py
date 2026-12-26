@@ -411,6 +411,29 @@ def _save_session(session_id: str, sess: dict) -> None:
     STORE[session_id] = sess
 
 
+def _save_first_turn(session_id: str, sess: dict, events: list[str], cost_usd: float) -> None:
+    """Save the kickoff turn. It runs twice: when the lesson appears, and when its game is done.
+
+    The learner may answer in between. Then the saved session is ahead of this one, and only the
+    spend is added to it.
+    """
+    with session_lock(session_id):
+        saved = STORE.get(session_id) or sess
+        spent = cost_usd - sess["cost_usd"]
+        if saved.get("answered"):
+            saved["cost_usd"] = saved.get("cost_usd", 0.0) + spent
+            sess["cost_usd"] = cost_usd
+            _save_session(session_id, saved)
+            return
+        for key in ("format_choice", "actions"):  # a format tap may have been saved meanwhile
+            if key in saved:
+                sess[key] = saved[key]
+        sess["cost_usd"] = cost_usd
+        sess["replay_turns"] = []  # the same turn, now longer
+        _keep_turn(sess, events)
+        _save_session(session_id, sess)
+
+
 class StartSessionRequest(BaseModel):
     user_id: str
     domain_id: str
@@ -732,22 +755,35 @@ def _thinking_events(phase: str, fn: Callable[..., Any], meter: cost.CostMeter, 
 # ---------------------------------------------------------------------------
 
 
-def _agent_events(state: dict, message: str, meter: cost.CostMeter):
+PING = ": ping\n\n"  # an SSE comment: the page ignores it, but knows the server is still there
+PING_SECONDS = 15
+
+
+def _agent_events(state: dict, message: str, meter: cost.CostMeter, kept: list[str], finish):
     """Run one autonomous turn in a worker thread, yielding SSE events for the
-    agent's tool activity, decisions, and streamed reasoning."""
+    agent's tool activity, decisions, and streamed reasoning.
+
+    The turn's events are added to `kept`, and `finish` is called when it ends, both on the worker:
+    the page may stop listening halfway, and the turn is still saved and paid for.
+    """
     q: queue.Queue = queue.Queue()
     out: dict[str, Any] = {}
     ctx = contextvars.copy_context()
 
+    def emit(t: str, p: dict) -> None:
+        _save_lesson_context(state, t, p)
+        kept.append(_sse_event(t, p))
+        q.put(("event", t, p))
+
     def worker():
         try:
-            with cost.use_meter(meter), thinking_sink(
-                lambda kind, delta: q.put(("delta", kind, delta))
-            ):
-                out["value"] = run_agent_turn(
-                    state, message,
-                    lambda t, p: (_save_lesson_context(state, t, p), q.put(("event", t, p))),
-                )
+            try:
+                with cost.use_meter(meter), thinking_sink(
+                    lambda kind, delta: q.put(("delta", kind, delta))
+                ):
+                    out["value"] = run_agent_turn(state, message, emit)
+            finally:
+                finish()
         except BaseException as e:  # re-raised on the generator side
             out["error"] = e
         finally:
@@ -757,7 +793,11 @@ def _agent_events(state: dict, message: str, meter: cost.CostMeter):
     chars = 0
     last_progress = 0
     while True:
-        item = q.get()
+        try:
+            item = q.get(timeout=PING_SECONDS)
+        except queue.Empty:
+            yield PING
+            continue
         if item is None:
             break
         if item[0] == "delta":
@@ -874,7 +914,7 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                     "error", {"message": f"No graph for domain {req.domain_id!r}."}
                 )
                 return
-            yield _sse_event(
+            graph_event = _sse_event(
                 "graph",
                 {
                     "domain_id": graph.domain_id,
@@ -890,6 +930,7 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                     ],
                 },
             )
+            yield graph_event
 
             learner = _seeded_learner(req)
             if learner is not None:
@@ -899,7 +940,8 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                 if learner is None:
                     learner = LearnerModel(user_id=req.user_id, domain_id=req.domain_id)
                     store.save_learner(learner)
-            yield _sse_event("learner", {"learner": learner.model_dump(mode="json")})
+            learner_event = _sse_event("learner", {"learner": learner.model_dump(mode="json")})
+            yield learner_event
 
             agent_state: dict[str, Any] = {
                 "learner": learner,
@@ -907,6 +949,7 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                 "store": store,
                 "messages": [],
                 "steps_taught": 0,
+                "play_stages": [],  # set by the game's thread, maybe while the session is being saved
             }
             session_id = uuid.uuid4().hex[:12]
             fmt = _saved_format(req.user_id)
@@ -921,25 +964,31 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
             }
             _save_session(session_id, sess)  # before the first teaching turn: no saving, no lesson
 
-            first_turn: list[str] = []
-            for event in _agent_events(
-                agent_state, kickoff_message(learner, graph), session_meter
-            ):
-                if not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):
-                    first_turn.append(event)
-                yield event
+            def ready() -> str:
+                return _sse_event("session_ready", {
+                    "session_id": session_id, "mode": "agent",
+                    "cost": _cost_summary(session_meter.total_usd)})
 
-            sess["cost_usd"] = session_meter.total_usd
-            _keep_turn(sess, first_turn)  # what a reopened page replays
-            _save_session(session_id, sess)
-            yield _sse_event(
-                "session_ready",
-                {
-                    "session_id": session_id,
-                    "mode": "agent",
-                    "cost": _cost_summary(session_meter.total_usd),
-                },
-            )
+            # A reopened page redraws the map from the graph and the learner.
+            first_turn: list[str] = [graph_event, learner_event]
+            answerable = False
+
+            def save() -> None:
+                _save_first_turn(session_id, sess, first_turn, session_meter.total_usd)
+
+            for event in _agent_events(
+                agent_state, kickoff_message(learner, graph), session_meter, first_turn, save
+            ):
+                yield event
+                if event.startswith("event: artifact") and not answerable:
+                    # The lesson is on the page, and its game can take another minute: save now, so
+                    # the learner can answer it, and so a dropped connection no longer loses it.
+                    save()
+                    answerable = True
+                    yield ready()
+
+            if not answerable:
+                yield ready()
         except StoreUnavailable as e:
             _record_failure(e)
             ERRORS.record(stream_path, 503, "StoreUnavailable")
@@ -2063,6 +2112,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                     timing["outcome"] = "replay"
                     yield from again
                     return
+                sess["answered"] = True  # the kickoff turn may still be running: see _save_first_turn
                 done = False
                 try:
                     for event in turn_events():

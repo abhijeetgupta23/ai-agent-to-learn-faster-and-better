@@ -126,6 +126,7 @@ async function fetch(url, opts = {}) {
   calls.push({ url, method, body });
   if (server.routes) return routed(url, method);
   let status = 200, data = null;
+  if (/\/(start_stream|respond_stream)$/.test(url) && server.stream) return streamed(server.stream, opts.signal);
   if (/\/agent\/checkins(\?|$)/.test(url)) data = server.checkins || { checkins: [] };  // #135
   else if (/\/agent\/checkins\/[^/]+\/question$/.test(url)) { data = server.checkin_question; status = server.checkin_question_status || 200; }
   else if (/\/agent\/checkins\/[^/]+\/answer$/.test(url)) { data = server.checkin_answer; status = server.checkin_answer_status || 200; }
@@ -156,8 +157,21 @@ async function fetch(url, opts = {}) {
   else if (/\/courses\/[^/]+$/.test(url)) data = server.view;
   else if (/\/courses$/.test(url)) data = { courses: server.courses || [] };
   else if (/\/agent\/sessions\/[^/]+$/.test(url)) data = server.session;
+  else if (/^replays\/\d\.json$/.test(url)) { data = server.replay; status = data ? 200 : 404; }
   else status = 404;
   return { ok: status < 300, status, headers: { get: () => null }, json: async () => data || {}, text: async () => JSON.stringify(data || {}) };
+}
+
+// server.stream: {status, body, events: [[name, data], ...], breaks, hangs}. The reply arrives as server-sent events.
+async function streamed({ status = 200, body = {}, events = [], breaks = false, hangs = false }, signal) {
+  const chunks = events.map(([name, data]) => new TextEncoder().encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`));
+  const read = async () => {
+    if (chunks.length) return { value: chunks.shift(), done: false };
+    if (hangs) await new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)));
+    if (breaks) throw new TypeError("network error");
+    return { value: undefined, done: true };
+  };
+  return { ok: status < 300, status, headers: { get: () => null }, json: async () => body, body: { getReader: () => ({ read }) } };
 }
 
 // server.routes (#198, the admin page): [method, path regex, status, data], first match wins.
