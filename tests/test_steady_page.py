@@ -55,3 +55,14 @@ def test_fonts_are_kept_by_the_browser_so_letters_do_not_change_shape_on_every_p
     font = client.get("/visual/fonts/fraunces-latin-700-normal.woff2")
     assert font.status_code == 200 and "immutable" in font.headers["cache-control"]
     assert client.get("/visual/").headers["cache-control"] == "no-cache"  # a deploy still shows at once
+
+
+def test_the_tutor_column_grows_with_the_outer_edge_on_a_very_wide_screen():  # Codex, PR 297
+    for rule in (".work", ".split"):
+        track = re.search(re.escape(rule) + r" \{ display: grid; grid-template-columns: ([^;]+);", HTML).group(1)
+        assert "var(--edge) - var(--gutter)" in track, rule
+
+
+def test_a_link_to_the_recorded_lessons_wins_over_reopening_a_saved_one():  # Codex, PR 297
+    start = HTML[HTML.index("const openedCourse = savedCourse();"):]
+    assert start.index('location.hash === "#replays"') < start.index("restoreCourse(openedCourse)")

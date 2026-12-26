@@ -204,7 +204,7 @@
   .res-note { margin: 0; color: var(--ink-2); }
 
   /* Lesson on the left, the tutor's column beside it */
-  .split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); align-items: stretch;
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) calc(min(100vw, 1512px) * 4 / 11 + var(--edge) - var(--gutter)); align-items: stretch;
     min-height: calc(100vh - 64px); }
   .main-col { min-width: 0; padding: 56px var(--gutter) 96px var(--edge); }
   #feed { max-width: 760px; }
@@ -512,7 +512,7 @@
   #placement-send { min-height: 52px; }
   #placement-skip:disabled { cursor: not-allowed; color: var(--on-board-muted); }
   #placement-line { margin: 0 0 16px; padding: 12px; background: var(--paper-2); font-weight: 600; }
-  .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 492px); min-height: 70vh; }
+  .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, calc(492px + var(--edge) - var(--gutter))); min-height: 70vh; }
   .work[hidden] { display: none; }
   .work-main { padding: 24px var(--gutter) 56px var(--edge); min-width: 0; }
   .work-h { font-size: clamp(28px, 4vw, 36px); line-height: 1.1; margin: 0 0 16px; }
@@ -748,7 +748,7 @@
     </div>
     <nav aria-label="Main">
       <button id="nav-learn" class="active" onclick="showView('learn')">Learn</button>
-      <a id="nav-replays" href="#replays" onclick="toReplays()">Watch a lesson</a>
+      <a id="nav-replays" href="#replays" onclick="toReplays(); return false">Watch a lesson</a>
       <button id="nav-evals" onclick="showView('evals')">How we test it</button>
     </nav>
   </div>
@@ -1429,6 +1429,7 @@ function goHome() {
 // The recorded lessons are on home, so the link leaves an open lesson the way the logo does.
 function toReplays() {
   if (document.getElementById("home").style.display === "none") goHome(); else showView("learn");
+  document.getElementById("replays").scrollIntoView();
 }
 function resumeLesson() {
   const course = savedCourse();
@@ -3591,7 +3592,11 @@ document.getElementById("tutor-form").addEventListener("submit", e => {
 
 // After a reload: the open course if there is one, else the last lesson.
 const openedCourse = savedCourse();
-if (openedCourse) restoreCourse(openedCourse); else restoreSession();
+if (location.hash === "#replays") { // from the robot or note page: the recorded lessons, with a way back to an open one
+  history.replaceState(null, "", location.pathname + location.search); // so a later reload reopens the lesson as usual
+  showResume();
+  toReplays();
+} else if (openedCourse) restoreCourse(openedCourse); else restoreSession();
 
 // ---- check-in (#135): the server says what is due, the grader asks and decides ----
 const COURSE_SESSIONS_KEY = "lf_course_sessions";
