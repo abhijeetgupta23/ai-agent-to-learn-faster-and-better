@@ -106,7 +106,7 @@ def test_a_late_restore_cannot_replace_a_new_lesson():
     restore = page[page.index("async function restoreSession()"):]
     restore = restore[:restore.index("\n}\n")]
     start = page[page.index("function startSession() {"):][:400]
-    reset = page[page.index("function resetToSetup() {"):][:200]
+    reset = page[page.index("function resetToSetup("):][:200]
     assert "restoreGen++" in start and "restoreGen++" in reset
     after_fetch = restore[restore.index("await fetch("):]
     assert after_fetch.index("gen !== restoreGen") < after_fetch.index("currentSessionId = id")

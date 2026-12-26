@@ -76,6 +76,7 @@
   header nav a:hover, header nav button:hover { color: var(--chalk-ink); }
   header nav button.active { color: var(--chalk-ink); text-decoration: underline;
     text-decoration-color: var(--chalk); text-decoration-thickness: 3px; text-underline-offset: 8px; }
+  body:has(.work:not([hidden])) .bar-in { max-width: none; } /* the course screen runs edge to edge */
   .session-ctl { display: flex; align-items: center; gap: 16px; }
   .session-ctl[hidden] { display: none; }
   #status { color: var(--chalk-ink-2); font-size: 14px; }
@@ -84,7 +85,7 @@
   #change-topic:hover { background: var(--board-line); }
   footer { background: var(--board); color: var(--chalk-ink-2); }
   .foot-in { max-width: 1280px; margin: 0 auto; padding: 56px var(--gutter) 40px; }
-  .foot-name { font: 700 clamp(40px, 14.5vw, 200px)/1 Fraunces, Georgia, serif; color: var(--chalk-ink-2);
+  .foot-name { font: 700 clamp(40px, 14.5vw, 188px)/1 Fraunces, Georgia, serif; color: var(--chalk-ink-2);
     letter-spacing: -0.02em; white-space: nowrap; }
   .foot-in p { margin: 24px 0 0; font-size: 16px; }
 
@@ -114,7 +115,7 @@
   /* Home: the hero is the board */
   .hero { background: var(--board); color: var(--chalk-ink); padding: 56px 0 72px; }
   .hero-in { max-width: 1280px; margin: 0 auto; padding: 0 var(--gutter);
-    display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 48px; align-items: center; }
+    display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 48px; align-items: start; }
   .hero-h1 { font-size: clamp(34px, 5vw, 64px); line-height: 1.02; letter-spacing: -0.03em; margin: 0 0 24px; }
   .lede { font-size: 21px; line-height: 1.5; color: var(--chalk-ink-2); max-width: 36ch; margin: 0 0 32px; }
   .field-q { font-weight: 600; margin: 0 0 10px; }
@@ -128,9 +129,13 @@
   .chip:hover { background: var(--board-2); }
   .chip[aria-pressed="true"] { background: var(--board-2); box-shadow: inset 4px 0 0 var(--chalk); }
   .idea-count { font-weight: 400; font-size: 15px; color: var(--chalk-ink-2); }
+  .resume { display: block; margin: 0 0 32px; background: var(--board-2); color: var(--chalk-ink); border: 0; border-radius: 0;
+    min-height: 48px; padding: 0 20px; font-size: 18px; font-weight: 700; cursor: pointer; }
+  .resume:hover { background: var(--board-line); }
   .hint { margin: 12px 0 0; color: var(--chalk-ink-2); font-size: 16px; }
   .map-full, .map-small { width: 100%; height: auto; }
   .map-small { display: none; margin-top: 32px; }
+  .hero-side { margin-top: -12px; }
   .hero svg .edge { stroke: var(--chalk-ink-2); stroke-width: 2; fill: none; stroke-linecap: round; }
   .hero svg .edge.ok { stroke: var(--chalk-ink); }
   .hero svg .node { fill: var(--board-2); }
@@ -141,7 +146,7 @@
   .hero svg .note { fill: var(--chalk); font: italic 400 17px "Source Sans 3", system-ui, sans-serif; text-anchor: start; }
   /* #75 how-it-works strip */
   .steps { list-style: none; margin: 28px 0 32px; padding: 0; display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; max-width: 560px; }
+    grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; max-width: 640px; }
   .steps li { display: grid; gap: 8px; align-content: start; color: var(--chalk-ink);
     font-size: 17px; line-height: 1.3; font-weight: 600; }
   .steps svg { width: 44px; height: 44px; stroke: var(--chalk); fill: none; stroke-width: 2.5;
@@ -184,7 +189,9 @@
   /* Lesson: paper on the left, the board beside it */
   .split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); align-items: stretch;
     min-height: calc(100vh - 64px); }
-  .main-col { min-width: 0; padding: 56px var(--gutter) 96px; }
+  /* On a wide screen both columns keep to the header's edges. */
+  .split { --edge: max(var(--gutter), calc((100vw - 1280px) / 2 + var(--gutter))); }
+  .main-col { min-width: 0; padding: 56px var(--gutter) 96px var(--edge); }
   #feed { max-width: 760px; }
   .lesson { background: var(--paper); color: var(--ink); font-size: 18px; line-height: 1.55; max-width: 760px;
     margin: 0 0 40px; animation: rise 260ms ease; }
@@ -279,7 +286,7 @@
   /* Journey card: shown while the first lesson is being built */
   .journey h3 { font-size: 22px; margin: 0 0 10px; }
   .jstep { display: flex; align-items: center; gap: 10px; padding: 10px 0; font-size: 17px; color: var(--ink-2); }
-  .jstep .jicon { opacity: .45; font-weight: 700; transition: opacity .2s; }
+  .jstep .jicon { opacity: .85; font-weight: 700; transition: opacity .2s; }
   .jstep.active, .jstep.done { color: var(--ink); }
   .jstep.active .jicon, .jstep.done .jicon { opacity: 1; }
   .jstep .jspin { display: none; width: 13px; height: 13px; border: 2px solid var(--border);
@@ -295,27 +302,34 @@
   #warmup-guess { display: block; box-sizing: border-box; width: 100%; max-width: 100%; min-height: 44px;
     padding: 10px 12px; font: inherit; font-size: 16px; color: var(--ink); background: var(--paper);
     border: 2px solid var(--border); border-radius: 8px; resize: vertical; }
+  .stopped p { margin: 0 0 20px; }
+  .main-col:has(.stopped) + .side > * { display: none; } /* no lesson, so nothing to explain */
+  #feed > .lesson:first-child { scroll-margin-top: 240px; } /* the first lesson opens at the top, header in view */
+  .stopped .btns, .replay-end .btns { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+  .replay-end { padding: 20px; margin: 24px 0 0; background: var(--paper-2); }
+  .replay-end p { margin: 0 0 14px; font-weight: 600; }
   .your-guess { margin: 0 0 14px; padding: 8px 12px; font-size: 16px; color: var(--ink-2);
     background: var(--paper-2); border-left: 3px solid var(--accent); border-radius: 4px;
     overflow-wrap: anywhere; white-space: pre-wrap; }
 
   /* The board column: map, why, plan, details */
-  .side { background: var(--board); color: var(--chalk-ink); padding: 40px var(--gutter); }
-  .board-col { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; }
-  .board-map { width: 100%; height: auto; display: block; margin: 0 0 28px; }
+  .side { background: var(--board); color: var(--chalk-ink); padding: 32px var(--edge) 32px var(--gutter); }
+  .board-col { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: var(--board-line) transparent; }
+  .board-map { width: 100%; max-width: 300px; height: auto; display: block; margin: 0 auto 20px; }
   .board-map .gedge { stroke: var(--chalk-ink-2); stroke-width: 2; fill: none; }
   .board-map .gnode circle { fill: var(--board-2); }
   .board-map .gnode.known circle { fill: #2d5f4e; }
   .board-map text { font: 600 14px "Source Sans 3", system-ui, sans-serif; fill: var(--chalk-ink); text-anchor: middle; }
   .board-map .gtarget { fill: none; stroke: var(--chalk); stroke-width: 3.5; }
   .why-box h2 { font-size: 24px; line-height: 1.15; margin: 0 0 12px; }
-  .why-box p { color: var(--chalk-ink-2); font-size: 17px; margin: 0 0 28px; }
-  .plan { list-style: none; margin: 0 0 28px; padding: 0; }
-  .plan li { padding: 12px 14px; font-size: 17px; color: var(--chalk-ink-2); }
+  .why-box p { color: var(--chalk-ink-2); font-size: 17px; margin: 0 0 20px; }
+  .plan { list-style: none; margin: 0 0 20px; padding: 0; }
+  .plan li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 14px; font-size: 17px; color: var(--chalk-ink-2); }
   .plan li.done { color: var(--on-board-muted); }
   .plan li[aria-current] { background: var(--board-2); color: var(--chalk-ink); font-weight: 600;
     box-shadow: inset 4px 0 0 var(--chalk); }
-  .plan-how { display: block; font-size: 15px; font-weight: 400; }
+  .plan-how { font-size: 15px; text-align: right; font-weight: 400; }
   details.how { background: var(--board-2); padding: 0 16px; }
   details.how > summary { cursor: pointer; min-height: 48px; display: flex; align-items: center;
     font-weight: 600; color: var(--chalk-ink); list-style: none; user-select: none; }
@@ -712,7 +726,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header>
   <div class="bar-in">
-    <a class="mark" href="#main">Learn Faster</a>
+    <a class="mark" href="#main" onclick="goHome(); return false">Learn Faster</a>
     <nav aria-label="Main">
       <button id="nav-learn" class="active" onclick="showView('learn')">Learn</button>
       <a id="nav-replays" href="#replays" onclick="showView('learn')">Watch a lesson</a>
@@ -736,6 +750,7 @@
       <h1 class="hero-h1" id="hero-h">Learn the missing piece first.</h1>
       <div class="checkins" id="checkins" hidden=""></div>
       <p class="lede">Pick a subject and the tutor finds the one idea holding the rest up, then teaches that.</p>
+      <button class="resume" id="resume" type="button" onclick="resumeLesson()" hidden="">Back to your lesson</button>
       <p class="field-q" id="pick-q">What do you want to learn?</p>
       <div class="chips" id="domain-chips" role="group" aria-labelledby="pick-q"></div>
       <div class="row">
@@ -743,11 +758,6 @@
         <button class="primary" id="start" onclick="startSession()">Start learning</button>
       </div>
       <p class="hint">No account needed.</p>
-      <p class="lab-door"><a href="lab.html">Train a robot</a> <span>Reinforcement learning, hands on. No code, and it opens at once.</span></p>
-      <div class="doors" id="doors" hidden="">
-        <p class="doors-h" id="doors-h">Or build a real project</p>
-        <div id="door-list" role="group" aria-labelledby="doors-h"></div>
-      </div>
       <ol class="steps" aria-label="How it works">
         <li><svg aria-hidden="true" viewBox="0 0 44 44"><rect x="7" y="7" width="30" height="30"/><path d="M14 17h16M14 24h11M14 31h7"/></svg>Pick a subject</li>
         <li><svg aria-hidden="true" viewBox="0 0 44 44"><circle cx="19" cy="19" r="11"/><path d="M27 27l10 10"/></svg>We find your gap</li>
@@ -762,6 +772,7 @@
         <text class="note" x="20" y="232">This is the gap. Lesson one starts here.</text>
       </svg>
     </div>
+    <div class="hero-side">
     <svg class="map-full" viewBox="0 0 600 440" role="img" aria-labelledby="map-t">
       <title id="map-t">A map of AI ideas. Tokens, embeddings, attention and transformers are known. Context window is circled as the gap that blocks tool use.</title>
       <path class="edge ok" d="M110 70 L230 140"/><path class="edge ok" d="M230 140 L380 90"/>
@@ -779,6 +790,12 @@
       <text class="note" x="40" y="400">This is the gap.</text>
       <text class="note" x="40" y="424">Lesson one starts here.</text>
     </svg>
+      <p class="lab-door"><a href="lab.html">Train a robot</a> <span>Reinforcement learning, hands on. No code, and it opens at once.</span></p>
+      <div class="doors" id="doors" hidden="">
+        <p class="doors-h" id="doors-h">Or build a real project</p>
+        <div id="door-list" role="group" aria-labelledby="doors-h"></div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -786,7 +803,7 @@
   <div class="s-in">
     <div>
       <h2 class="s-h" id="rp-h">Watch it teach Alice</h2>
-      <p class="sub">Real sessions, replayed. Pick one to see how the tutor changes course.</p>
+      <p class="sub">Three moments where the tutor changes course. Pick one, then watch the recorded session.</p>
       <ul class="pick" id="replay-picks">
         <li><a href="#replays" data-replay="0" aria-current="true" onclick="pickReplay(0); return false">It won’t explain the same thing a third time</a></li>
         <li><a href="#replays" data-replay="1" onclick="pickReplay(1); return false">It overrides “I learn by reading”</a></li>
@@ -799,15 +816,15 @@
         <div class="msg you"><p>I still don’t get tool use. Can you explain it again?</p></div>
         <div class="msg tutor"><b>Tutor</b>
           <p>Tool use isn’t the problem. You haven’t met the context window yet, and tool use sits on top of it. Let’s fix that first.</p>
-          <div class="why">Why: you failed tool use twice, both times by reading. You know attention, so I’ll start from there. <mark>Next: context window, as a short dialogue.</mark></div>
+          <div class="why">Why: you missed tool use twice. The context window comes before it on the map, and it isn’t on your list yet. <mark>Next: context window, as a short reading.</mark></div>
         </div>
         <div class="msg you"><p>OK, go.</p></div>
       </div>
       <div class="excerpt" data-ex="1" hidden="">
         <div class="msg you"><p>I learn best by reading. Just give me another passage on base rates.</p></div>
         <div class="msg tutor"><b>Tutor</b>
-          <p>You’ve read it twice and it hasn’t stuck, so a third passage won’t help. Let’s try a short back-and-forth instead.</p>
-          <div class="why">Why: you missed base rate neglect twice, both times by reading. A dialogue brings the misconception out. <mark>Next: base rate neglect, as a dialogue.</mark></div>
+          <p>You’ve read it twice and it hasn’t stuck, so a third passage won’t help. This time you work it out yourself, one question at a time.</p>
+          <div class="why">Why: you missed base rate neglect twice, both times by reading. Working the numbers shows where the mistake creeps in. <mark>Next: base rate neglect, as questions.</mark></div>
         </div>
         <div class="msg you"><p>Fine, let’s try it.</p></div>
       </div>
@@ -827,7 +844,7 @@
   <div class="s-in">
     <div>
       <h2 class="s-h" id="pf-h">Every lesson choice is checked</h2>
-      <p class="sub">Three separate AI judges grade each decision against learning-science rules. Six test learners, run on every change.</p>
+      <p class="sub">Three separate AI judges grade each decision against learning-science rules. Six test learners, last run in June 2026.</p>
       <a class="quiet-link" href="#evals" onclick="showView('evals'); return false">See the full results</a>
     </div>
     <div id="results-host"><p class="res-note">Loading the results.</p></div>
@@ -1002,8 +1019,8 @@
       We test the tutor the way you'd test a person: hand it six deliberately tricky learner
       situations, let it decide what to teach, and have three independent AI judges check each call —
       <b style="color:var(--ink);">right topic</b>, <b style="color:var(--ink);">right format</b>,
-      <b style="color:var(--ink);">right difficulty</b>. These re-run whenever the tutor changes;
-      everything below is from a real run, unedited.</p>
+      <b style="color:var(--ink);">right difficulty</b>. Everything
+      below is from one real run in June 2026, unedited.</p>
     <div class="big-pass"><span class="pct" id="ev-pct">—</span>
       <span style="color:var(--muted);font-size: 16px;">handled correctly. Tap any case to read the judges’ reasoning.</span></div>
   </div>
@@ -1128,9 +1145,13 @@ function pickReplay(i) {
   });
   document.querySelectorAll("#excerpts .excerpt").forEach(e => { e.hidden = +e.dataset.ex !== i; });
 }
+// "Watch this replay" plays a recorded session (#282): replays/<i>.json holds the events a live run
+// of the seeded learner below sent, so nothing is generated and the visitor is asked nothing.
+let pendingReplay = null, replaying = false;
 function runFeatured(i) {
   if (document.getElementById("start").disabled) return; // a session is already starting/running
   const f = FEATURED[i];
+  pendingReplay = i;
   showView("learn");
   pendingDemoId = f.user_id;
   document.getElementById("domain").value = f.domain_id;
@@ -1375,17 +1396,34 @@ const SESSION_KEY = "lf.session";
 function rememberSession(id) { try { localStorage.setItem(SESSION_KEY, id); } catch (e) {} }
 function forgetSession() { try { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY + ".piece"); } catch (e) {} }
 // The card's heading ("piece 3 of 6") comes from the plan, which a later turn does not resend.
-function rememberPiece() { try { localStorage.setItem(SESSION_KEY + ".piece", JSON.stringify({ lastStep, totalSteps })); } catch (e) {} }
+function rememberPiece() { if (replaying) return; try { localStorage.setItem(SESSION_KEY + ".piece", JSON.stringify({ lastStep, totalSteps })); } catch (e) {} }
 
 function setStatus(s) { document.getElementById("status").textContent = s; }
 let streamCtl = null; // lets "change topic" stop a stream that is still running
-function resetToSetup() {
+// Home keeps the open lesson or course: the server has it, and "Back to your lesson" reopens it.
+function goHome() {
+  showView("learn");
+  resetToSetup(true);
+}
+function resumeLesson() {
+  const course = savedCourse();
+  if (course) restoreCourse(course); else restoreSession();
+}
+function showResume() {
+  let lesson = null;
+  try { lesson = localStorage.getItem(SESSION_KEY); } catch (e) {}
+  const btn = document.getElementById("resume"), course = savedCourse();
+  btn.hidden = !(course || lesson);
+  btn.textContent = course ? "Back to your project" : "Back to your lesson";
+}
+function resetToSetup(keepSaved = false) {
   restoreGen++;
   hideCheckin();
   hidePlacement();
   leaveCourse();
-  forgetCourse();
-  forgetSession();
+  if (!keepSaved) { forgetCourse(); forgetSession(); }
+  replaying = false; pendingReplay = null;
+  dropPlay();
   if (streamCtl) { streamCtl.abort(); streamCtl = null; }
   // a queued format tap belongs to the abandoned session
   currentSessionId = null; totalSteps = 0; pendingSeed = null; pendingDemoId = null; pendingFormat = null;
@@ -1398,7 +1436,7 @@ function resetToSetup() {
   document.getElementById("plan-host").hidden = true;
   document.getElementById("why-text").textContent = WHY_DEFAULT;
   document.getElementById("how").open = false;
-  GV_NODES = null; GV_TARGET = null; GV_KNOWN = new Set();
+  GV_NODES = null; GV_TARGET = null; GV_KNOWN = new Set(); GV_STUCK = new Set();
   drawBoardMap();
   flowReset();
   document.getElementById("split").hidden = true;
@@ -1408,6 +1446,7 @@ function resetToSetup() {
   setStatus("");
   document.getElementById("start").disabled = false;
   setFeaturedEnabled(true);
+  showResume();
   window.scrollTo(0, 0);
 }
 
@@ -1484,7 +1523,7 @@ function midGame() { return !!(playing?.box.isConnected && playing.busy && !play
 // ---- warm-up: a guess-first question while the first lesson builds (#179). Page-only: never sent or stored ----
 function showWarmup(topic) {
   const journey = document.getElementById("journey");
-  if (!journey || document.getElementById("warmup")) return; // kickoff only
+  if (!journey || replaying || document.getElementById("warmup")) return; // kickoff only
   const box = document.createElement("div");
   box.className = "warmup";
   box.id = "warmup";
@@ -1511,10 +1550,10 @@ function showYourGuess(guess) { // the warmup guess, shown as plain text under t
 }
 
 // ---- the board map: the idea being taught, what it builds on, what comes next ----
-let GV_NODES = null, GV_TARGET = null, GV_KNOWN = new Set();
+let GV_NODES = null, GV_TARGET = null, GV_KNOWN = new Set(), GV_STUCK = new Set();
 const WHY_DEFAULT = "The tutor is working out what you need first.";
 function renderGraphViz(nodes) {
-  GV_NODES = nodes; GV_TARGET = null; GV_KNOWN = new Set();
+  GV_NODES = nodes; GV_TARGET = null; GV_KNOWN = new Set(); GV_STUCK = new Set();
   drawBoardMap();
 }
 function gvTarget(id) { GV_TARGET = id; drawBoardMap(); }
@@ -1528,6 +1567,25 @@ function wrapName(name) {
   });
   return lines.slice(0, 2).map(l => l.length > 12 ? l.slice(0, 11) + "…" : l);
 }
+// Why this idea, in one or two plain sentences, from the map and what the learner has done.
+function whyPlain(id) {
+  const nodes = GV_NODES || [], by = {};
+  nodes.forEach(n => by[n.id] = n);
+  const name = x => (by[x] && by[x].name || humanizeConcept(x)).toLowerCase();
+  const cap = s => s.replace(/^./, c => c.toUpperCase());
+  const needs = (x, y, seen = new Set()) => !seen.has(x) && !!seen.add(x) &&
+    ((by[x] && by[x].prerequisites) || []).some(p => p === y || needs(p, y, seen));
+  const you = replaying ? "Alice" : "you", You = cap(you), have = replaying ? "hasn’t" : "haven’t";
+  if (!by[id]) return `Next up: ${name(id)}.`;
+  if (GV_STUCK.has(id)) return `${You} got stuck on ${name(id)} before, so this lesson tries it a different way.`;
+  const stuck = [...GV_STUCK].find(s => needs(s, id));
+  if (stuck) return `${You} got stuck on ${name(stuck)}. It builds on ${name(id)}, which ${you} ${have} learned yet, so that comes first.`;
+  const known = (by[id].prerequisites || []).filter(p => GV_KNOWN.has(p));
+  if (known.length) return `${You} already know${replaying ? "s" : ""} ${known.map(name).join(" and ")}. The next idea that builds on that is ${name(id)}.`;
+  const count = nodes.filter(n => n.id !== id && needs(n.id, id)).length;
+  return count ? `${count} of the other ${nodes.length - 1} ideas in this subject build on ${name(id)}, so it comes first.`
+    : `It’s a good first step: nothing has to come before ${name(id)}.`;
+}
 function drawBoardMap() {
   const svg = document.getElementById("board-map");
   const byId = {};
@@ -1536,17 +1594,23 @@ function drawBoardMap() {
   if (!t) { svg.toggleAttribute("hidden", true); svg.innerHTML = ""; return; }
   const pre = (t.prerequisites || []).filter(p => byId[p]).slice(0, 2).map(p => byId[p]);
   const post = GV_NODES.filter(n => (n.prerequisites || []).includes(t.id)).slice(0, 1);
-  const top = [...pre, ...post];
-  const H = top.length ? 196 : 120, ty = top.length ? 142 : 62;
-  const topPos = top.map((n, i) => ({ n, x: 360 * (i + 0.5) / top.length, y: 52 }));
+  // Top to bottom: what it builds on, the idea itself, what comes next.
+  const R = 48, ring = 55, ty = pre.length ? 172 : 60;
+  const H = ty + (post.length ? 172 : 60);
+  const around = [...pre.map((n, i) => ({ n, x: 360 * (i + 0.5) / pre.length, y: 52 })),
+                  ...post.map(n => ({ n, x: 180, y: ty + 116 }))];
+  const edge = q => { // from the rim of one circle to the ring round the target
+    const dx = 180 - q.x, dy = ty - q.y, d = Math.hypot(dx, dy);
+    return `<path class="gedge" d="M${q.x + dx * R / d} ${q.y + dy * R / d} L${180 - dx * ring / d} ${ty - dy * ring / d}"/>`;
+  };
   const label = (n, x, y) => {
     const ls = wrapName(n.name || n.id);
     return ls.map((l, i) => `<text x="${x}" y="${y + (i - (ls.length - 1) / 2) * 16 + 5}">${esc(l)}</text>`).join("");
   };
-  let html = topPos.map(q => `<path class="gedge" d="M${q.x} ${q.y} L180 ${ty}"/>`).join("");
-  html += topPos.map(q => `<g class="gnode${GV_KNOWN.has(q.n.id) ? " known" : ""}"><circle cx="${q.x}" cy="${q.y}" r="38"/>${label(q.n, q.x, q.y)}</g>`).join("");
-  html += `<g class="gnode"><circle cx="180" cy="${ty}" r="42"/>${label(t, 180, ty)}</g>` +
-          `<circle class="gtarget" cx="180" cy="${ty}" r="50"/>`;
+  let html = around.map(edge).join("");
+  html += around.map(q => `<g class="gnode${GV_KNOWN.has(q.n.id) ? " known" : ""}"><circle cx="${q.x}" cy="${q.y}" r="${R}"/>${label(q.n, q.x, q.y)}</g>`).join("");
+  html += `<g class="gnode"><circle cx="180" cy="${ty}" r="${R}"/>${label(t, 180, ty)}</g>` +
+          `<circle class="gtarget" cx="180" cy="${ty}" r="${ring}"/>`;
   svg.setAttribute("viewBox", `0 0 360 ${H}`);
   svg.setAttribute("aria-label", `Your map. Teaching now: ${t.name || t.id}. ` +
     (pre.length ? "It builds on " + pre.map(n => n.name || n.id).join(" and ") + ". " : "") +
@@ -1697,7 +1761,7 @@ function renderCurriculum(w) {
   const steps = w.steps || [];
   const host = document.getElementById("plan-host");
   host.innerHTML = '<ol class="plan" aria-label="Plan for this session">' + steps.map(s => `
-    <li data-step="${s.step_number}">${esc(humanizeConcept(s.concept_id).replace(/^\w/, c => c.toUpperCase()))}
+    <li data-step="${s.step_number}" data-concept="${esc(s.concept_id)}">${esc(humanizeConcept(s.concept_id).replace(/^\w/, c => c.toUpperCase()))}
       <span class="plan-how">${esc(HOW_PLAIN[s.modality] || s.modality || "")}</span></li>`).join("") + "</ol>";
   host.hidden = !steps.length;
   const list = host;
@@ -2001,6 +2065,12 @@ function attachChart(stepNo, dataUrl) {
   if (body) body.after(fig); else card.appendChild(fig);
 }
 
+// The tutor may skip what the learner already knows: the marked row is the first one, from here on, about the idea on screen.
+function planRow(step) {
+  const n = step?.step_number || 1;
+  const row = Object.entries(curriculumItems).find(([k, el]) => +k >= n && el?.dataset.concept === step?.concept_id);
+  return row ? +row[0] : n;
+}
 function markCurriculum(stepNo) {
   Object.entries(curriculumItems).forEach(([n, el]) => {
     if (!el) return;
@@ -2013,7 +2083,7 @@ function markCurriculum(stepNo) {
 // ---- render a lesson (the user-facing artifact) ----
 function renderLesson(a, step) {
   setThinking(null);
-  markCurriculum(step?.step_number || 1);
+  markCurriculum(planRow(step));
   const feed = document.getElementById("feed");
   // A reply from this same turn (the tutor moved on, #201) would be wiped with the old lesson
   // before it could be read: its words stay as a tutor line above the new one.
@@ -2057,6 +2127,7 @@ function renderLesson(a, step) {
     card.innerHTML = inner;
     feed.appendChild(card);
     renderQuiz(card, a, step, stepNo);
+    if (replaying) replayEnd();
   }
   if (a.diagram) {
     const wrap = document.createElement("details");
@@ -2129,7 +2200,7 @@ function renderQuiz(card, a, step, stepNo) {
 }
 
 function maybeFinishQuiz(card, step, state) {
-  if (state.some(s => s === null)) return;
+  if (replaying || state.some(s => s === null)) return;
   const allRight = state.every(s => s === true);
   const r = document.createElement("div");
   r.className = "respond";
@@ -2146,6 +2217,7 @@ function maybeFinishQuiz(card, step, state) {
 
 // ---- response control for reading / socratic ----
 function addRespond(card, step, artifact) {
+  if (replaying) return replayEnd();
   const concept = step ? `<b>${esc(humanizeConcept(step.concept_id))}</b>` : "this";
   const r = document.createElement("div");
   r.className = "respond";
@@ -2288,12 +2360,12 @@ function setFeaturedEnabled(on) {
 }
 function startSession() {
   restoreGen++; // a restore still waiting for the server must not replace this new lesson
-  forgetCourse();
+  if (pendingReplay === null) forgetCourse(); // a recording leaves the visitor's own project alone
   document.getElementById("start").disabled = true;
   setFeaturedEnabled(false);
   document.getElementById("feed").innerHTML = "";
   document.getElementById("trace").innerHTML = "";
-  GV_NODES = null; GV_TARGET = null; GV_KNOWN = new Set(); drawBoardMap();
+  GV_NODES = null; GV_TARGET = null; GV_KNOWN = new Set(); GV_STUCK = new Set(); drawBoardMap();
   document.getElementById("plan-host").innerHTML = "";
   flowReset();
   // a queued format tap belongs to the abandoned session
@@ -2303,6 +2375,7 @@ function startSession() {
 
   const user = pendingSeed && pendingDemoId ? pendingDemoId : visitorId();
   pendingDemoId = null;
+  replaying = false;
   const domain = document.getElementById("domain").value || "ai";
 
   // Swap the home for the lesson area; the header shows status and "change topic".
@@ -2320,6 +2393,12 @@ function startSession() {
 
   const payload = { user_id: user, domain_id: domain };
   if (pendingSeed) { payload.learner = pendingSeed; pendingSeed = null; }
+  if (pendingReplay !== null) {
+    const i = pendingReplay;
+    pendingReplay = null;
+    playReplay(i);
+    return;
+  }
 
   streamSSE(
     "/agent/sessions/start_stream",
@@ -2330,18 +2409,32 @@ function startSession() {
 
 // Shared SSE POST-and-stream reader (session start in both modes; agent respond).
 function streamSSE(url, payload, onDone) {
-  streamCtl = new AbortController();
+  if (streamCtl) streamCtl.abort(); // an answer sent while the lesson's game is still being written ends that wait
+  const ctl = streamCtl = new AbortController();
+  // A server that restarts mid-lesson can leave the line open and silent for good. While it writes a
+  // lesson it sends a ping every 15 s, so a longer silence means it is gone.
+  let silent = 0, gone = false;
+  const heard = () => {
+    clearTimeout(silent);
+    silent = setTimeout(() => { gone = true; ctl.abort(); }, url.endsWith("/start_stream") ? 60000 : 150000);
+  };
+  heard();
   fetch(url, {
     method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(url.endsWith("/respond_stream") ? { ...payload, action_id: newActionId() } : payload),
-    signal: streamCtl.signal,
+    signal: ctl.signal,
   }).then(async (resp) => {
+    heard();
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
-      setThinking(null); setStatus("error");
-      noteLine("", "error", esc(err.message || err.detail ||
-        `Request failed (${resp.status}).`) +
-        (resp.status === 401 ? " Append <code>?token=&lt;demo token&gt;</code> to this page's URL and retry." : ""));
+      const why = err.message || (typeof err.detail === "string" && err.detail) || `Request failed (${resp.status}).`;
+      if (document.getElementById("journey")) showStopped(why); // no lesson yet: nothing else to answer
+      else {
+        setThinking(null); setStatus("error");
+        restoreRespond();
+        noteLine("", "error", esc(why) +
+          (resp.status === 401 ? " Append <code>?token=&lt;demo token&gt;</code> to this page's URL and retry." : ""));
+      }
       if (onDone) onDone();
       return;
     }
@@ -2355,6 +2448,7 @@ function streamSSE(url, payload, onDone) {
         throw err;
       });
       if (done) break;
+      heard();
       buffer += decoder.decode(value, { stream: true });
       const events = buffer.split("\n\n");
       buffer = events.pop();
@@ -2362,10 +2456,10 @@ function streamSSE(url, payload, onDone) {
     }
     if (onDone) onDone();
   }).catch((err) => {
-    if (err.name === "AbortError") return; // "change topic" stopped it and has already reset the page
-    setThinking(null); setStatus("error: " + err.message);
+    if (err.name === "AbortError" && !gone) return; // "change topic" stopped it and has already reset the page
+    streamBroke();
     if (onDone) onDone();
-  });
+  }).finally(() => clearTimeout(silent));
 }
 
 function handleSSE(raw) {
@@ -2472,7 +2566,9 @@ function dispatch(event, p) {
   if (event === "agent_text") {
     flushReasoning();
     setThinking(null);
-    noteLine("adapt", "tutor", inline(p.text));
+    // Sessions saved before #282 end with the whole lesson again, as raw text.
+    const card = document.querySelector("#feed .lesson");
+    if (!card || card.id === "journey") noteLine("adapt", "tutor", inline(p.text));
     return;
   }
   if (event === "turn_done") {
@@ -2499,6 +2595,7 @@ function dispatch(event, p) {
   }
   if (event === "learner") {
     (p.learner.mastered_concepts || []).forEach(id => GV_KNOWN.add(id));
+    GV_STUCK = new Set(p.learner.struggling_concepts || []);
     drawBoardMap();
     renderLearnerTrace(p.learner);
     return;
@@ -2509,7 +2606,7 @@ function dispatch(event, p) {
     flowDone("assess");
     gvTarget(g.target_concept_id);
     showWarmup(humanizeConcept(g.target_concept_id));
-    document.getElementById("why-text").textContent = plainIds(g.rationale);
+    document.getElementById("why-text").textContent = plainIds(whyPlain(g.target_concept_id)); // the model's own words are under "See how the tutor decided"
     trace("phase-assess", "diagnose_learner → GapEstimate", "What you need next",
       `<b>topic:</b> <code>${esc(g.target_concept_id)}</code> · difficulty ${g.suggested_difficulty}/5 · confidence ${g.confidence}
        <div style="margin-top:6px;">${esc(plainIds(g.rationale))}</div>`);
@@ -2562,8 +2659,8 @@ function dispatch(event, p) {
   if (event === "error") {
     setThinking(null);
     orbState("");
-    restoreRespond();
-    noteLine("", "error", esc(p.message || "error"));
+    if (document.getElementById("journey")) showStopped(p.message || "Something went wrong.");
+    else { restoreRespond(); noteLine("", "error", esc(p.message || "error")); }
     trace("phase-observe", "error", esc(p.type || "Error"), esc(p.message || ""));
     return;
   }
@@ -2572,6 +2669,58 @@ function dispatch(event, p) {
 // Reopen the saved lesson after a refresh: the server keeps the last turn's events and the
 // page replays them through the same handler a live stream uses.
 var restoreGen = 0; // var: startSession and resetToSetup above may bump it before this line runs
+// A lesson that stopped before it was written: say so where the learner is looking, and offer another go.
+function showStopped(message) {
+  setThinking(null);
+  setStatus("Stopped");
+  document.getElementById("why-text").textContent = "";
+  document.getElementById("feed").innerHTML = "";
+  dropPlay();
+  const card = document.createElement("div");
+  card.className = "lesson stopped";
+  card.setAttribute("role", "alert");
+  card.innerHTML = `<h3>Your lesson stopped</h3><p>${esc(message)}</p>
+    <div class="btns"><button type="button" class="good" onclick="startSession()">Try again</button>
+      <button type="button" class="quiet" onclick="goHome()">Back to home</button></div>`;
+  document.getElementById("feed").appendChild(card);
+  document.getElementById("start").disabled = false;
+  setFeaturedEnabled(true);
+}
+// The stream broke off. What the learner needs depends on what had already arrived.
+function streamBroke() {
+  if (document.getElementById("journey")) { showStopped("The connection dropped before the lesson was ready."); return; }
+  setThinking(null);
+  setStatus("Your turn");
+  if (document.querySelector("#feed .lesson .respond, #feed .lesson .q")) return; // still answerable: only the game was lost
+  restoreRespond();
+  noteLine("", "error", "The connection dropped before the tutor replied. Send your answer again.");
+}
+async function playReplay(i) {
+  const gen = ++restoreGen;
+  replaying = true;
+  try {
+    const resp = await fetch(`replays/${i}.json`);
+    if (!resp.ok) throw new Error("status " + resp.status);
+    const events = await resp.json();
+    for (const [event, data] of events) {
+      await new Promise(r => setTimeout(r, REPLAY_PAUSE[event] || 0));
+      if (gen !== restoreGen) return; // the visitor left
+      dispatch(event, data);
+    }
+    setStatus("Replay");
+  } catch (e) {
+    if (gen === restoreGen) showStopped("The recording couldn’t be loaded. Go home and pick another.");
+  }
+}
+const REPLAY_PAUSE = { gap: 1200, workflow: 1200, artifact: 1200, play: 400 };
+function replayEnd() {
+  const end = document.createElement("div");
+  end.className = "replay-end";
+  end.innerHTML = `<p>This is where Alice answers, and her answer decides what comes next.</p>
+    <div class="btns"><button type="button" class="good" onclick="goHome(); startSession()">Start my own lesson</button>
+      <button type="button" class="quiet" onclick="goHome()">Back to home</button></div>`;
+  document.getElementById("feed").appendChild(end); // after the lesson and its game
+}
 async function restoreSession() {
   const gen = ++restoreGen;
   let id = null;
