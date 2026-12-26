@@ -1036,6 +1036,22 @@ def _pull_in(p: DrawnPart) -> tuple[float, float]:
     return (dx, dy) if max(abs(dx), abs(dy)) <= _SLIP else (0, 0)
 
 
+_SMALLEST = 3  # one of several things, any smaller, is a dot on a phone
+
+
+def _grow_small(stage: DrawnStage, states: list[DrawnState]) -> None:
+    """w and h are the whole group's size. The writer often gives one thing's size instead, and 28 letters
+    end up in the space of one. When each would be too small to see, w and h are read as one thing's size."""
+    for p in stage.parts:
+        if p.cols * p.rows == 1 or p.shape not in ("circle", "box", "card"):
+            continue
+        for sized in (p, *(m for state in states for m in state.moves if m.part == p.id)):
+            for side, copies, most in (("w", p.cols, DRAWN_W - 10), ("h", p.rows, DRAWN_H - 10)):
+                size = getattr(sized, side)
+                if copies > 1 and size is not None and size / copies < _SMALLEST:
+                    setattr(sized, side, min(max(size, _SMALLEST) * copies, most))
+
+
 def _keep_inside(stage: DrawnStage, states: list[DrawnState]) -> None:
     """Move parts that start or end a little off the edge back inside, in the drawing itself."""
     for p in stage.parts:
@@ -1213,6 +1229,7 @@ class PlayBeat(_Strict):
         first, effect = {p.id: p for p in self.stage.parts}, self.stage.effect
         if any(not isinstance(o.after, DrawnState) for o in self.options):
             raise ValueError("a drawn stage needs moves in 'after'")
+        _grow_small(self.stage, [o.after for o in self.options])
         _keep_inside(self.stage, [o.after for o in self.options])
         wrong, ends = _check_drawn(first, "at the start"), []  # every problem at once: the model gets one repair
         for o in self.options:
