@@ -28,14 +28,10 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.66.0
           npx playwright install --with-deps chromium
-      - name: Walk
-        env:
-          RECORD: ${{ inputs.record }}   # never pasted into the script itself
-        run: node scripts/play_site.mjs https://adaptive-learning-2.fly.dev
-      - name: Attach the screenshots
+      - name: Film
+        run: |
+          node scripts/film.mjs https://adaptive-learning-2.fly.dev film-1512 1512 real
+          node scripts/film.mjs https://adaptive-learning-2.fly.dev film-390 390
+      - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: walked-site
-          path: walked-site/
-          if-no-files-found: ignore
+        with: { name: film, path: "film-*/" }
