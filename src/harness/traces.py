@@ -39,6 +39,7 @@ ACTIONS = {
     "/courses/{course_id}/sessions": "Started a course",
     "/courses/{course_id}/placement/questions": "Opened the placement questions",
     "/courses/{course_id}/placement/answers": "Answered or skipped placement",
+    "/lab/tutor": "Asked the robot tutor",
     "/gateway/v1/chat/completions": "Project code asked a model",
 }
 

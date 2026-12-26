@@ -355,6 +355,21 @@ def in_agent() -> bool:
     return _AGENT.get() is not None
 
 
+def here():
+    """The place in the trace, for `at` in a thread that carries the work on later."""
+    return otel_context.get_current()
+
+
+@contextmanager
+def at(place):
+    """Spans opened inside belong under `place`, also when its request has ended."""
+    token = otel_context.attach(place)
+    try:
+        yield
+    finally:
+        otel_context.detach(token)
+
+
 def top_agent_span(trace_id: str) -> int | None:
     """The id of this trace's topmost agent span, also after it ended; None when it has none.
     Asked by trace id, so one request never gets another's."""

@@ -2,7 +2,7 @@
 Tell the owner on Discord when a learner hits an error (#235).
 
 Every `failed` row in the failure log (src/harness/events.py) sends one message, at most one an
-hour for the same step and reason. It is sent in the background, and a problem with Discord
+hour for the same step and reason. Spent credit sends one an hour whichever step met it. It is sent in the background, and a problem with Discord
 never reaches the learner. The message says which step broke and links to the panel. It never
 holds the row's detail, which can quote a provider or a learner.
 """
@@ -40,7 +40,8 @@ def _webhook() -> str | None:
 def failed(row: dict, refused: dict | None = None) -> None:
     """Send one message about a `failed` row, unless the same one went out in the last hour."""
     url = _webhook()
-    key = f"{row['step']}|{row['reason']}"
+    spent = row["reason"].endswith(events.OUT_OF_CREDIT)  # every step meets it: one message for all
+    key = row["reason"] if spent else f"{row['step']}|{row['reason']}"
     if url and _claim(key):
         _send(url, _message(row, refused or {}), key, row["trace_id"])
 
@@ -84,15 +85,22 @@ def _release(key: str) -> None:
 
 
 def _message(row: dict, refused: dict) -> str:
+    fix = panel.credit_fix(row["reason"])
+    if fix:
+        lines = [f"**{fix['headline']}**, <t:{int(time.time())}:f>",
+                 f"Parts of the tutor stay broken until you add some: {fix['url']}"]
+        return "\n".join(lines + _footer(row))
     why = f"`{row['reason']}`"
     if refused:
         why += f" ({refused.get('http_status')} from {refused.get('refused_by')})"
     lines = [f"**A learner hit an error: {panel.label(row['step'])}**", f"{why}, <t:{int(time.time())}:f>"]
+    return "\n".join(lines + _footer(row))
+
+
+def _footer(row: dict) -> list[str]:
     app = os.environ.get("FLY_APP_NAME", "").strip()
-    if app:
-        lines.append(f"See what happened: https://{app}.fly.dev/admin?open={row['trace_id']}")
-    lines.append(f"-# The same error is sent at most once every {QUIET_MINUTES} minutes.")
-    return "\n".join(lines)
+    link = [f"See what happened: https://{app}.fly.dev/admin?open={row['trace_id']}"] if app else []
+    return link + [f"-# The same error is sent at most once every {QUIET_MINUTES} minutes."]
 
 
 def _send(url: str, content: str, key: str, trace_id: str = "") -> None:
