@@ -270,8 +270,10 @@ def _mended(text: str) -> str:
             at = e.pos
         if edits == 3:
             continue
-        # A ":" where a list should go on means the list was never closed: that belongs before the last comma.
-        comma = now.rfind(",", 0, at) if now[at:at + 1] == ":" else -1
+        # Lost right after a comma, or at a ":" inside a list: the bracket belongs before that comma.
+        # (Python versions name this place differently, so it is worked out here.)
+        after_comma = now[:at].rstrip().endswith(",")
+        comma = now.rfind(",", 0, at) if after_comma or now[at:at + 1] == ":" else -1
         cuts = [now[:p] + b + now[p:] for p in ([comma] if comma >= 0 else [at]) for b in "]}"]
         if now[at:at + 1] and now[at] in "]}":
             cuts.append(now[:at] + now[at + 1:])
