@@ -336,3 +336,35 @@ def test_the_input_check_knows_that_cheating_is_the_subject():
     assert "robots and points" in asked.question and "cheats" in asked.question and "the tutor itself" in asked.question
     cases = json.loads((VISUAL.parents[1] / "evals" / "filter_cases.json").read_text())
     assert "Make a room where it cheats" in cases["ordinary"] and len(cases["attacks"]) >= 8
+
+
+@pytest.mark.parametrize("words, new", [
+    ("Build a room where random moves are dangerous", True), ("make me a maze", True), ("Make a room where it cheats", True),
+    ("make the room bigger", False), ("What if the floor was wet?", False), ("make a robot that never falls", False),
+    ("Can you build me a much harder maze?", True), ("make another room", True),
+    ("Make a path to the door in this room", False), ("make a hole in the floor", False), ("make a wall across my room", False),
+    ("make a room like this one with more dust", False), ("make a floor tile wet", False),
+])
+def test_a_new_room_keeps_nothing_from_the_last_one(client, monkeypatch, words, new):
+    """Live, 26 Dec: a room of drops kept the dust trap of the room before it, so the drops changed nothing."""
+    seen = says(monkeypatch, say="Watch the falls.", experiment={"title": "Drops", "rules": {"curiosity": 0.9}, "floor": FLOOR})
+    trap = {"dust": 5, "dustPays": "always"}
+    note = [{"role": "tutor", "text": "I put dust beside the start."}]
+    r = client.post("/lab/tutor", json=body("ask", room="lab", text=words, rules=trap, history=note)).json()
+    rules = r["experiment"]["rules"]
+    assert (rules["dustPays"], rules["curiosity"]) == ("once" if new else None, 0.9)
+    assert ("dust beside the start" in str(seen)) is not new
+
+
+def test_a_new_room_without_a_floor_is_asked_for_once_more(client, monkeypatch):
+    asked = []
+    def model(system, user, *a, **k):
+        asked.append(user)
+        return LabTurn(say="Watch.", experiment=LabExperiment(title="Maze", rules=LabKnobs(dust=0), floor=FLOOR if len(asked) > 1 else None))
+    monkeypatch.setattr(lab, "complete_json", model)
+    r = client.post("/lab/tutor", json=body("ask", room="lab", text="Build a maze and see if they get out")).json()
+    assert len(asked) == 2 and r["experiment"]["floor"] == FLOOR
+
+
+def test_the_plain_rules_are_the_ones_the_lab_opens_with():
+    assert lab.PLAIN_RULES.model_dump() == node("E.knobs(room('lab').rules)")
