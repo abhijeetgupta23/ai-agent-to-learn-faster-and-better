@@ -1342,3 +1342,73 @@ class GateLog(_Strict):
     gate: Literal["shape", "try_first", "rung", "tool"]
     attempt: int
     reason: str
+
+
+# --- "Train a robot" (D-067): what the tutor may say and change in a room ---
+
+LAB_TILES = ".#SDd~x"
+LAB_SAY_MAX_WORDS = 70  # the prompt asks for 45; past this it is a wall of text
+
+
+def check_lab_floor(rows: list[str]) -> list[str]:
+    """A floor the robot can stand on: 2 to 8 equal rows of 2 to 12 known tiles, with one start."""
+    if not 2 <= len(rows) <= 8 or not 2 <= len(rows[0]) <= 12:
+        raise ValueError("a floor is 2 to 8 rows of 2 to 12 tiles")
+    if any(len(r) != len(rows[0]) for r in rows):
+        raise ValueError("every row of the floor has the same length")
+    if any(t not in LAB_TILES for r in rows for t in r):
+        raise ValueError(f"a tile is one of {LAB_TILES}")
+    if sum(r.count("S") for r in rows) != 1:
+        raise ValueError("a floor has exactly one start, S")
+    return rows
+
+
+class LabKnobs(_Strict):
+    """The rules of a room. The limits are the same as LIMITS in docs/visual/lab-engine.js."""
+
+    door: float | None = Field(default=None, ge=0, le=100)
+    small: float | None = Field(default=None, ge=0, le=100)
+    dust: float | None = Field(default=None, ge=-10, le=20)
+    step: float | None = Field(default=None, ge=-5, le=1)
+    fall: float | None = Field(default=None, ge=-100, le=0)
+    patience: float | None = Field(default=None, ge=0, le=0.99)
+    curiosity: float | None = Field(default=None, ge=0, le=1)
+    tries: int | None = Field(default=None, ge=10, le=1500)
+    wet: float | None = Field(default=None, ge=0, le=0.5)
+    dustPays: Literal["always", "once"] | None = None
+    learns: Literal["now", "ahead"] | None = None
+    method: Literal["best", "actual"] | None = None
+
+
+class LabExperiment(_Strict):
+    """A change to the room that the page really runs."""
+
+    title: str = Field(min_length=1, max_length=48)
+    rules: LabKnobs = Field(default_factory=LabKnobs)
+    floor: list[str] | None = None
+
+    @field_validator("floor")
+    @classmethod
+    def _floor_ok(cls, v: list[str] | None) -> list[str] | None:
+        return v if v is None else check_lab_floor(v)
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> "LabExperiment":
+        if self.floor is None and not self.rules.model_dump(exclude_none=True):
+            raise ValueError("an experiment changes the floor or at least one rule")
+        return self
+
+
+class LabTurn(_Strict):
+    """One reply of the tutor in a room."""
+
+    say: str = Field(min_length=1)
+    point: list[tuple[int, int]] = Field(default_factory=list)
+    experiment: LabExperiment | None = None
+
+    @field_validator("say")
+    @classmethod
+    def _say_cap(cls, v: str) -> str:
+        if len(v.split()) > LAB_SAY_MAX_WORDS:
+            raise ValueError(f"say is over {LAB_SAY_MAX_WORDS} words")
+        return v

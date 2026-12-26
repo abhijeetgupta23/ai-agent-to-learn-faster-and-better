@@ -402,3 +402,9 @@ How to use it:
 - replaces: nothing; extends D-064
 - affects: `src/tools/play_review.py`, `src/schemas.py`, `src/tools/play.py`
 - why: In plain words: about half of single tries are refused by our own checks, and trying again makes the learner wait. The writer model is cheap, so two write at once and the first game that passes is used. The other starts nothing new. The reviewer now writes down what each picture shows before it judges, because it had let "7 single letters" through as one long bar.
+
+## D-067 · Train a robot: the learner's rules run for real, and the tutor can run its own experiment
+- date: 2026-12-26 · status: active · source: owner ("learner agent should wow me"), story #268
+- replaces: nothing; sits beside the written lessons (D-058)
+- affects: `docs/visual/lab*.{html,js}`, `docs/visual/index.html`, `src/server/lab.py`, `src/agent/lab_tutor.py`, `src/schemas.py` (`LabTurn`)
+- why: In plain words: a lesson took one to three minutes to appear, and its scenes were written in advance. Here thirty small robots really learn in the learner's browser, in a fraction of a second, from the rules the learner sets. A bad rule gives real bad behaviour, so the page never has to pretend. The learner guesses, trains, sees it go wrong, reads two lines on why, and fixes it. Asked "what if the floor was wet?", the tutor answers by changing the room; the page runs it, and the tutor explains what happened, not what it expected. Code keeps the tutor in bounds: it changes a room only when asked, "I'm stuck" goes one step at a time, a sentence with a number that isn't in the run is dropped, and the last room has no tutor. Thirty robots and not one, because one can be lucky. This is one hand-made topic, against the owner's "no hardcoding per course": first a lesson worth copying, then an agent that builds others like it. The mistakes people make in this topic are not kept in this public repo.
