@@ -133,6 +133,34 @@ def test_a_number_nobody_measured_is_not_shown(client, monkeypatch):
     assert client.post("/lab/tutor", json=body()).json()["say"] == "It swept 29 times. What does one more sweep pay?"
 
 
+def test_the_tutor_never_talks_in_code(client, monkeypatch):
+    says(monkeypatch, say="It loops on the dust at [1,2] all day. Watch last_delivered now. Which pays more?")
+    assert client.post("/lab/tutor", json=body()).json()["say"] == "It loops on the dust all day. Which pays more?"
+
+
+def test_a_message_that_is_all_code_still_says_something(client, monkeypatch):
+    says(monkeypatch, say="Watch first_door_try.", experiment=WET)
+    d = client.post("/lab/tutor", json=body("ask", text="what if it was wet?")).json()
+    assert d["say"].startswith("I changed the room") and d["experiment"]
+
+
+def test_the_tutor_reads_the_pages_words(client, monkeypatch):
+    """Every number the page measures and every rule has a plain name, and no plain name holds a digit."""
+    sent = says(monkeypatch, say="It kept sweeping.")
+    facts = node("run('pay').facts")
+    client.post("/lab/tutor", json=body(facts=facts, rules={"dustPays": "once", "learns": "now"}))
+    room = sent[0].split("THE ROOM NOW:")[1].split("YOUR TASK")[0]
+    assert "_" not in room and "dustPays" not in room and "swept forever" in room
+    assert set(facts) == set(lab._FACT_WORDS) and set(LabKnobs.model_fields) == set(lab._RULE_WORDS)
+    assert not any(c.isdigit() for w in [*lab._FACT_WORDS.values(), *lab._RULE_WORDS.values()] for c in w)
+
+
+def test_the_rooms_the_tutor_is_told_about_do_what_it_is_told():
+    assert node("E.crowd(['S.#...', '.##.#.', '....#D'], {}).facts.robots_delivered") == 30
+    curious = "E.crowd(['S......D', '.xxxxxx.', '........'], { curiosity: %s, method: 'actual', step: -1, fall: -20 }).facts"
+    assert node(f"{curious % 0.9}.robots_delivered") < 15 < node(f"{curious % 0.1}.robots_delivered")
+
+
 def test_each_stuck_press_goes_one_step_further(client, monkeypatch):
     sent = says(monkeypatch, say="Look at the dust.")
     for n in (1, 2, 3, 9):

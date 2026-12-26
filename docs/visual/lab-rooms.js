@@ -64,7 +64,7 @@
       why: "Look at the numbers on the floor. Only the tiles beside the door have one. Everywhere else says 0, so far from the door it has nothing to follow.",
       name: "the Bellman update, the heart of Q-learning", learned: "Each tile learns from the next one, so the door’s pay spreads back step by step, a little smaller each time.",
       check: { ask: "The tile beside the door says 10. The one before it says 9. What should the one before that say?", choices: ["8", "8.1", "9"], right: 1, because: "Each step back keeps 90% of the number, so it is 9 × 0.9 = 8.1." },
-      ideas: ["What if it had no patience?", "What if the door was twice as far?", "What if there were two green doors?"],
+      ideas: ["What if the door paid 100?", "What if the door was twice as far?", "What if there were two green doors?"],
     },
     {
       id: "edge", tab: "The edge", title: "Fast route or safe route",
