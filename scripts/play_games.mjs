@@ -65,14 +65,14 @@ async function writtenFor(browser, topic, problems, goOn = false) {
     while (Date.now() - t0 < LESSON_MS) {
       seen = await page.evaluate(() => {
         const refused = /^error/.test(document.getElementById("status").textContent); // the request itself failed
-        return { ...window.seen, error: window.seen.error || (refused ? document.querySelector("#feed .note-line.err")?.textContent.trim().slice(0, 200) || "no reason given" : "") };
+        return { ...window.seen, over: !document.getElementById("start").disabled, error: window.seen.error || (refused ? document.querySelector("#feed .note-line.err")?.textContent.trim().slice(0, 200) || "no reason given" : "") };
       });
-      if (seen.cost !== null || seen.error) break; // the turn is over
+      if (seen.over || seen.error) break; // not at the first cost: that comes with the lesson, and its game can take another minute
       await page.waitForTimeout(1000);
     }
     // A game is still played when its lesson failed, but the run is never called clean.
     if (seen.error) problems.push(`the lesson failed: ${seen.error}`);
-    else if (seen.cost === null) problems.push(`the lesson did not finish in ${LESSON_MS / 60_000} minutes`);
+    else if (!seen.over) problems.push(`the lesson did not finish in ${LESSON_MS / 60_000} minutes`);
     else if (!seen.lessonAt) problems.push(`the turn ended without a lesson on the page: ${seen.tools.join("; ") || "no reason given"}`);
     await page.screenshot({ path: `${OUT}/${topic}-lesson.png`, fullPage: true });
     if (goOn && seen.play && !seen.error) seen.after = await wentOn(page, seen.play, problems);
@@ -200,7 +200,7 @@ await browser.close();
 
 rows.sort((a, b) => topics.indexOf(a.topic) - topics.indexOf(b.topic));
 const or = (v, unit) => v === null ? "–" : unit === "$" ? `$${v.toFixed(4)}` : `${v.toFixed(0)} s`;
-const table = ["| Topic | Game | Stages | Game after | Lesson after | Lesson cost | Problems |", "|---|---|---|---|---|---|---|",
+const table = ["| Topic | Game | Stages | Game after | Lesson after | Cost, before the game's last steps | Problems |", "|---|---|---|---|---|---|---|",
   ...rows.map((r) => `| ${r.topic} | ${r.play ? r.play.title : "none"} | ${r.play ? r.play.beats.map((b) => b.stage.kind).join(", ") : "–"} | ${or(r.game)} | ${or(r.lesson)} | ${or(r.cost, "$")} | ${r.problems.length} |`)].join("\n");
 for (const r of rows) {
   if (r.play && !r.topic.startsWith("saved:")) console.log(`GAME ${r.topic} ${JSON.stringify(r.play)}`);

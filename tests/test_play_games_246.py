@@ -12,7 +12,7 @@ GAME = (ROOT / "docs" / "visual" / "play.js").read_text()
 
 
 @pytest.mark.parametrize("name", ["function dispatch(event, p)", "function startSession()", "const DOMAINS =", 'id="domain"', 'id="status"',
-                                  'id="feed"', 'id="home"', 'id="main"', '"lf_learner_id"', '"note-line "'])
+                                  'id="feed"', 'id="home"', 'id="start"', 'id="main"', '"lf_learner_id"', '"note-line "'])
 def test_the_page_still_has_what_the_player_uses(name):
     assert name in PAGE
     assert re.search(r"[\w-]+", name.split('"')[1] if '"' in name else name.split()[1])[0] in PLAYER
