@@ -462,3 +462,9 @@ How to use it:
 - replaces: nothing
 - affects: `src/course_graph.py`, `src/agent/lab_tutor.py`, `src/tools/generate.py`, `src/agent/teacher.py`, `src/server/admin.py`, `src/server/admin.html`
 - why: In plain words: the map of what people usually get wrong is what makes the tutor aim well, and this code is public. So the owner adds the map on the private panel, the server keeps it, and the tutor reads one room's part. Any other lesson gets the one topic that is about the same thing, or nothing: a wrong topic does more harm than none. A check stops any reply that copies it. It cannot stop a reply that says the same thing in other words: teaching is doing that.
+
+## D-066g · A game's plan starts from the course map, and only the planner reads it
+- date: 2026-12-26 · status: active · source: owner ("plug them to agent online for game gen and stuff"), story #287
+- replaces: nothing; extends D-064 and D-069
+- affects: `src/tools/play_review.py`, `src/agent/autonomous.py`, `scripts/play_games.mjs`
+- why: In plain words: the planner used to guess what people get wrong on a topic. When the owner's private map has the topic, the planner now gets its usual mistakes, picks one that fits, and plans a scene where the learner makes it and a scene where they catch it. The model that writes the game never sees the map, so it has nothing to copy. A plan that repeats the map is made again without it, and a finished game that does is not shown. A mistake the map marks as a guess may not be presented as something people often do. A topic without a map works as before.
