@@ -219,5 +219,12 @@ def test_the_run_before_an_experiment_is_kept_first():
     replaces it (Codex on PR 269)."""
     js = (VISUAL / "lab.js").read_text()
     body = js[js.index("function experiment("):js.index("function backToMine(")]
-    assert body.index("prior = result") < body.index("result = E.crowd(")
+    assert body.index("prior = trained(floor, rules)") < body.index("; result = trained(")
     assert 'kind === "result" && prior ? prior.facts' in js
+
+
+def test_the_tutor_gets_the_settings_that_made_the_numbers():
+    """A slider moved after a run must not be sent as if it had made that run (Codex on PR 269)."""
+    js = (VISUAL / "lab.js").read_text()
+    assert js.count("E.crowd(") == 1  # every run goes through trained(), which keeps its floor and rules
+    assert "floor: res ? res.floor : floor, rules: res ? res.rules : rules, facts: res ? res.facts" in js

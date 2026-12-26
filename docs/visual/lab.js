@@ -25,6 +25,7 @@
   const pct = v => `${Math.round(v * 100)}%`;
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const full = r => E.knobs(r);
+  const trained = (onFloor, withRules) => ({ ...E.crowd(onFloor, withRules), floor: onFloor, rules: { ...withRules } }); // a run keeps the settings that made it
 
   // ---- drawing ----
   function box() {
@@ -162,9 +163,9 @@
     $("rooms").innerHTML = ROOMS.map(r => `<button type="button" data-room="${r.id}"${r.id === room.id ? ` aria-current="step"` : ""} class="${place.done[r.id] ? "done" : place.later[r.id] ? "later" : ""}">${esc(r.tab)}</button>`).join("");
   }
   function knobHtml(id) {
-    const d = KNOBS[id], v = full(rules)[id];
-    if (d.choices) return `<div class="knob"><span class="lab" id="k-${id}">${esc(d.label)}</span><div class="choices" role="group" aria-labelledby="k-${id}">${d.choices.map(([val, words]) => `<button type="button" data-knob="${id}" data-value="${val}" aria-pressed="${v === val}">${esc(words)}</button>`).join("")}</div></div>`;
-    return `<div class="knob"><label for="k-${id}"><span>${esc(d.label)}</span><output id="o-${id}">${d.percent ? pct(v) : v}</output></label><input type="range" id="k-${id}" data-knob="${id}" min="${d.min}" max="${d.max}" step="${d.step}" value="${v}"></div>`;
+    const d = KNOBS[id], v = full(rules)[id], off = trial ? " disabled" : ""; // the tutor's experiment is only to look at
+    if (d.choices) return `<div class="knob"><span class="lab" id="k-${id}">${esc(d.label)}</span><div class="choices" role="group" aria-labelledby="k-${id}">${d.choices.map(([val, words]) => `<button type="button" data-knob="${id}" data-value="${val}" aria-pressed="${v === val}"${off}>${esc(words)}</button>`).join("")}</div></div>`;
+    return `<div class="knob"><label for="k-${id}"><span>${esc(d.label)}</span><output id="o-${id}">${d.percent ? pct(v) : v}</output></label><input type="range" id="k-${id}" data-knob="${id}" min="${d.min}" max="${d.max}" step="${d.step}" value="${v}"${off}></div>`;
   }
   const later = () => place.done[room.id] || room.open ? "" : `<button type="button" class="plain" data-do="later">Skip this room, come back later</button>`;
   function nextRoom() { const i = ROOMS.indexOf(room); return ROOMS.slice(i + 1).find(r => !place.done[r.id]) || ROOMS.find(r => !place.done[r.id] && r !== room && !r.open) || ROOMS[ROOMS.length - 1]; }
@@ -220,7 +221,7 @@
 
   function train() {
     turnNo++; tutorSays(""); // an answer about the last run would be about the wrong robots
-    result = E.crowd(floor, rules); runs++;
+    result = trained(floor, rules); runs++;
     phase = "watch";
     if (room.open) phase = "turn";
     learner.pose("point");
@@ -242,7 +243,7 @@
     if (kind === "stuck") stuck++;
     const res = trial && kind === "result" ? trial.result : result;
     tutorSays(kind === "ask" ? "Thinking about your question…" : kind === "result" ? "Reading what happened…" : "Looking at your robots…", true); lockTutor(true);
-    const body = { kind, room: here, floor, rules, facts: res ? res.facts : {}, before: kind === "result" && prior ? prior.facts : {}, goal: room.goal || "", text: text || "", stuck: Math.max(1, stuck), history: chat.slice(-6) };
+    const body = { kind, room: here, floor: res ? res.floor : floor, rules: res ? res.rules : rules, facts: res ? res.facts : {}, before: kind === "result" && prior ? prior.facts : {}, goal: room.goal || "", text: text || "", stuck: Math.max(1, stuck), history: chat.slice(-6) };
     let reply = null, trouble = "The tutor can’t answer right now. Your robots still work, so keep trying things.";
     try {
       const r = await fetch("../lab/tutor", { method: "POST", headers: { "Content-Type": "application/json", ...(TOKEN ? { "X-Demo-Token": TOKEN } : {}) }, body: JSON.stringify(body) });
@@ -263,12 +264,12 @@
     const nextRules = { ...rules }, nextFloor = x.floor || floor;
     for (const k in x.rules) if (x.rules[k] != null) nextRules[k] = x.rules[k];
     try { E.readFloor(nextFloor); } catch (e) { return; }
-    prior = result || E.crowd(floor, rules);
+    prior = trained(floor, rules); // with the settings as they are now, so the experiment is the only change
     if (room.open) { // in the open lab the tutor builds the learner's own room
-      rules = nextRules; floor = nextFloor; keepFloor(); result = E.crowd(floor, rules); runs++;
+      rules = nextRules; floor = nextFloor; keepFloor(); result = trained(floor, rules); runs++;
       show(result, () => { place.rules[room.id] = { ...rules }; save(); drawPanel(); askTutor("result"); }); drawPanel(); return;
     }
-    trial = { title: x.title, rules, floor, result: E.crowd(nextFloor, nextRules), phase };
+    trial = { title: x.title, rules, floor, result: trained(nextFloor, nextRules), phase };
     rules = nextRules; floor = nextFloor;
     learner.pose("watch");
     show(trial.result, () => { drawPanel(); askTutor("result"); });
