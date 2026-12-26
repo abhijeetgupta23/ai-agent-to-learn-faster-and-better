@@ -38,7 +38,7 @@ from src.schemas import (
     movement,
 )
 import src.tools.play_review as play_review
-from src.tools import diagnose_learner, generate_artifact, make_play, plan_workflow, update_learner_model
+from src.tools import diagnose_learner, generate_artifact, make_play, play_memory, plan_workflow, update_learner_model
 
 log = logging.getLogger(__name__)
 
@@ -255,12 +255,16 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit, n
             missing.append(True)
             return emit("no_play", {"step_number": step.step_number, "why": list(why)})
         state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
+        state["game"] = play_memory.kept(play, step.step_number)  # for the tutor, and for the next game's plan
         emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"),
                       **({"refused": list(why)} if why else {}), **({"from_map": True} if notes else {})})
 
+    last = play_memory.told(state.get("game"))
+    state["game"] = None  # until this lesson's own game is ready, the tutor is told of none
+
     def work():
         _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream, private notes included
-        play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why, running, notes=notes)
+        play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why, running, notes=notes, last=last)
         if not stop.is_set():
             tell(play)
 

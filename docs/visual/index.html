@@ -1499,10 +1499,17 @@ function showPlay(play, stepNo) {
     feed.prepend(box);
   }
   try {
-    playing = { box, busy: false };
-    playing.stage = window.Play.mount(box, play, { sound: currentFormat === "listen" });
+    playing = { box, busy: false, picks: [] };
+    playing.stage = window.Play.mount(box, play, {
+      sound: currentFormat === "listen",
+      onPick: (scene, choice) => { if (playing?.box === box && playing.picks.length < 30) playing.picks.push([scene, choice]); },
+    });
     box.addEventListener("click", () => { if (playing) playing.busy = true; }, { once: true });
   } catch (e) { box.remove(); playing = null; } // a game that can't be drawn never stops a lesson
+}
+// What was picked in the lesson's game so far goes along with the next answer: the tutor and the next game use it (#298).
+function gamePicks() {
+  return playing?.picks.length ? { game: { step: Number(playing.box.dataset.step), picks: playing.picks } } : {};
 }
 function dropPlay() {
   if (playing) { playing.stage?.stop(); playing.box.remove(); }
@@ -2264,7 +2271,7 @@ function submitResponse(correct, notes, typed = false) {
   trace("phase-observe", "observe", "Your answer", `${correct ? "correct" : "incorrect"}${notes ? " · " + esc(notes) : ""}`);
 
   agentLabelSet = false;
-  streamSSE(`/agent/sessions/${currentSessionId}/respond_stream`, { correct, notes, typed: Boolean(typed && notes) }, null);
+  streamSSE(`/agent/sessions/${currentSessionId}/respond_stream`, { correct, notes, typed: Boolean(typed && notes), ...gamePicks() }, null);
 }
 
 function showDone(res) {

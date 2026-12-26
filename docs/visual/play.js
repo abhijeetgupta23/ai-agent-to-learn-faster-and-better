@@ -48,8 +48,8 @@
   const SOUND_KEY = "lf_game_sound";
   function readSound(fallback) { try { const kept = localStorage.getItem(SOUND_KEY); return kept ? kept === "on" : fallback; } catch (e) { return fallback; } }
 
-  // Draws `play` into `host`. Returns { stop, lessonReady } for the page.
-  function mount(host, play, { sound: soundFirst = false } = {}) {
+  // Draws `play` into `host`. `onPick(scene, choice)` hears every pick, by position in `play`. Returns { stop, lessonReady } for the page.
+  function mount(host, play, { sound: soundFirst = false, onPick = () => {} } = {}) {
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
     const kept = readOwner();
     let owner = kept || { who: 0, name: "" }, beat = 0, now = 0, queue = [], alive = true, busy = false, tries = 0, firstTry = 0;
@@ -136,7 +136,7 @@
       say.textContent = `${b.name}: “${b.says}” ${b.situation}`; speak(`${b.says} ${b.situation}`); busy = false; choices.textContent = "";
       order(b, beat).forEach(n => {
         const o = b.options[n], button = el("button", "play-do", o.text);
-        button.type = "button"; button.addEventListener("click", () => { if (!busy) choose(o, button); });
+        button.type = "button"; button.addEventListener("click", () => { if (!busy) { onPick(beat, n); choose(o, button); } });
         choices.appendChild(button);
       });
     }
