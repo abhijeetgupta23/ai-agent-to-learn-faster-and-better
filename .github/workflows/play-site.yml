@@ -1,0 +1,41 @@
+name: Walk the site
+
+# Clicks through the live site like a visitor and says what is a dead end (scripts/play_site.mjs).
+# Started by a person. It starts one or two real lessons (a few cents each), gates nothing, and a
+# failed run is a list of things to look at.
+on:
+  workflow_dispatch:
+    inputs:
+      record:
+        description: "Also record this replay again and print it (0, 1 or 2; empty for none)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-site
+  cancel-in-progress: false
+
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a browser
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.0
+          npx playwright install --with-deps chromium
+      - name: Walk
+        env:
+          RECORD: ${{ inputs.record }}   # never pasted into the script itself
+        run: node scripts/play_site.mjs https://adaptive-learning-2.fly.dev
+      - name: Attach the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: walked-site
+          path: walked-site/
+          if-no-files-found: ignore

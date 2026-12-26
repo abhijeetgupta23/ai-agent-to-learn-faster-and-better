@@ -410,6 +410,7 @@ def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], N
     sink = _thinking_sink.get()
 
     tool_calls = 0
+    taught = False
     final_text = ""
     while True:
         def _call():
@@ -458,6 +459,7 @@ def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], N
                     {"type": "tool_result", "tool_use_id": block.id, "content": content}
                 )
                 emit("tool_result", {"tool": block.name, "ok": True})
+                taught = taught or block.name == "teach"
             except Exception as e:  # surfaced to the model so it can adapt
                 results.append(
                     {
@@ -477,6 +479,8 @@ def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], N
                 }
             ]
         messages.append({"role": "user", "content": user_content})
+        if taught:  # the lesson is the turn's reply: asked for more, the model writes the lesson out again
+            break
 
     if final_text:
         emit("agent_text", {"text": final_text})

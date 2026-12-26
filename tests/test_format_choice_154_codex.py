@@ -219,7 +219,7 @@ def test_leaving_a_session_stops_listen_and_keeps_the_old_resets():
     # Codex round 10: Change topic left Listen talking. Same pass found the round-6 edit had
     # commented out `totalSteps = 0; pendingSeed = null;` on the reset lines.
     src = _src()
-    reset = src[src.index("function resetToSetup()"):]
+    reset = src[src.index("function resetToSetup("):]
     reset = reset[:reset.index("\n}\n")]
     assert "speechSynthesis.cancel()" in reset
     assert re.search(r"^\s*currentSessionId = null; totalSteps = 0; pendingSeed = null;", reset, re.M)
