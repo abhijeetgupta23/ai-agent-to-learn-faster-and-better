@@ -168,6 +168,11 @@ def test_a_bar_over_its_limit_looks_different_with_the_words_hidden():
     assert spill not in plain
 
 
+def test_the_writer_is_told_a_limit_is_only_for_a_most():
+    """Codex, PR 267: going over is drawn as bad, so a pass mark would show the opposite."""
+    assert "never use it for\n  a minimum, a goal or a pass mark" in play_tool.PLAY_SYSTEM
+
+
 def test_a_limit_is_named_as_plain_text_and_stays_on_the_bars():
     stage = {**LIMITED, "limit": {"at": 4, "name": "<b>max"}}
     assert "&lt;b&gt;max" in play_js(f"Stages.draw({json.dumps(stage)}, [0, 0], [6, 0], 1)")

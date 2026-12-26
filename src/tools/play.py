@@ -56,9 +56,10 @@ Ready-made stages:
   gate, store (what is behind it), items (2 or 3, each with "harmful"), after: 1 through or 0 stopped
   for each item. A harmful one that gets through wrecks the store. No start.
 - levels: amounts rise and fall. Trade-offs, scores, budgets, energy.
-  names (2 or 3), start and after: a number 0 to 10 for each. When the words name a limit, a budget, a target
-  or a minimum, add "limit": {"at": 1 to 9 on the same scale, "name": "Limit"}. The page draws that line across
-  the bars and marks what goes over it. Without it nobody can see that a bar is too high. Leave it out otherwise.
+  names (2 or 3), start and after: a number 0 to 10 for each. When the words name a most that
+  must not be passed (a limit, a budget, a maximum), add "limit": {"at": 1 to 9 on the same scale, "name": "Limit"}. The page draws that line across
+  the bars and marks what goes over it. Without it nobody can see that a bar is too high. Going over is drawn as bad, so never use it for
+  a minimum, a goal or a pass mark.
 - bridge: steps the learner walks over in order, falling where one is missing. Only for a job someone really
   carries out step by step in one order; never for reasons, a proof, a sum or an argument. steps (3 or 4, first one first), after: 1 laid or 0 missing for each step. The right
   option lays all of them. No start.

@@ -83,7 +83,8 @@ Then compare the two, entry by entry. "7 letters" next to one long bar is a prob
 Report a problem only when one of these is true:
 - A picture does not show what the words beside it say: the wrong number of things, a size or direction
   that contradicts them, or the thing they talk about is not in the picture. A limit, a budget or a
-  target in the words with nothing on the picture that marks it is this problem.
+  maximum in the words with nothing on the picture that marks it is this problem. So is a line drawn as a
+  limit where going over it is good.
 - A fact, sum or number is false.
 - The option marked right is not the best one, or another option is just as right.
 - A scene is about something other than this lesson's idea, or doesn't follow from the scene before it.
