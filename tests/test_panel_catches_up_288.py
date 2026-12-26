@@ -98,7 +98,7 @@ def lesson(monkeypatch, game, *, broken=False):
     return start_stream()
 
 
-def no_game(step, concept, learner, source, seen, stop, why, running):
+def no_game(step, concept, learner, source, seen, stop, why, running, notes=""):
     why.append("refused: the picture covers a word")
     return None
 
@@ -113,7 +113,7 @@ def test_a_lesson_without_a_game_says_so_and_why(admin, monkeypatch):
     assert listed(admin, result="fallback") == []
 
 
-@pytest.mark.parametrize("game", [no_game, lambda *a: a[5].wait(5) and None], ids=["given up", "still being written"])
+@pytest.mark.parametrize("game", [no_game, lambda *a, **_: a[5].wait(5) and None], ids=["given up", "still being written"])
 def test_a_lesson_that_failed_itself_has_no_missing_game(admin, monkeypatch, game):
     r = lesson(monkeypatch, game, broken=True)
     assert [s for s in detail(admin, r)["steps"] if s["name"] == "game"] == []

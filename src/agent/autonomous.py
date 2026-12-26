@@ -232,10 +232,11 @@ def _execute_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict]
         return out
 
 
-def _start_play(step, concept, learner, source: str | None, state: dict, emit) -> Callable[[float], None]:
+def _start_play(step, concept, learner, source: str | None, state: dict, emit, notes: str = "") -> Callable[[float], None]:
     """Write the lesson's game in a thread and emit it when it's ready. No game is never an error,
     but a `no_play` event says why, so a live check can tell a slow game from a refused one.
 
+    `notes` is the private course map's part for this topic: for the planner only, never for the page.
     Returns `finish(wait)`: call it once before the turn closes. A game whose review is still running then is
     shown as it is, unless the review already called it false. One still being written is given up, and the session is charged the most it can still cost, because its real bill comes too late.
     """
@@ -246,16 +247,20 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit) -
     def tell(play) -> None:
         if not told.acquire(blocking=False):
             return
+        why[:] = [w for w in why if not course_graph.copied(w, notes)]
+        if play is not None and play_review.copies(play, notes):  # the last gate before the page
+            why.append("refused: too close to the private notes")
+            play = None
         if play is None:
             missing.append(True)
             return emit("no_play", {"step_number": step.step_number, "why": list(why)})
         state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
         emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"),
-                      **({"refused": list(why)} if why else {})})
+                      **({"refused": list(why)} if why else {}), **({"from_map": True} if notes else {})})
 
     def work():
-        _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream
-        play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why, running)
+        _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream, private notes included
+        play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why, running, notes=notes)
         if not stop.is_set():
             tell(play)
 
@@ -317,7 +322,7 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
         source = ground_context(concept, graph, store, learner=learner)
         notes = course_graph.for_concept(concept.name, concept.description)  # private: for prompts only
         # The game is written beside the lesson, so it can be played while the lesson is still being written.
-        finish_play = _start_play(step, concept, learner, source, state, emit)
+        finish_play = _start_play(step, concept, learner, source, state, emit, notes)
         try:
             artifact = generate_artifact(step, concept, learner, source_context=source, notes=notes)
         except BaseException:

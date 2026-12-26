@@ -520,7 +520,7 @@ def test_the_writer_that_lost_is_paid_for_when_the_turn_closes(teach):
     """Codex, PR 265: the game was on the page, so nobody counted the second writer still at work."""
     let_go = threading.Event()
 
-    def write(*a):
+    def write(*a, **kw):
         def lose():
             with a[-1].step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
                 started.set()
@@ -539,7 +539,7 @@ def test_the_writer_that_lost_is_paid_for_when_the_turn_closes(teach):
 
 def _still_reviewing(ready):
     """A make_play whose review outlasts the lesson's wait, with this game to show meanwhile."""
-    def write(*a):
+    def write(*a, **kw):
         a[-1].ready = ready
         time.sleep(0.6)
         return Play.model_validate(ML)
@@ -755,7 +755,7 @@ def test_a_game_never_shows_the_same_fall_or_crash_twice(stage, wrong, right):
 
 
 def test_a_game_that_took_a_second_try_says_why_the_first_was_refused(teach):
-    def write(*a):
+    def write(*a, **kw):
         a[-2].append("refused: two labels touch")
         return Play.model_validate(ML)
     events = teach(write=write)
