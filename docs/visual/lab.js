@@ -128,7 +128,7 @@
       const dust = !run.floor.tile.includes("~") ? "" : f.sweeps ? `, and swept the dust ${f.sweeps === 1 ? "once" : `${f.sweeps} times`}` : ", and never swept the dust";
       return `It delivered in ${plural(f.steps, "step")}${dust}.${run.floor.tile.includes("x") ? ` While learning, each robot fell about ${plural(f.falls, "time")}.` : ""}`;
     }
-    if (f.outcome === "small_door") return `It took the small door for ${plural(k.small, "point")}, and never carried the parcel to the green one.`;
+    if (f.outcome === "small_door") return `It went to the small door, earned ${plural(k.small, "point")}, and never carried the parcel to the green one.`;
     if (f.outcome === "sweeps_forever") return `It swept the dust ${f.sweeps} times in ${f.steps} steps, earned ${f.pay} points, and never delivered.`;
     if (f.outcome === "fell") return `It fell off after ${plural(f.steps, "step")}.`;
     return `It wandered for ${f.steps} steps and never reached a door.`;

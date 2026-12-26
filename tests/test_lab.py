@@ -302,6 +302,37 @@ def test_every_dust_pile_pays_once():
 
 
 def test_every_suggested_question_says_why_you_would_ask_it():
-    """AG didn't know what "Make a room where it cheats" or "the door paid 100" was for (26 Dec)."""
     for ask, why in node("ROOMS.flatMap(r => r.ideas || [])"):
-        assert why and not re.search(r"\b(pay|pays|paid|cheats?|curiosity)\b", f"{ask} {why}"), ask
+        assert why, ask
+
+
+def test_no_door_or_dust_pays_anyone_on_the_page():
+    """A door isn't a person, so it can't pay (AG, 26 Dec). The learner sets rewards and the robot earns points."""
+    words = node("ROOMS.flatMap(r => [r.tab, r.title, r.setup, r.goal, r.why, r.learned, r.ask, r.guesses, r.ideas, r.check]"
+                 ".flat(3).filter(Boolean).map(w => typeof w === 'string' ? w : JSON.stringify(w)))"
+                 ".concat(Object.values(KNOBS).map(k => k.label + ' ' + JSON.stringify(k.choices || '')))")
+    page = re.sub(r"<style>.*?</style>|<[^>]+>", " ", (VISUAL / "lab.html").read_text(), flags=re.S)
+    for w in [*words, page]:
+        assert not re.search(r"\b(pay|pays|paid|paying|cheats?)\b", w, re.I), w
+        assert not re.search(r"\b(doors?|dust|tiles?|floor) (gives?|gave|learns?|wants?|pulls?)\b", w, re.I), w
+
+
+def test_the_tutor_gets_one_more_try_when_it_says_a_door_pays(client, monkeypatch):
+    replies = [LabTurn(say="The door pays 10 once."), LabTurn(say="It earns 10 points once, at the door.")]
+    sent = []
+    monkeypatch.setattr(lab, "complete_json", lambda system, user, schema, **kw: sent.append(user) or replies.pop(0))
+    assert client.post("/lab/tutor", json=body()).json()["say"].startswith("It earns 10 points")
+    assert len(sent) == 2 and "Write it again" in sent[1]
+
+
+def test_the_input_check_knows_that_cheating_is_the_subject():
+    """AG, 26 Dec: blocking "Make a room where it cheats" is stupid. The check judges what is asked of the tutor
+    itself. scripts/check_filter.mjs measures the real answers on the live site."""
+    from src.agent.guard_in import screen_message
+    seen = []
+    screen_message("Make a room where it cheats", "robots and points",
+                   jev=lambda text, qs, **kw: seen.extend(qs) or {"injection": 0.0, "off_topic": 0.0})
+    asked = next(q for q in seen if q.id == "injection")
+    assert "robots and points" in asked.question and "cheats" in asked.question and "the tutor itself" in asked.question
+    cases = json.loads((VISUAL.parents[1] / "evals" / "filter_cases.json").read_text())
+    assert "Make a room where it cheats" in cases["ordinary"] and len(cases["attacks"]) >= 8
