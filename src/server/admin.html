@@ -73,6 +73,7 @@
   #list small { grid-column: 2 / 4; }
   #list .gave, .sheet .gave { color: var(--bad); font-weight: 700; }
   .time { grid-row: 1 / 3; font-variant-numeric: tabular-nums; font-size: 16px; }
+  #maps { padding-bottom: 40px; } #maps p { margin: 10px 0 18px; } #mapfile { max-width: 560px; }
   small, .mut { color: var(--mut); font-size: 15px; }
   .failed { color: var(--bad); font-weight: 700; }
   .fallback, .refused { color: var(--warn); font-weight: 700; }
@@ -171,6 +172,13 @@
     </section>
     <section class="sheet" id="one" aria-live="polite" hidden></section>
   </div>
+  <div class="in"><section id="maps" aria-labelledby="mapshead">
+    <h2 id="mapshead">Course maps</h2>
+    <p id="mapslist" class="mut">Loading…</p>
+    <label for="mapfile">Add or replace a course map (.json). Only the tutor reads it.</label>
+    <input id="mapfile" type="file" accept=".json,application/json">
+    <p id="mapsaid" role="status"></p>
+  </section></div>
 </main>
 <script>
 (function () {
@@ -683,6 +691,7 @@
     if (mine !== turn.overview || got.status === 401) return;
     showOverview(got);
     if (!got.data) return;
+    loadMaps();
     var had = state.open;  // a newly picked one is fetched by the list itself
     await loadList(null);
     if (had && state.open === had) await loadOne(had);
@@ -736,6 +745,30 @@
     }).catch(function () {
       failed("Could not reach the server. Try again.");
     }).then(function () { byId("enter").disabled = false; });
+  });
+
+  // ---- course maps: only counts ever come back ---------------------------------
+
+  async function loadMaps() {
+    var got = await ask("/admin/api/graphs");
+    if (got.status === 401) return;
+    put(byId("mapslist"), !got.data ? whyNot(got.status) : !got.data.graphs.length ? "None yet. The tutor teaches without one."
+      : got.data.graphs.map(function (g) {
+        return g.name + ": " + g.topics + " topics, " + g.mistakes + " usual mistakes, added " + when(g.saved, true);
+      }).join(". "));
+  }
+  byId("mapfile").addEventListener("change", async function () {
+    var file = byId("mapfile").files[0], r, answer = {};
+    if (!file) return;
+    put(byId("mapsaid"), "Uploading…");
+    try {
+      r = await fetch("/admin/api/graphs", { method: "POST", headers: { "content-type": "application/json" }, body: file });
+      answer = await r.json();
+    } catch (e) { /* the line below says so */ }
+    byId("mapfile").value = "";
+    if (r && r.status === 401) return signedOut(true);
+    put(byId("mapsaid"), r && r.ok ? "Saved. The tutor uses it from its next answer." : answer.error || "That did not work. Try again.");
+    loadMaps();
   });
 
   phone().addEventListener("change", drawMap);

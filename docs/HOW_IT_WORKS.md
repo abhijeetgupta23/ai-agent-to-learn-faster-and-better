@@ -571,6 +571,8 @@ today's spend ┘
 
 Set `ADMIN_TOKEN` to turn it on. It refreshes every 30 seconds while the tab is visible. No learner text or code is on it. Code: `src/server/admin.py`, `src/server/panel.py`, `src/server/admin.html`.
 
+**Course maps.** The owner adds a course's private map (topics, usual mistakes, how to catch them) as a JSON file on this panel. It is kept on the server's disk (`graphs/` in the store folder), never in this public repo, and the panel shows only counts. The tutor in "Train a robot" reads the part for the learner's room. Code refuses a reply that repeats six words in a row from it (one rewrite, then the fixed line). No map: the tutor teaches without one. Code: `src/course_graph.py`.
+
 ---
 
 ## Saved sessions
