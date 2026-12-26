@@ -750,22 +750,31 @@ PING = ": ping\n\n"  # an SSE comment: the page ignores it, but knows the server
 PING_SECONDS = 15
 
 
-def _agent_events(state: dict, message: str, meter: cost.CostMeter):
+def _agent_events(state: dict, message: str, meter: cost.CostMeter, kept: list[str], finish):
     """Run one autonomous turn in a worker thread, yielding SSE events for the
-    agent's tool activity, decisions, and streamed reasoning."""
+    agent's tool activity, decisions, and streamed reasoning.
+
+    The turn's events are added to `kept`, and `finish` is called when it ends, both on the worker:
+    the page may stop listening halfway, and the turn is still saved and paid for.
+    """
     q: queue.Queue = queue.Queue()
     out: dict[str, Any] = {}
     ctx = contextvars.copy_context()
 
+    def emit(t: str, p: dict) -> None:
+        _save_lesson_context(state, t, p)
+        kept.append(_sse_event(t, p))
+        q.put(("event", t, p))
+
     def worker():
         try:
-            with cost.use_meter(meter), thinking_sink(
-                lambda kind, delta: q.put(("delta", kind, delta))
-            ):
-                out["value"] = run_agent_turn(
-                    state, message,
-                    lambda t, p: (_save_lesson_context(state, t, p), q.put(("event", t, p))),
-                )
+            try:
+                with cost.use_meter(meter), thinking_sink(
+                    lambda kind, delta: q.put(("delta", kind, delta))
+                ):
+                    out["value"] = run_agent_turn(state, message, emit)
+            finally:
+                finish()
         except BaseException as e:  # re-raised on the generator side
             out["error"] = e
         finally:
@@ -954,20 +963,21 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
             # A reopened page redraws the map from the graph and the learner.
             first_turn: list[str] = [graph_event, learner_event]
             answerable = False
+
+            def save() -> None:
+                _save_first_turn(session_id, sess, first_turn, session_meter.total_usd)
+
             for event in _agent_events(
-                agent_state, kickoff_message(learner, graph), session_meter
+                agent_state, kickoff_message(learner, graph), session_meter, first_turn, save
             ):
-                if event != PING and not event.startswith(tuple(f"event: {n}" for n in _NOT_REPLAYED)):
-                    first_turn.append(event)
                 yield event
                 if event.startswith("event: artifact") and not answerable:
                     # The lesson is on the page, and its game can take another minute: save now, so
                     # the learner can answer it, and so a dropped connection no longer loses it.
-                    _save_first_turn(session_id, sess, first_turn, session_meter.total_usd)
+                    save()
                     answerable = True
                     yield ready()
 
-            _save_first_turn(session_id, sess, first_turn, session_meter.total_usd)
             if not answerable:
                 yield ready()
         except StoreUnavailable as e:

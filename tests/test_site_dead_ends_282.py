@@ -4,6 +4,7 @@ Offline: every model call is faked."""
 
 import json
 import re
+import threading
 import time
 import types
 from pathlib import Path
@@ -162,6 +163,36 @@ def test_an_answer_sent_while_the_game_is_written_is_not_overwritten(monkeypatch
     saved = store["s1"]
     assert saved["last_events"] == ["the answer's turn"]
     assert saved["cost_usd"] == pytest.approx(0.17), "0.15 plus the 0.02 the game cost"
+
+
+def test_a_page_that_stops_listening_still_gets_the_game_saved_and_its_cost_counted(monkeypatch):
+    # Codex, PR 284: an answer sent early closes the first stream while paid work is still running.
+    monkeypatch.setattr(app_mod, "STORE", MemorySessionStore())
+    go_on, saves = threading.Event(), []
+    keep = app_mod._save_first_turn
+    monkeypatch.setattr(app_mod, "_save_first_turn", lambda *a: (keep(*a), saves.append(a[3])))
+
+    def agent(state, message, emit):
+        emit("artifact", {"step": STEP, "artifact": READING})
+        go_on.wait(5)
+        meter.total_usd += 0.25
+        emit("play", {"step_number": 1, "play": {}})
+
+    monkeypatch.setattr(app_mod, "run_agent_turn", agent)
+    kept, meter = [], app_mod.cost.CostMeter()
+    sess = {"state": {"steps_taught": 1}, "cost_usd": 0.0}
+    stream = app_mod._agent_events({}, "go", meter, kept,
+                                   lambda: app_mod._save_first_turn("s1", sess, kept, meter.total_usd))
+    assert "artifact" in next(stream)
+    stream.close()
+    go_on.set()
+    for _ in range(100):
+        if saves:
+            break
+        time.sleep(0.02)
+    saved = app_mod.STORE["s1"]
+    assert saved["cost_usd"] == pytest.approx(0.25)
+    assert any("event: play" in e for e in saved["last_events"])
 
 
 def test_a_format_tap_during_the_first_turn_is_kept(monkeypatch):
