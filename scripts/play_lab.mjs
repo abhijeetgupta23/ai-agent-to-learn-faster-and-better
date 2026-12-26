@@ -47,7 +47,9 @@ async function play(size, withTutor) {
       if (typeof value === "string") await page.click(`[data-knob="${knob}"][data-value="${value}"]`);
       else await page.locator(`input[data-knob="${knob}"]`).fill(String(value));
     }
-    await page.click("[data-do=train]"); await skip(); await page.waitForTimeout(300);
+    await page.click("[data-do=train]"); await page.waitForTimeout(700);
+    if (await page.evaluate(() => document.getElementById("stage").getBoundingClientRect().top < -5)) bad(`${room}: the training plays off screen`);
+    await skip(); await page.waitForTimeout(300);
     if (!(await page.locator(`nav [data-room="${room}"].done`).count())) bad(`${room}: the fix did not win the room`);
     if (await page.evaluate(() => document.documentElement.scrollWidth - innerWidth > 1)) bad(`${room}: scrolls sideways`);
     await shot(`${room}-won`);

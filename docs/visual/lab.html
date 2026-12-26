@@ -64,6 +64,7 @@
   .ideas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .ideas button { background: var(--tile); border: 0; padding: 8px 12px; min-height: 44px; font-size: 16px; cursor: pointer; text-align: left; } .ideas button:hover { background: #38525f; }
   .ask { display: flex; gap: 8px; } .ask input { flex: 1; min-width: 0; min-height: 48px; border: 2px solid var(--ink-2); background: var(--dark); padding: 0 12px; }
+  .ask input::placeholder { color: var(--ink-2); opacity: 1; }
   .ask button { background: var(--ink); color: var(--night); border: 0; font-weight: 700; padding: 0 18px; min-height: 48px; cursor: pointer; } button:disabled { opacity: .55; cursor: default; }
   .rowed { display: flex; gap: 20px; flex-wrap: wrap; }
   .foot { color: var(--ink-2); font-size: 15px; margin: 8px 0 0; } .lit { animation: lit 1s ease-in-out 3; } @keyframes lit { 50% { opacity: .25; } } @media (prefers-reduced-motion: reduce) { .lit { animation: none; } }

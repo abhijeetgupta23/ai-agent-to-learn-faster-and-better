@@ -6,6 +6,7 @@
   const $ = id => document.getElementById(id);
   const KEEP = "lf_lab", TOKEN = new URLSearchParams(location.search).get("token") || "";
   const STILL = P.still(), W = 1000, H = 470, GRID = { x: 236, y: 22, w: 744, h: 426 };
+  const PHONE = matchMedia("(max-width: 600px)"), big = n => PHONE.matches ? n * 1.55 : n; // on a phone the floor fills the width, its words grow, and the person stands below
 
   // ---- the learner's place ----
   function load() { try { return JSON.parse(localStorage.getItem(KEEP) || "null") || {}; } catch (e) { return {}; } }
@@ -32,12 +33,12 @@
   const inkOn = c => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => { const v = parseInt(c.slice(1 + 2 * i, 3 + 2 * i), 16) / 255; return sum + w * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0) > 0.179 ? "#000000" : "#ffffff";
 
   function thing(t, x, y, s, on) {
-    const c = x + s / 2, m = y + s / 2, u = s / 100, tag = (words, fill) => `<text x="${c}" y="${y + s - 9 * u}" text-anchor="middle" font-size="${Math.max(15, 17 * u)}" font-weight="700" fill="${fill}">${esc(words)}</text>`;
+    const c = x + s / 2, m = y + s / 2, u = s / 100, tag = (words, fill) => `<text x="${c}" y="${y + s - 9 * u}" text-anchor="middle" font-size="${big(Math.max(15, 17 * u))}" font-weight="700" fill="${fill}">${esc(words)}</text>`;
     const pay = v => (v > 0 ? "+" : "") + v;
     if (t === "#") return `<g transform="translate(${x} ${y}) scale(${u})"><rect x="8" y="12" width="84" height="80" fill="#5a3e2c"/><path d="M8 40H92M8 68H92" stroke="#3e2a1e" stroke-width="6"/><rect x="16" y="20" width="20" height="18" fill="#a8764a"/><rect x="42" y="24" width="16" height="14" fill="#54707a"/><rect x="66" y="18" width="18" height="20" fill="#8b7355"/><rect x="18" y="48" width="26" height="18" fill="#54707a"/><rect x="56" y="46" width="24" height="20" fill="#a8764a"/><rect x="20" y="74" width="18" height="16" fill="#8b7355"/><rect x="50" y="76" width="30" height="14" fill="#54707a"/></g>`;
     if (t === "D" || t === "d") {
-      const big = t === "D", k = big ? 1 : 0.72, fill = big ? "#3b7259" : "#54707a";
-      return `<g transform="translate(${c} ${m - 8 * u}) scale(${u * k})"><rect x="-30" y="-40" width="60" height="78" fill="#0e181d"/><rect x="-24" y="-34" width="48" height="72" fill="${fill}"/><rect x="-16" y="-26" width="32" height="24" fill="${big ? "#7fcf9f" : "#a9b7bd"}"/><circle cx="15" cy="10" r="4" fill="#f3ede1"/></g>` + tag(pay(big ? full(rules).door : full(rules).small), "#f3ede1");
+      const main = t === "D", k = main ? 1 : 0.72, fill = main ? "#3b7259" : "#54707a";
+      return `<g transform="translate(${c} ${m - 8 * u}) scale(${u * k})"><rect x="-30" y="-40" width="60" height="78" fill="#0e181d"/><rect x="-24" y="-34" width="48" height="72" fill="${fill}"/><rect x="-16" y="-26" width="32" height="24" fill="${main ? "#7fcf9f" : "#a9b7bd"}"/><circle cx="15" cy="10" r="4" fill="#f3ede1"/></g>` + tag(pay(main ? full(rules).door : full(rules).small), "#f3ede1");
     }
     if (t === "~") return [[-22, -14, 9], [4, -22, 7], [20, -4, 10], [-8, 4, 11], [-26, 10, 6], [12, 14, 7]].map(([a, b, r]) => `<circle cx="${c + a * u}" cy="${m - 6 * u + b * u}" r="${r * u}" fill="#c9b795" opacity=".8"/>`).join("") + tag(pay(full(rules).dust) + (full(rules).dustPays === "once" ? " once" : ""), on);
     if (t === "x") return `<rect x="${x + 2}" y="${y + 2}" width="${s - 4}" height="${s - 4}" fill="#070d11"/><path d="M${x + 2} ${y + 6}H${x + s - 2}" stroke="#f3b561" stroke-width="${8 * u}" stroke-dasharray="${14 * u} ${10 * u}"/>` + tag(pay(full(rules).fall), "#ff9c86");
@@ -57,16 +58,16 @@
       const name = { ".": "floor", "#": "shelf", S: "start", D: "green door", d: "small door", "~": "dust", x: "drop" }[t];
       out += `<g${room.open && !play ? ` data-tile="${i}" role="button" tabindex="0" aria-label="Column ${x + 1}, row ${y + 1}: ${name}. Change it"` : ""}><rect x="${px + 1.5}" y="${py + 1.5}" width="${b.s - 3}" height="${b.s - 3}" fill="${glow(v || 0, top, low)}"/>`
         + thing(t, px, py, b.s, inkOn(glow(v || 0, top, low)))
-        + (t === "S" ? `<text x="${px + b.s / 2}" y="${py + b.s - 9}" text-anchor="middle" font-size="16" fill="${inkOn(glow(v || 0, top, low))}">start</text>` : "")
-        + (showNumbers && v != null && t !== "S" ? `<text x="${px + 8}" y="${py + 21}" font-size="${Math.min(18, b.s / 4.2)}" font-weight="600" fill="${v ? inkOn(glow(v, top, low)) : "#a9b7bd"}">${asked === v ? "?" : v}</text>` : "") + "</g>";
+        + (t === "S" ? `<text x="${px + b.s / 2}" y="${py + b.s - 9}" text-anchor="middle" font-size="${big(16)}" fill="${inkOn(glow(v || 0, top, low))}">start</text>` : "")
+        + (showNumbers && v != null && t !== "S" ? `<text x="${px + 8}" y="${py + big(21)}" font-size="${big(Math.min(17, b.s / 5))}" font-weight="600" fill="${v ? inkOn(glow(v, top, low)) : "#a9b7bd"}">${asked === v ? "?" : v}</text>` : "") + "</g>";
       if (lit.some(p => p[0] === x && p[1] === y)) out += `<rect x="${px + 4}" y="${py + 4}" width="${b.s - 8}" height="${b.s - 8}" fill="none" stroke="#f3b561" stroke-width="5"${STILL ? "" : ` class="lit"`}/>`;
     }));
     return out;
   }
 
   function frameSvg() {
-    const sign = trial ? `<g><rect x="10" y="14" width="216" height="58" fill="#f3b561"/><text x="22" y="37" font-size="16" font-weight="600" fill="#14212a">Tutor’s experiment</text><text x="22" y="60" font-size="18" font-weight="700" fill="#14212a">${esc(trial.title.length > 24 ? trial.title.slice(0, 23) + "…" : trial.title)}</text></g>` : "";
-    $("stage").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(room.title)}: the floor plan and your robot"><rect y="420" width="${W}" height="50" fill="#1a2830"/><rect x="${GRID.x - 8}" y="0" width="${W - GRID.x + 8}" height="${H}" fill="#1a2830"/><g id="g-floor"></g><g id="g-trail"></g><g id="g-robot"></g><g id="g-person"></g>${sign}<text id="g-count" x="16" y="456" font-size="18" font-weight="600" fill="#f3ede1"></text></svg>`;
+    const tall = PHONE.matches, sign = trial ? `<g${tall ? ` transform="translate(360 462) scale(1.5)"` : ""}><rect x="10" y="14" width="216" height="58" fill="#f3b561"/><text x="22" y="37" font-size="16" font-weight="600" fill="#14212a">Tutor’s experiment</text><text x="22" y="60" font-size="18" font-weight="700" fill="#14212a">${esc(trial.title.length > 24 ? trial.title.slice(0, 23) + "…" : trial.title)}</text></g>` : "";
+    $("stage").innerHTML = `<svg viewBox="${tall ? `228 0 772 ${H + 170}` : `0 0 ${W} ${H}`}" role="group" aria-label="${esc(room.title)}: the floor plan and your robot"><rect y="420" width="${W}" height="50" fill="#1a2830"/><rect x="${GRID.x - 8}" y="0" width="${W - GRID.x + 8}" height="${H}" fill="#1a2830"/><g id="g-floor"></g><g id="g-trail"></g><g id="g-robot"></g><g id="g-person"${tall ? ` transform="translate(243 447) scale(.4)"` : ""}></g>${sign}<text id="g-count" x="${tall ? 372 : 16}" y="${tall ? 610 : 456}" font-size="${tall ? 30 : 18}" font-weight="600" fill="#f3ede1"></text></svg>`;
   }
   function centre(i) { const b = box(); return [b.x0 + (i % b.w + 0.5) * b.s, b.y0 + (Math.floor(i / b.w) + 0.5) * b.s]; }
   function trail(path, colour) { return path.length < 2 ? "" : `<polyline points="${path.map(i => centre(i).map(P.n1).join(",")).join(" ")}" fill="none" stroke="${colour}" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" opacity=".6"/>`; }
@@ -91,6 +92,7 @@
     const run = res.run; lit = [];
     $("crowd").hidden = true; $("again").hidden = true; $("skip").hidden = false; $("legend").hidden = false; $("says").textContent = "";
     play = { run, res, parts: script(run), at: -1, t: 0, after };
+    if ($("stage").getBoundingClientRect().top < 0) $("title").scrollIntoView({ behavior: STILL ? "auto" : "smooth" }); // on a phone the button is far below the floor
     frameSvg(); next();
     if (STILL) finish();
   }
@@ -228,7 +230,7 @@
   }
 
   // ---- the tutor ----
-  function tutorSays(words, busy) { $("tutor-says").textContent = words; $("tutor-says").classList.toggle("busy", !!busy); }
+  function tutorSays(words, busy) { $("tutor-says").textContent = words || "Ask me why, or pick a “what if” and I’ll try it on the robots."; $("tutor-says").classList.toggle("busy", !!busy); }
   async function askTutor(kind, text) {
     const turn = ++turnNo, here = room.id;
     if (kind === "stuck") stuck++;
@@ -310,6 +312,8 @@
   });
   function redrawTags() { lit = []; $("g-floor").innerHTML = drawFloor(result ? result.run.worth : null, !!result); }
   $("ask").addEventListener("submit", ev => { ev.preventDefault(); const t = $("ask-text").value.trim(); if (!t || play) return; if (trial) backToMine(); $("ask-text").value = ""; askTutor("ask", t); });
+
+  PHONE.addEventListener("change", () => { if (play) finish(); else { const r = trial ? trial.result : result; rest(r ? r.run.worth : null, !!r); } }); // the phone was turned
 
   enter(ROOMS.some(r => r.id === place.at) ? place.at : "pay");
   requestAnimationFrame(tick);
