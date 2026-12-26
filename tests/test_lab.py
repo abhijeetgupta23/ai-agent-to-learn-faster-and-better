@@ -155,6 +155,13 @@ def test_the_tutor_reads_the_pages_words(client, monkeypatch):
     assert not any(c.isdigit() for w in [*lab._FACT_WORDS.values(), *lab._RULE_WORDS.values()] for c in w)
 
 
+def test_a_door_never_reached_is_not_try_zero():
+    """(Codex on PR 273)"""
+    name = lab._FACT_WORDS["first_door_try"]
+    assert lab.in_words({"first_door_try": 0})[name] == "never reached it in practice"
+    assert lab.in_words({"first_door_try": 7})[name] == 7
+
+
 def test_the_rooms_the_tutor_is_told_about_do_what_it_is_told():
     assert node("E.crowd(['S.#...', '.##.#.', '....#D'], {}).facts.robots_delivered") == 30
     curious = "E.crowd(['S......D', '.xxxxxx.', '........'], { curiosity: %s, method: 'actual', step: -1, fall: -20 }).facts"

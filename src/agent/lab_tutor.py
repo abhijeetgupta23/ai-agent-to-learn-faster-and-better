@@ -164,7 +164,10 @@ _CODE_NAME = re.compile(r"\b(?:[a-z]+_[a-z_]+|dustPays)\b")
 
 def in_words(facts: dict) -> dict:
     """The run's numbers under plain names. A name the page doesn't use is left out."""
-    return {_FACT_WORDS[k]: _VALUE_WORDS.get(v, v) for k, v in facts.items() if k in _FACT_WORDS}
+    words = {_FACT_WORDS[k]: _VALUE_WORDS.get(v, v) for k, v in facts.items() if k in _FACT_WORDS}
+    if facts.get("first_door_try") == 0:  # the page sends 0 for "not once"
+        words[_FACT_WORDS["first_door_try"]] = "never reached it in practice"
+    return words
 
 
 def in_plain_words(say: str) -> str:
