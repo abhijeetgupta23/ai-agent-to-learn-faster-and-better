@@ -12,6 +12,8 @@ import httpx
 import openai
 import pytest
 from anthropic.types import TextBlock, ToolUseBlock
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from src import llm
 from src.agent import autonomous, lab_tutor
@@ -20,7 +22,7 @@ from src.harness import events as real_events
 from src.harness import tracing as tracing_module
 from src.harness.retry import ExternalCallError, out_of_credit
 from src.schemas import LabTurn, ReadingArtifact
-from src.server import alerts, guards, run_tokens
+from src.server import alerts, guards, ops_check, run_tokens
 
 from test_admin_panel_198 import (  # noqa: F401  (the imported fixtures apply here too)
     ROOT, _admin_env, _env, _no_tracing_env, admin, client, detail, events, get, hdr, jev, listed, log,
@@ -218,7 +220,9 @@ def test_calls_outside_a_lesson_are_in_the_spend_too(admin, monkeypatch):
     monkeypatch.setenv("OPS_CHECK_TOKEN", "fake-ops-token-288-long-enough-to-count")
     for name in ("ping", "ping_jev", "ping_teacher"):
         monkeypatch.setattr(llm, name, paid)
-    r = client().get(guards.OPS_CHECK_PATH, headers={guards.OPS_TOKEN_HEADER: "fake-ops-token-288-long-enough-to-count"})
+    alone = FastAPI()  # its own hourly count: the app's is shared with the other tests
+    alone.include_router(ops_check.make_router())
+    r = TestClient(alone).get(guards.OPS_CHECK_PATH, headers={guards.OPS_TOKEN_HEADER: "fake-ops-token-288-long-enough-to-count"})
     assert r.status_code == 200, r.text
     spend = admin("/admin/api/overview")["spend"]
     assert {k["label"] for k in spend["kinds"]} == {"Learners' project code", "Checking the models still answer"}

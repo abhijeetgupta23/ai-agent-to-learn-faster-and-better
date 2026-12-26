@@ -866,7 +866,7 @@ def test_every_step_name_the_code_uses_belongs_to_a_part():
     """A renamed step would leave its part's state stale without any error."""
     from pathlib import Path
     src = Path(__file__).parents[1] / "src"
-    code = "\n".join(p.read_text() for p in [*src.glob("agent/*.py"), *src.glob("tools/*.py"), src / "course.py"])
+    code = "\n".join(p.read_text() for p in [*src.glob("agent/*.py"), *src.glob("tools/*.py"), src / "course.py", src / "course_graph.py"])
     from src.server import panel
     for name in panel._SPAN_PART:
         assert f'"{name}' in code, name

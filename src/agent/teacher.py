@@ -5,6 +5,7 @@ import re
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage
 
+from src import course_graph
 from src.agent.checks_out import leak_check
 from src.agent.middleware import (
     TEACHER_STEP,
@@ -130,6 +131,9 @@ def _messages(state: TeacherState, message: str) -> list:
     if memory:
         msgs.append(HumanMessage(content=memory))
         msgs.append(AIMessage(content='{"feedback": "", "action": "ask", "rung": 1, "text": "Noted."}'))
+    if state.notes:
+        msgs.append(HumanMessage(content=f"{course_graph.NOTES_RULES}\n\nPRIVATE NOTES:\n{state.notes}"))
+        msgs.append(AIMessage(content='{"feedback": "", "action": "ask", "rung": 1, "text": "Noted."}'))
     for role, text in state.history:
         msgs.append(AIMessage(content=text) if role == "teacher" else HumanMessage(content=text))
     msgs.append(HumanMessage(content=message))
@@ -197,6 +201,11 @@ def run_teacher_turn(
             result = attempt(backup, "llm:teacher:backup", "teacher_backup")
     last = next(m for m in reversed(result["messages"]) if isinstance(m, AIMessage))
     turn = parse_turn(_text_of(last))
+    # Every string it wrote, not only what is shown now: a saved hunch comes back in later lessons.
+    wrote = [turn.model_dump(mode="json"), tools.question or "" if tools else "", tools.chart or {} if tools else ""]
+    if state.notes and course_graph.copied(" . ".join(course_graph.texts(wrote)), state.notes):
+        state.notes = ""  # the turn is asked again without them, so nothing private can be in it
+        return run_teacher_turn(state, message, model=model, context=context, tools=tools)
     if turn.action == TeacherAction.card:
         state.before_after_shown = True
     if turn.action == TeacherAction.help:

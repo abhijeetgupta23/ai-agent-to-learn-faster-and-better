@@ -45,7 +45,7 @@ _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
     "judge_scorer": "reviewer", "judge_stronger": "reviewer",
     "grader_question": "reviewer", "grader_verdict": "reviewer",
     "grader_placement_questions": "reviewer", "grader_placement": "reviewer",
-    "lab_tutor": "teacher", "diagnose": "teacher", "plan": "teacher", "generate:reading": "teacher",
+    "lab_tutor": "teacher", "map_pick": "teacher", "diagnose": "teacher", "plan": "teacher", "generate:reading": "teacher",
     "generate:interactive": "teacher", "generate:socratic": "teacher", "plan:play": "game",
     "generate:play": "game", "generate:play_simple": "game", "generate:play_fixed": "game", "review:play": "game",
 }
@@ -53,7 +53,7 @@ _AGAIN = (":grounded", ":repair")  # endings of the same step: with the learner'
 # What the money went on: the first match wins, on a step's name without those endings.
 _KINDS = (
     ("Lesson games", re.compile(r"(plan|generate|review):play")),
-    ("Writing lessons", re.compile(r"orchestrator|diagnose|plan|generate:|extract_graph|chart")),
+    ("Writing lessons", re.compile(r"orchestrator|map_pick|diagnose|plan|generate:|extract_graph|chart")),
     ("Robot lesson", re.compile(r"lab_tutor")),
     ("Tutor's replies", re.compile(r"teacher")),
     ("Reviews and check-ins", re.compile(r"judge_|grader_|method_check")),
@@ -78,7 +78,7 @@ _LABELS = {
     "giveaway_score": "Scoring the reply", "discord_alert": "Discord alert", "learner_history": "Saved work, past pieces",
     "evidence": "Learning record", "teacher_tools": "Tutor's tools",
     "teacher_tool": "Tutor's tools", "tool": "Tutor asked for an unknown tool",
-    "lab_tutor": "Robot tutor", "chart": "Drew the Run chart", "extract_graph": "Read the learner's source",
+    "lab_tutor": "Robot tutor", "map_pick": "Looked for the topic in your course maps", "chart": "Drew the Run chart", "extract_graph": "Read the learner's source",
     "model_check": "Checked that a model answers", "method_check": "Checked the method",
     "diagnose": "Found the learner's gap", "plan": "Planned the lessons",
     "generate:reading": "Wrote the lesson", "generate:interactive": "Wrote the lesson",

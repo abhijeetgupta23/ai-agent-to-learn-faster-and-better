@@ -22,6 +22,7 @@ import os
 import threading
 from typing import Any, Callable
 
+from src import course_graph
 from src.graph.retriever import ground_context
 from src.harness import cost, events, tracing
 from src.harness.retry import call_with_retries
@@ -314,10 +315,11 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
             pedagogy_principle=args["pedagogy_principle"],
         )
         source = ground_context(concept, graph, store, learner=learner)
+        notes = course_graph.for_concept(concept.name, concept.description)  # private: for prompts only
         # The game is written beside the lesson, so it can be played while the lesson is still being written.
         finish_play = _start_play(step, concept, learner, source, state, emit)
         try:
-            artifact = generate_artifact(step, concept, learner, source_context=source)
+            artifact = generate_artifact(step, concept, learner, source_context=source, notes=notes)
         except BaseException:
             finish_play(0)
             raise

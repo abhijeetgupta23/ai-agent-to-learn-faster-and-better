@@ -61,8 +61,8 @@ _ping_mode: contextvars.ContextVar[bool] = contextvars.ContextVar("ping_mode", d
 
 
 @contextmanager
-def thinking_sink(callback: Callable[[str, str], None]):
-    """Forward (kind, delta) streaming deltas from LLM calls in this context to `callback`."""
+def thinking_sink(callback: Callable[[str, str], None] | None):
+    """Forward (kind, delta) streaming deltas from LLM calls in this context to `callback`; None forwards nothing."""
     token = _thinking_sink.set(callback)
     try:
         yield
@@ -356,9 +356,12 @@ def complete_json(
             "Emit the corrected JSON only — fix the error without changing the content."
         )
 
+    # Names the fields and never what was written: this message can reach the learner, and the prompt may hold
+    # private notes the output copied. The full text is in the trace.
+    fields = [e["loc"][0] if e["loc"] and e["loc"][0] in schema.model_fields else "the whole answer" for e in error.errors()[:5]]
+    wrong = "; ".join(f"{field}: {e['type']}" for field, e in zip(fields, error.errors()))
     raise ValueError(
-        f"LLM output failed schema validation for {schema.__name__} "
-        f"(label={label}) after a repair attempt:\n{text[:1000]}\n\n{error}"
+        f"LLM output failed schema validation for {schema.__name__} (label={label}) after a repair attempt: {wrong}"
     ) from error
 
 
