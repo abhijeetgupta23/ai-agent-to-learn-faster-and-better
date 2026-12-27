@@ -149,6 +149,20 @@ def for_concept(name: str, description: str) -> str:
     return _part([found[1]]) if found else ""
 
 
+def look_up(about: str) -> str:
+    """What a tutor's tool gives back for a few words on a subject: the one topic that fits, or "". Private, like `for_room`:
+    whoever offers this checks the reply with `copied` against what it returned. It names the topics on either side, so
+    the tutor can follow a gap back to where it starts."""
+    found = _pick(about.strip(), "") if about.strip() else None
+    graph = load(found[0]) if found else None
+    if not graph:
+        return ""
+    topic = found[1]
+    return json.dumps([{**json.loads(_part([topic]))[0],
+                        "builds_on": [t.name for t in graph.topics if t.id in topic.needs],
+                        "leads_to": [t.name for t in graph.topics if topic.id in t.needs]}], ensure_ascii=False)
+
+
 def mistakes_for(name: str, description: str) -> list[tuple[str, str]]:
     """(id, belief) of each usual mistake in that same topic. The id may be saved; the belief is private."""
     found = _pick(name, description)

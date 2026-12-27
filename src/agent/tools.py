@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from langchain_core.tools import BaseTool, StructuredTool
 
+from src import course_graph
 from src.agent.checks_out import RunBar, check_run_chart
 from src.harness import events
 from src.memory.evidence import EvidenceStore
@@ -64,6 +65,8 @@ class TurnTools:
         self.effects: list[str] = []
         self.question: str | None = None  # the one asked through ask_check_question
         self.chart: dict | None = None  # a chart that passed the check (#131)
+        self.looked_up: list[str] = []  # parts of the private course maps read this turn: the reply is checked against them
+        self.maps_closed = False  # a reply copied from the maps; stays set for the whole request
         self.full_context: str | None = None
         self.no_tools = False  # the model cannot call tools; stays set for the whole request
         self.gave_up = False  # a fixed safe reply was shown instead of the model's
@@ -82,6 +85,7 @@ class TurnTools:
         self.effects.clear()
         self.question = None
         self.chart = None
+        self.looked_up = []
 
     def tools(self) -> list[BaseTool]:
         if self.kind == "lesson":
@@ -108,12 +112,28 @@ class TurnTools:
                  "{run, passed, total} for every saved Run that latest_run lists, and a caption of "
                  "at most 20 words. Refused unless every number matches the saved Runs."),
             ]
+        if course_graph.saved():
+            made.append((self._look_up_mistakes, "look_up_mistakes",
+                         "What people usually get wrong about one subject, why, and how to let them catch it. Call it when "
+                         "the learner's own answer or code points to a mix-up that you have no notes on. Name the subject "
+                         "in a few plain words, such as 'reading a file line by line'."))
         return [StructuredTool.from_function(func, name=name, description=text)
                 for func, name, text in made]
 
     def _effect(self, name: str) -> None:
         if name not in self.effects:
             self.effects.append(name)
+
+    def _look_up_mistakes(self, about: str) -> str:
+        if self.maps_closed:
+            raise Refused("the notes are closed for this reply")
+        part = course_graph.look_up(about)
+        if not part:
+            return "There are no notes on that. Go by what the learner wrote."
+        self.looked_up.append(part)
+        return (f"{course_graph.NOTES_RULES}\n- These are possibilities. Never raise one that the learner's own work doesn't show."
+                "\n- If the gap seems to start earlier, look up a topic from builds_on."
+                f"\n\nPRIVATE NOTES:\n{part}")
 
     # --- course -----------------------------------------------------------
 

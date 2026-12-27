@@ -207,8 +207,10 @@ def run_teacher_turn(
     turn = parse_turn(_text_of(last))
     # Every string it wrote, not only what is shown now: a saved hunch comes back in later lessons.
     wrote = [turn.model_dump(mode="json"), tools.question or "" if tools else "", tools.chart or {} if tools else ""]
-    if state.notes and course_graph.copied(" . ".join(course_graph.texts(wrote)), state.notes):
+    if any(course_graph.copied(" . ".join(course_graph.texts(wrote)), part) for part in [state.notes, *(tools.looked_up if tools else [])]):
         state.notes = ""  # the turn is asked again without them, so nothing private can be in it
+        if tools is not None:
+            tools.maps_closed = True
         return run_teacher_turn(state, message, model=model, context=context, tools=tools)
     if turn.action == TeacherAction.card:
         state.before_after_shown = True
