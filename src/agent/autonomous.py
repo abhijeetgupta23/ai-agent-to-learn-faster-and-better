@@ -260,10 +260,10 @@ def _start_play(step, concept, learner, source: str | None, state: dict, emit, n
             play = None
         if play is None:
             missing.append(True)
-            return emit("no_play", {"step_number": step.step_number, "why": list(why)})
+            return emit("no_play", {"step_number": step.step_number, "why": list(why), "took": running.took()})
         state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
         state["game"] = play_memory.kept(play, step.step_number)  # for the tutor, and for the next game's plan
-        emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"),
+        emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"), "took": running.took(),
                       **({"refused": list(why)} if why else {}), **({"from_map": True} if notes else {})})
 
     last = play_memory.told(state.get("game"))
