@@ -53,9 +53,9 @@ from src.graph.extractor import extract_learning_graph
 from src.harness import ExternalCallError, cost, events, tracing
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import configure_logging, log_turn, timed_turn
-from src.agent import giveaway, grader, judge
+from src.agent import giveaway, grader, judge, why
 from src.agent.checks_out import leak_check
-from src.agent.autonomous import _execute_tool, kickoff_message, observation_message, run_agent_turn
+from src.agent.autonomous import _execute_tool, kickoff_message, learner_idea, observation_message, run_agent_turn
 from src.agent.guard_in import screen_message
 from src.agent.teacher import run_teacher_turn, teach_with_leak_check
 from src.agent.teacher_state import TeacherState
@@ -63,6 +63,7 @@ from src.agent.tools import RUN_COUNT, TurnTools
 from src.agent.tools import test_counts as _test_counts
 from src.llm import ConfigError, thinking_sink
 from src.redact import redact
+from src.memory import learner_graph
 from src.memory.evidence import EvidenceStore
 from src.memory.patterns import placement_levels, placement_rung
 from src.memory.store import MemoryStore
@@ -73,6 +74,7 @@ from src.server import admin, alerts
 from src.server.gateway import make_router as make_gateway_router
 from src.server.desk import make_router as make_desk_router
 from src.server.lab import make_router as make_lab_router
+from src.server.learner import make_router as make_learner_router
 from src.server.ops_check import make_router as make_ops_router
 from src.server import run_tokens
 from src.server.guards import (
@@ -216,6 +218,7 @@ TUTOR_BUSY = "The tutor is busy right now. Try again in a minute."
 store = MemoryStore()
 rate_limiter = RateLimiter()
 app.include_router(make_lab_router(_record_failure, TUTOR_BUSY))  # POST /lab/tutor, for "Train a robot"
+app.include_router(make_learner_router())  # /learner/graph: what the tutor knows about this learner (#304)
 app.include_router(make_desk_router(_record_failure))  # POST /desk/open, for "Write the note"
 
 
@@ -664,7 +667,30 @@ def _noted(state: dict, tstate: TeacherState) -> TeacherState:
     step, graph = state.get("current_step"), state.get("graph")
     concept = graph.node_by_id(step.concept_id) if step is not None and graph is not None else None
     tstate.notes = course_graph.for_concept(concept.name, concept.description) if concept is not None else ""
+    ideas = [learner_idea(graph, concept)] if concept is not None else []
+    tstate.learned = learner_graph.told(tstate.user_id, ideas)
     return tstate
+
+
+def _keep_result(state: dict, tstate: TeacherState, right: bool, question: str, answer: str) -> None:
+    """Add a judged answer to the learner's own graph, and for a miss the reason it went wrong (#304)."""
+    step, graph = state.get("current_step"), state.get("graph")
+    concept = graph.node_by_id(step.concept_id) if step is not None and graph is not None else None
+    quiz = not question
+    if concept is None or not learner_graph.keeps(tstate.user_id):
+        return
+    helped = bool(tstate.hints) or tstate.rung_allowed > 0
+    played = play_memory.told(state.get("game")) if (state.get("game") or {}).get("picks") else ""
+    needs = {learner_idea(graph, n): n.name for i in concept.prerequisites if (n := graph.node_by_id(i))}
+    done = learner_graph.did(
+        tstate.user_id, learner_idea(graph, concept), concept.name,
+        "missed" if not right else "helped" if helped else "alone",
+        f"Answered a {answer}." if quiz else "Explained it in their own words." if right else "Couldn't explain it yet.",
+        needs=needs, where=graph.domain_title,
+        after="a hint from the tutor" if tstate.hints else "playing the lesson's game" if played else "trying again")
+    if not right and not quiz:  # a quiz sends its score only, which shows no reason
+        why.find(tstate.user_id, done, f"Asked: {question}\nAnswered: {answer}" + (f"\n{played}" if played else ""),
+                 answer, course_graph.mistakes_for(concept.name, concept.description))
 
 
 def _ask_turn(tstate: TeacherState, message: str, context: str, fallback: str) -> TeacherTurn:
@@ -989,7 +1015,7 @@ def agent_start_session_stream(req: StartSessionRequest, request: Request):
                 _save_first_turn(session_id, sess, first_turn, session_meter.total_usd)
 
             for event in _agent_events(
-                agent_state, kickoff_message(learner, graph), session_meter, first_turn, save
+                agent_state, kickoff_message(learner, graph, learner_graph.told(req.user_id)), session_meter, first_turn, save
             ):
                 if event.startswith("event: play") and answerable:
                     save()  # a late game is saved before it can be played, so what is picked in it fits (#298)
@@ -2198,6 +2224,8 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             # A failed check is a wrong answer in the learner model too, so struggling concepts
             # and difficulty follow it (Codex on PR 194).
             yield from _record_v2_answer(state, tstate, False, answer)
+            with cost.use_meter(meter):
+                _keep_result(state, tstate, False, question, answer)
             message = (
                 f"I answered your check question and it did not pass. The question: {question}\n"
                 f"My answer: {answer}\nSay what is still missing, without giving the answer. "
@@ -2215,6 +2243,7 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
             yield from _closing_events(sess, turn, meter)
             return
         yield from _record_v2_answer(state, tstate, True, answer)
+        _keep_result(state, tstate, True, question, answer)
         tstate.record_pass()  # before the advance drops the teacher state
         state["check_pending"], state["check_question"] = False, None
         state["lesson_check"]["criteria"] = []  # passed: never asked again, even if the advance fails
@@ -2339,6 +2368,8 @@ def agent_respond_stream(session_id: str, req: RespondRequest):
                 yield from _record_v2_answer(sess["state"], tstate, req.correct, notes)
             if not req.typed:
                 _note_quiz_score(sess["state"], notes)
+                if QUIZ_NOTE.fullmatch(notes or ""):
+                    _keep_result(sess["state"], tstate, req.correct, "", notes)
             nxt = _next_planned_step(sess["state"]) if req.correct and not answered else None
             if nxt is not None:
                 yield from _advance_events(sess["state"], nxt, meter)

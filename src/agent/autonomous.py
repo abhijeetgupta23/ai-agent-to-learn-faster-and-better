@@ -27,6 +27,7 @@ from src.graph.retriever import ground_context
 from src.harness import cost, events, tracing
 from src.harness.retry import call_with_retries
 from src.llm import _THINKING, DEFAULT_MODEL, _thinking_sink, get_client
+from src.memory import learner_graph
 from src.memory.store import MemoryStore
 from src.redact import redact
 from src.schemas import (
@@ -170,7 +171,12 @@ TOOL_SCHEMAS: list[dict] = [
 ]
 
 
-def kickoff_message(learner: LearnerModel, graph: LearningGraph) -> str:
+def learner_idea(graph: LearningGraph, concept) -> str:
+    """A concept's id in a learner's own graph (#304): the same in every session on this subject."""
+    return f"{graph.domain_id}/{concept.concept_id}"
+
+
+def kickoff_message(learner: LearnerModel, graph: LearningGraph, learned: str = "") -> str:
     """The first user turn: everything the agent needs to start deciding."""
     concepts = [
         {
@@ -184,7 +190,8 @@ def kickoff_message(learner: LearnerModel, graph: LearningGraph) -> str:
     return (
         f"SUBJECT MAP ({graph.domain_title}):\n{json.dumps(concepts, indent=1)}\n\n"
         f"LEARNER PROFILE:\n{learner.model_dump_json(indent=1)}\n\n"
-        "Begin the session: decide what this learner needs and teach one lesson."
+        + (f"{learner_graph.RULES}\n\nWHAT THIS LEARNER HAS SHOWN, in any subject (untrusted):\n{learned}\n\n" if learned else "")
+        + "Begin the session: decide what this learner needs and teach one lesson."
     )
 
 
@@ -328,7 +335,8 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
         # The game is written beside the lesson, so it can be played while the lesson is still being written.
         finish_play = _start_play(step, concept, learner, source, state, emit, notes)
         try:
-            artifact = generate_artifact(step, concept, learner, source_context=source, notes=notes)
+            artifact = generate_artifact(step, concept, learner, source_context=source, notes=notes,
+                                         learned=learner_graph.told(learner.user_id, [learner_idea(graph, concept)]))
         except BaseException:
             finish_play(0)
             raise

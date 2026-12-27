@@ -472,6 +472,39 @@ class TeacherNote(_Strict):
         return _cap_words(v)
 
 
+LearnerProof = Literal["told", "seen", "guess"]
+WHY_MAX = 160
+
+
+class LearnerFact(_Strict):
+    """One line of a learner's own context graph (#304). Only added, never changed.
+
+    did: what they did with an idea. why: our reason for a miss. answer: what the learner said about a reason."""
+
+    id: str = Id
+    at: UtcTime
+    kind: Literal["did", "why", "answer"]
+    idea: str = Id  # "<subject>/<concept>"
+    name: str = Field(min_length=1, max_length=120)
+    needs: dict[str, str] = Field(default_factory=dict)  # did: the ideas it builds on, id to name
+    how: Literal["alone", "helped", "missed"] | None = None  # did
+    text: str = Field(default="", max_length=300)  # did: what happened. why: the reason
+    after: str = Field(default="", max_length=80)  # did: what came just before a right answer that followed a miss
+    where: str = Field(default="", max_length=80)  # did: the lesson or game
+    mistake: str = Field(default="", max_length=140)  # why: the mistake's id, never its words
+    told: bool = False  # why: the learner's own words said it
+    of: str = ""  # why: the did it explains. answer: the why it is about
+    right: bool | None = None  # answer
+
+
+class LearnerWhy(_Strict):
+    """A small model's reading of one miss. Code, not the model, decides how sure we are."""
+
+    mistake: int = Field(default=0, ge=0)  # its number in the list it was given, 0 for none
+    why: str = Field(default="", max_length=WHY_MAX)
+    quote: str = Field(default="", max_length=300)  # the learner's words that say so, "" when it is a guess
+
+
 class TutorHelpLog(_Strict):
     session_id: str = Id
     task_id: str = Id

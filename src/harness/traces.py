@@ -35,6 +35,7 @@ ACTIONS = {
     "/agent/sessions/{session_id}/format": "Changed the format",
     "/agent/checkins/{piece_id}/question": "Opened a check-in",
     "/agent/checkins/{piece_id}/answer": "Answered a check-in",
+    "/learner/graph/answer": "Corrected what we know about them",
     "/agent/sessions/start_stream": "Started a map lesson",
     "/courses/{course_id}/sessions": "Started a course",
     "/courses/{course_id}/placement/questions": "Opened the placement questions",

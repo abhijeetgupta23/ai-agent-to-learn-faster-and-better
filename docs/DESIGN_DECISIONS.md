@@ -498,3 +498,9 @@ How to use it:
 - replaces: the number of writers in D-065; the checks and the review stay as they are
 - affects: `src/tools/play_review.py`, `src/llm.py`
 - why: In plain words: about one lesson in four had no game, because both drafts were refused by our own checks. The checks are right, so there are more drafts instead of weaker checks. A draft is written by the small model and costs about 2 cents at the very most, repair included; the first good one wins and the others start nothing new. The small model also loses a bracket now and then, and again when asked to repair it. Code now tries the few edits that could explain the place where the parser stopped. The result must still pass the form: in our sample games every mend gave the same game back or was refused.
+
+## D-074 · Each learner has a graph of their own, and they can say "that's not why"
+- date: 2026-12-27 · status: active · source: owner ("2 layers of graphs: context graph for subject and for a single learner"), story #304
+- replaces: nothing; extends D-069 (the course map)
+- affects: `src/memory/learner_graph.py`, `src/agent/why.py`, `src/course_graph.py`, `src/agent/teacher.py`, `src/agent/autonomous.py`, `src/tools/generate.py`, `src/server/learner.py`, `docs/visual/you.html`
+- why: In plain words: the subject map says what usually goes wrong, and this one says what is true for one person. For each idea it holds what they did, why it went wrong and what came just before it went right. A small model suggests the reason, but code decides how sure we are: "you told us" needs the learner's own words, "we saw it" needs the same mistake in two separate misses, and all else is "our guess". The tutor reads it as a hint: what the learner does today wins, and nothing is ever locked because of it. The learner sees the same graph and can throw a reason out for good. A reason may point at a mistake in the private map by its id, never in its words.
