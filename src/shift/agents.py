@@ -57,7 +57,7 @@ def _state(play: ShiftPlay) -> str:
             f"LAST NIGHT:\n{night}")
 
 
-def _tidy(text: str) -> str:
+def tidy(text: str) -> str:
     """At most SAY_WORDS words, ending at a sentence where there is one."""
     text = " ".join(text.replace("—", ", ").replace("–", ", ").split())
     if len(text.split()) <= SAY_WORDS:
@@ -120,7 +120,7 @@ def coach(play: ShiftPlay) -> dict:
                                      ShiftCoachStep, label="shift_teacher", model=FAST, max_tokens=1500, effort="low")
                 picked = [c for c in step.cases if c in waiting]
                 if step.do == "say" and step.say.strip():
-                    say = _tidy(step.say)
+                    say = tidy(step.say)
                     if _gives_away(play, say, waiting):
                         log_.append("YOUR WORDS NAMED A WAITING CUSTOMER. Say it without that.")
                         continue
@@ -192,7 +192,7 @@ def read(play: ShiftPlay, text: str) -> dict:
         words[r.tool, r.test] = r.quote  # said twice: the later words count, as the later rule does
     rules = engine.checked(play.game, rules)
     return {"rules": [r.model_dump() for r in rules], "read": [engine.rule_words(play.game, r) for r in rules],
-            "quotes": [words[r.tool, r.test] for r in rules], "left_out": _tidy(got.left_out)}
+            "quotes": [words[r.tool, r.test] for r in rules], "left_out": tidy(got.left_out)}
 
 
 def _in(quote: str, text: str, least: int) -> bool:
@@ -246,12 +246,12 @@ def partner(play: ShiftPlay) -> dict:
                 elif not step.say.strip():
                     log_.append("YOU SAID NOTHING.")
                 elif step.do == "demand":
-                    return {"do": "demand", "say": _tidy(step.say), "case": step.case}
+                    return {"do": "demand", "say": tidy(step.say), "case": step.case}
                 elif step.do == "ask" and turns < PARTNER_TURNS:
-                    return {"do": "ask", "say": _tidy(step.say), "case": ""}
+                    return {"do": "ask", "say": tidy(step.say), "case": ""}
                 elif step.do == "agree":
                     if not (fails := _fails(play)):
-                        return {"do": "agree", "say": _tidy(step.say), "case": ""}
+                        return {"do": "agree", "say": tidy(step.say), "case": ""}
                     log_.append(f"YOU CAN'T AGREE YET: with these rules, {fails[0]} still goes wrong. Demand that night, or ask.")
     except Exception:  # noqa: BLE001
         log.warning("the shift's partner didn't answer", exc_info=True)
@@ -314,7 +314,7 @@ def grade(play: ShiftPlay) -> dict:
                 play.ran.append(ran := _run(play, step))
                 log_.append(_ran(ran))
             elif step.do == "ask" and asked < QUESTIONS and step.say.strip():
-                return {"ask": _tidy(step.say)}
+                return {"ask": tidy(step.say)}
             elif step.do == "mark" and asked >= QUESTIONS and step.why and step.breaks:
                 return {"marks": {"why": _checked(play, step.why, 0), "breaks": _checked(play, step.breaks, 1)}}
             else:
@@ -343,7 +343,7 @@ def _checked(play: ShiftPlay, mark: ShiftMark, answer: int) -> dict:
     answers = [t["text"] for t in play.exam if t["who"] == "you"]
     mine = _in(mark.quote, answers[answer] if answer < len(answers) else "", 3)
     ideas = {i.id for i in play.game.ideas}
-    return {"ok": mark.ok and mine, "quote": mark.quote if mine else "", "note": _tidy(mark.note),
+    return {"ok": mark.ok and mine, "quote": mark.quote if mine else "", "note": tidy(mark.note),
             "idea": mark.idea if mark.idea in ideas else ""}
 
 
