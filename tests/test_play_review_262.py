@@ -264,3 +264,21 @@ def test_the_planner_and_both_tries_are_told_how_to_show_a_small_difference():
     """Seventeenth live run: 5 and 10 cents were drawn as they are, looked the same, and the lesson got no game."""
     assert "Show the difference itself, large" in play_review.PLAN_SYSTEM
     assert "draw what is too much or missing" in play_tool.PLAY_SYSTEM and '"Too much"' in play_tool.NO_DRAWING
+
+
+def test_a_game_says_where_its_time_went(make, monkeypatch):
+    """Live, 27 Dec: two lessons in five had no game, "not ready", and nothing said which step was slow (#301)."""
+    now = [100.0]
+    monkeypatch.setattr(play_review.time, "monotonic", lambda: now[0])
+    running, seen = play_review.Running(), []
+
+    def after(seconds, answer):
+        def go():
+            seen.append(running.took())
+            now[0] += seconds
+            return answer
+        return go
+    make(running=running, plan__play=after(12, PLAN), generate__play=after(30, GAME),
+         review__play=after(8, {"problems": []}))
+    assert seen[1] == ["plan 0-12", "draft 12-"]
+    assert running.took() == ["plan 0-12", "draft 12-42", "review 42-50"]

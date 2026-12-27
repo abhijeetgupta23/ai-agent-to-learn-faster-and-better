@@ -47,13 +47,13 @@ async function writtenFor(browser, topic, problems, goOn = false) {
     if (!(await page.evaluate((t) => DOMAINS.some((d) => d.id === t), topic))) throw new Error(`no topic called ${topic} on the home page`);
     // The page hands every event of the lesson to dispatch(); listen there.
     await page.evaluate(() => {
-      window.seen = { play: null, playAt: 0, lessonAt: 0, cost: null, error: "", why: "", tools: [] };
+      window.seen = { play: null, playAt: 0, lessonAt: 0, cost: null, error: "", why: "", took: [], tools: [] };
       const t0 = Date.now(), before = window.dispatch;
       window.dispatch = (event, p) => {
-        if (event === "play" && !seen.play) { seen.play = p.play; seen.why = (p.refused || []).join("; ").slice(0, 900); seen.fromMap = !!p.from_map; seen.playAt = Date.now() - t0; }
+        if (event === "play" && !seen.play) { seen.play = p.play; seen.why = (p.refused || []).join("; ").slice(0, 900); seen.fromMap = !!p.from_map; seen.took = p.took || []; seen.playAt = Date.now() - t0; }
         if (event === "error") seen.error = `${p.type || "Error"}: ${p.message || p.detail || "no reason given"}`.slice(0, 200); // after a game, this changes nothing else on the page
         if (event === "tool_result" && p.ok === false) seen.tools.push(`${p.tool}: ${p.error}`.slice(0, 400));
-        if (event === "no_play") seen.why = (p.why || []).join("; ").slice(0, 900);
+        if (event === "no_play") { seen.why = (p.why || []).join("; ").slice(0, 900); seen.took = p.took || []; }
         if (p && p.cost) seen.cost = p.cost.session_usd;
         if (event === "artifact" && !seen.lessonAt) seen.lessonAt = Date.now() - t0;
         return before(event, p);
@@ -202,7 +202,7 @@ await Promise.all(topics.map(async (topic, i) => {
       await Promise.all(SIZES.map((size) => playAt(browser, size, name, play, problems)));
     } else problems.push(`no game came with the lesson: ${seen.why || "no reason given"}`);
   } catch (e) { problems.push(e.message.split("\n")[0]); }
-  rows.push({ topic, play, why: seen.why || "", after: seen.after ?? null, fromMap: !!seen.fromMap, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
+  rows.push({ topic, play, why: seen.why || "", took: seen.took || [], after: seen.after ?? null, fromMap: !!seen.fromMap, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
 }));
 await browser.close();
 
@@ -213,6 +213,7 @@ const table = ["| Topic | Game | Stages | Game after | Lesson after | Cost, befo
 for (const r of rows) {
   if (r.play && !r.topic.startsWith("saved:")) console.log(`GAME ${r.topic} ${JSON.stringify(r.play)}`);
   if (r.play && r.fromMap) console.log(`NOTE ${r.topic}: planned with the course map`);
+  if (r.took.length) console.log(`TIMES ${r.topic}, in seconds from the start of its game: ${r.took.join(", ")}`);
   if (r.play && r.why) console.log(`NOTE ${r.topic}: before this game was shown: ${r.why}`);
   if (r.after) {
     r.after.said.forEach((line) => console.log(`AFTER ${r.topic}: ${line}`));
