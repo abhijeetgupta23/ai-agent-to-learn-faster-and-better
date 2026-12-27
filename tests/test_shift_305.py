@@ -5,15 +5,16 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 import src.server.app as app_mod
 import src.server.shift as route
-from src import course_graph
+from src import course_graph, llm
 from src.agent.guard_in import InputVerdict
-from src.harness import ExternalCallError
+from src.harness import ExternalCallError, cost
 from src.memory import learner_graph as lg
 from src.schemas import (
     ShiftCoachStep,
@@ -302,6 +303,26 @@ def test_a_game_cut_off_at_the_token_cap_costs_one_round_not_the_whole_try(monke
         maker.make("ann", [])
 
 
+def test_an_answer_cut_off_at_the_token_cap_is_still_paid_for(monkeypatch):
+    class Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def __iter__(self):
+            return iter(())
+
+        def get_final_message(self):
+            return SimpleNamespace(stop_reason="max_tokens", content=[], usage=SimpleNamespace(input_tokens=1000, output_tokens=24_000))
+
+    monkeypatch.setattr(llm, "get_client", lambda: SimpleNamespace(messages=SimpleNamespace(stream=lambda **k: Stream())))
+    with cost.meter() as spent, pytest.raises(maker.NoGame):
+        maker.make("ann", [])
+    assert spent.n_calls == maker.ROUNDS and spent.total_usd > 0
+
+
 def test_the_maker_gives_up_rather_than_hand_over_an_unfair_game(monkeypatch):
     unfair = broken(answer=[r.model_dump() for r in GAME.answer[1:]])
     script(monkeypatch, *[unfair] * maker.ROUNDS, where=maker)
@@ -317,7 +338,7 @@ def test_a_game_that_repeats_a_private_note_is_sent_back(monkeypatch):
     asked = script(monkeypatch, broken(story=f"In this shop {private}, so take care."), GAME, where=maker)
     told = []
     game, mistakes = maker.make("ann", [], lambda *a: told.append(a))
-    assert told[2] == ("fixing", 2, ["1 text(s) too close to the notes behind them"])  # what the page may know
+    assert told[2] == ("fixing", 2, ["kept private"])  # what the page may know
     assert game == GAME and mistakes == ["map/x/1"] and "repeat a private note" in asked[1]
 
 
