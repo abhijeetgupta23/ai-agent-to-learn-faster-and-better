@@ -132,6 +132,7 @@ class TurnTools:
             return "There are no notes on that. Go by what the learner wrote."
         self.looked_up.append(part)
         return (f"{course_graph.NOTES_RULES}\n- These are possibilities. Never raise one that the learner's own work doesn't show."
+                "\n- If the gap seems to start earlier, look up a topic from builds_on."
                 f"\n\nPRIVATE NOTES:\n{part}")
 
     # --- course -----------------------------------------------------------

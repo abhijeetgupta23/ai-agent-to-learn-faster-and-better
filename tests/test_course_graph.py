@@ -319,6 +319,15 @@ def test_the_tutor_can_look_a_topic_up_when_there_is_a_map(monkeypatch, made):
     assert "no notes" in offered(tools)["look_up_mistakes"].invoke({"about": " "})
 
 
+def test_a_looked_up_topic_names_the_topics_on_either_side(monkeypatch):
+    first, second = MAP["topics"]
+    course_graph.save(json.dumps({**MAP, "topics": [{**first, "needs": []}, {**second, "needs": [first["id"]]}]}).encode())
+    picks(monkeypatch, FIRST)
+    assert (one := json.loads(course_graph.look_up("teapots"))[0])["leads_to"] == ["Kettles"] and one["builds_on"] == []
+    picks(monkeypatch, {**FIRST, "closest": 2})
+    assert json.loads(course_graph.look_up("kettles"))[0]["builds_on"] == ["Teapots"]
+
+
 def test_a_reply_that_copies_what_it_looked_up_is_asked_again_with_the_map_closed(monkeypatch):
     course_graph.save(json.dumps(MAP).encode())
     picks(monkeypatch, FIRST)
