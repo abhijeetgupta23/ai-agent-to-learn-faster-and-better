@@ -22,7 +22,7 @@ from src.redact import redact
 from src.schemas import LabKnobs, LabTurn, check_lab_floor
 
 LAB_MODEL = os.environ.get("ADAPTIVE_LEARNING_LAB_MODEL", "claude-haiku-5-5")
-MAX_TOKENS = 3000
+MAX_TOKENS = 8000  # thinking counts too: comparing two rooms ran past 3,000 and the learner saw "busy" (#308)
 COURSE = "reinforcement-learning"
 
 SYSTEM = """\
@@ -250,7 +250,8 @@ def answer(req: LabRequest) -> LabTurn:
     if fresh:  # it copied the last room's dust trap into the next one, so it doesn't see the last one
         talk, brief = "", "Empty. They want a new room, so send a complete floor. Any rule you leave out is: " + json.dumps(
             PLAIN_RULES.model_dump())
-    notes = course_graph.for_room(COURSE, req.room)
+    # The open lab's part covers ten topics: help for a question, a distraction when it only says what just happened.
+    notes = "" if req.room == "lab" and req.kind == "result" else course_graph.for_room(COURSE, req.room)
     user = (
         f"THIS ROOM'S IDEA: {_IDEAS.get(req.room, '')}\n\n"
         + (f"PRIVATE NOTES:\n{notes}\n\n" if notes else "")

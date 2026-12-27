@@ -55,7 +55,7 @@ _AGAIN = (":grounded", ":repair")  # endings of the same step: with the learner'
 # What the money went on: the first match wins, on a step's name without those endings.
 _KINDS = (
     ("Lesson games", re.compile(r"(plan|generate|review):play")),
-    ("Writing lessons", re.compile(r"orchestrator|map_pick|learner_why|diagnose|plan|generate:|extract_graph|chart")),
+    ("Writing lessons", re.compile(r"orchestrator|map_|learner_why|diagnose|plan|generate:|extract_graph|chart")),
     ("Robot lesson", re.compile(r"lab_tutor")),
     ("Cake shop lesson", re.compile(r"order_desk")),
     ("Night shift game", re.compile(r"shift_")),
@@ -85,7 +85,7 @@ _LABELS = {
     "lab_tutor": "Robot tutor", "order_desk": "Cake shop AI",
     "shift_teacher": "Night shift teacher", "shift_reader": "Read the learner's typed rules",
     "shift_partner": "Night shift partner", "shift_grader": "Night shift grader", "shift_maker": "Night shift game maker",
-    "map_pick": "Looked for the topic in your course maps", "chart": "Drew the Run chart", "extract_graph": "Read the learner's source",
+    "map_pick": "Looked for the topic in your course maps", "map_topic": "Used your course maps", "chart": "Drew the Run chart", "extract_graph": "Read the learner's source",
     "model_check": "Checked that a model answers", "method_check": "Checked the method",
     "diagnose": "Found the learner's gap", "plan": "Planned the lessons",
     "generate:reading": "Wrote the lesson", "generate:interactive": "Wrote the lesson",
