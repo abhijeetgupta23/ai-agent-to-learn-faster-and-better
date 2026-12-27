@@ -92,6 +92,7 @@ _LABELS = {
     "generate:socratic": "Wrote the lesson", "game": "Lesson game", "plan:play": "Planned the game",
     "generate:play": "Wrote the game", "generate:play_simple": "Wrote a simpler game",
     "generate:play_fixed": "Fixed the game", "review:play": "Looked at the game's pictures",
+    "tool:look_up_mistakes": "Tutor looked in your course maps",
     "tool:latest_run": "Tutor looked at the latest Run",
     "tool:latest_code": "Tutor looked at the latest code",
     "tool:learner_history": "Tutor looked at past work",

@@ -15,7 +15,7 @@ import src.server.app as app_mod
 import src.tools.generate as generate
 from src import course_graph, llm
 from src.agent.teacher_state import TeacherState
-from src.agent.tools import TurnTools
+from src.agent.tools import Refused, TurnTools
 from src.memory.store import MemoryStore
 from src.schemas import ConceptNode, LabTurn, LearnerModel, LearningGraph, ReadingArtifact, WorkflowStep
 
@@ -297,6 +297,47 @@ def test_the_tutor_reads_the_notes_and_never_repeats_them(monkeypatch, where):
     assert turn.text == "What did you count?" and not (tools and tools.question)
     assert SECRET in seen[0] and SECRET not in seen[1] and SECRET not in str(state.history)
     assert not [n for n in state.store().notes("u", last=5) if SECRET in n.text]
+
+
+def offered(tools):
+    return {t.name: t for t in tools.tools()}
+
+
+@pytest.mark.parametrize("made", [lambda: TurnTools({}, kind="lesson"), lambda: TurnTools({}, milestone=object())])
+def test_the_tutor_can_look_a_topic_up_when_there_is_a_map(monkeypatch, made):
+    from src.server import panel
+    assert "look_up_mistakes" not in offered(made())
+    course_graph.save(json.dumps(MAP).encode())
+    asked, tools = picks(monkeypatch, FIRST), made()
+    found = offered(tools)["look_up_mistakes"].invoke({"about": "round teapots"})
+    assert SECRET in found and course_graph.NOTES_RULES in found and "round teapots" in asked[0][0]
+    assert SECRET in tools.looked_up[0] and "tool:look_up_mistakes" in panel._LABELS
+    tools.reset()
+    assert tools.looked_up == []
+    picks(monkeypatch, {**FIRST, "same_subject": False})
+    assert "no notes" in offered(tools)["look_up_mistakes"].invoke({"about": "tax law"}) and tools.looked_up == []
+    assert "no notes" in offered(tools)["look_up_mistakes"].invoke({"about": " "})
+
+
+def test_a_reply_that_copies_what_it_looked_up_is_asked_again_with_the_map_closed(monkeypatch):
+    course_graph.save(json.dumps(MAP).encode())
+    picks(monkeypatch, FIRST)
+    tools, tries = TurnTools({"state": {}}, kind="lesson"), []
+
+    def fake(st, m=None, given=None):
+        class Agent:
+            def invoke(self, _):
+                try:
+                    tries.append(offered(given)["look_up_mistakes"].invoke({"about": "teapots"}))
+                except Refused as e:
+                    tries.append(f"refused: {e}")
+                say = SECRET if len(tries) == 1 else "What did you count?"
+                return {"messages": [AIMessage(content=json.dumps({"feedback": "", "action": "ask", "rung": 1, "text": say}))]}
+        return Agent()
+
+    monkeypatch.setattr(teacher, "build_teacher", fake)
+    turn = teacher.run_teacher_turn(TeacherState(piece_id="c", user_id="u"), "hello", model=object(), tools=tools)
+    assert turn.text == "What did you count?" and SECRET in tries[0] and tries[1].startswith("refused:")
 
 
 def test_a_lesson_with_no_step_or_no_graph_has_no_notes():

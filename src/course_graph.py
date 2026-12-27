@@ -149,6 +149,12 @@ def for_concept(name: str, description: str) -> str:
     return _part([found[1]]) if found else ""
 
 
+def look_up(about: str) -> str:
+    """What a tutor's tool gives back for a few words on a subject: the one topic that fits, or "". Private, like `for_room`:
+    whoever offers this checks the reply with `copied` against what it returned."""
+    return for_concept(about.strip(), "") if about.strip() else ""
+
+
 def mistakes_for(name: str, description: str) -> list[tuple[str, str]]:
     """(id, belief) of each usual mistake in that same topic. The id may be saved; the belief is private."""
     found = _pick(name, description)
