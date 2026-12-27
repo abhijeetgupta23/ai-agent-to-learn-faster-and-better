@@ -9,6 +9,7 @@ its lines each time, so a reason gets firmer or falls away without anything bein
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
@@ -105,12 +106,18 @@ def facts(user: str) -> list[LearnerFact]:
     except OSError:
         return []
     out = []
-    for line in lines[-MAX_FACTS:]:
+    for line in _settled(lines) + lines[-MAX_FACTS:]:
         try:
             out.append(LearnerFact.model_validate_json(line))
         except ValidationError:
             log.warning("skipping a bad line in a learner graph")
     return out
+
+
+def _settled(lines: list[str]) -> list[str]:
+    """Of the lines too old to read: each reason the learner answered, with the answer. A "no" holds for good."""
+    of = {m[1] for line in lines if '"kind":"answer"' in line and (m := re.search(r'"of":"(\w+)"', line))}
+    return [line for line in lines[:-MAX_FACTS] if '"kind":"answer"' in line or ((m := re.match(r'\{"id":"(\w+)"', line)) and m[1] in of)]
 
 
 def graph(user: str) -> list[IdeaNode]:
