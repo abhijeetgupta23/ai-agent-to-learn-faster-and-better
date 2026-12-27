@@ -305,8 +305,9 @@ def test_a_game_cut_off_at_the_token_cap_costs_one_round_not_the_whole_try(monke
 def test_the_maker_gives_up_rather_than_hand_over_an_unfair_game(monkeypatch):
     unfair = broken(answer=[r.model_dump() for r in GAME.answer[1:]])
     script(monkeypatch, *[unfair] * maker.ROUNDS, where=maker)
-    with pytest.raises(maker.NoGame):
+    with pytest.raises(maker.NoGame) as e:
         maker.make("ann", [])
+    assert e.value.found
 
 
 def test_a_game_that_repeats_a_private_note_is_sent_back(monkeypatch):
@@ -314,7 +315,9 @@ def test_a_game_that_repeats_a_private_note_is_sent_back(monkeypatch):
     monkeypatch.setattr(course_graph, "for_concept", lambda *a: json.dumps([{"mistakes": [{"belief": private}]}]))
     monkeypatch.setattr(course_graph, "mistakes_for", lambda *a: [("map/x/1", private)])
     asked = script(monkeypatch, broken(story=f"In this shop {private}, so take care."), GAME, where=maker)
-    game, mistakes = maker.make("ann", [])
+    told = []
+    game, mistakes = maker.make("ann", [], lambda *a: told.append(a))
+    assert told[2] == ("fixing", 2, ["1 text(s) too close to the notes behind them"])  # what the page may know
     assert game == GAME and mistakes == ["map/x/1"] and "repeat a private note" in asked[1]
 
 

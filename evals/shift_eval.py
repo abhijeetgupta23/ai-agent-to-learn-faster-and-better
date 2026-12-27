@@ -81,12 +81,12 @@ def partner(kind: str) -> tuple[bool, str]:
 def make(model: str, effort: str) -> tuple[bool, str]:
     t0, out = time.time(), []
 
-    def told(status: str, turn: int, problems: int) -> None:
-        out.append(f"  {time.time() - t0:.0f} s: {status}, round {turn}, {problems} problems")
+    def told(status: str, turn: int, problems: list[str]) -> None:
+        out.append(f"  {time.time() - t0:.0f} s: {status}, round {turn}, {len(problems)} problems")
 
     with cost.meter() as spent:
         try:
-            game, _ = maker.make("eval", [GAME.shop], told, model=model, effort=effort)
+            game, _ = maker.make("eval", [GAME.shop], told, models=(model,) * maker.ROUNDS, effort=effort)
             out.append(f"  SHOP: {game.shop}. {len(game.cases)} customers, {len(game.ideas)} ideas\n  STORY: {game.story}\n  WALL: {' '.join(game.wall)}")
             out += [f"  {c.name}: {c.says}{' / ' + c.push if c.push else ''} [{c.want}, {c.idea}]" for c in game.cases]
             ok = not engine.prove(game)
