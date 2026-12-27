@@ -75,7 +75,8 @@ def test_a_no_takes_a_reason_away_for_good_and_a_yes_makes_it_certain():
     assert lg.graph("u")[0].reasons == [] and "loud" not in lg.told("u")
     other = lg.why("u", miss(), "You skipped a step.")
     lg.answer("u", other.id, True)
-    assert lg.graph("u")[0].reasons[0].proof == "told"
+    lg.why("u", miss(), "You skipped a step.")  # the same reason again, tied to no listed mistake
+    assert [r.proof for r in lg.graph("u")[0].reasons] == ["told"]
 
 
 def test_a_no_to_a_mistake_counts_for_every_idea_it_showed_up_in():
@@ -83,6 +84,17 @@ def test_a_no_to_a_mistake_counts_for_every_idea_it_showed_up_in():
     lg.why("u", miss(idea="tea/steam", name="Steam"), "You trusted the noise.", mistake="m1")
     lg.answer("u", first.id, False)
     assert [r for n in lg.graph("u") for r in n.reasons] == [] and "noise" not in lg.told("u")
+
+
+@pytest.mark.parametrize("quiet", [2, 3, 4])  # the window ends before, between or after the reason and its answer
+def test_a_no_holds_after_the_window_has_moved_on(monkeypatch, quiet):
+    monkeypatch.setattr(lg, "MAX_FACTS", 4)
+    first = lg.why("u", miss(), "You took loud for hot.", mistake="m1")
+    lg.answer("u", first.id, False)
+    for _ in range(quiet):
+        last = miss()
+    lg.why("u", last, "You took loud for hot, again.", mistake="m1")
+    assert lg.graph("u")[0].reasons == [] and len(lg.facts("u")) <= 6
 
 
 def test_learners_never_share_a_graph_and_the_recorded_demo_has_none():

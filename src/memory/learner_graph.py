@@ -9,6 +9,7 @@ its lines each time, so a reason gets firmer or falls away without anything bein
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
@@ -105,12 +106,18 @@ def facts(user: str) -> list[LearnerFact]:
     except OSError:
         return []
     out = []
-    for line in lines[-MAX_FACTS:]:
+    for line in _settled(lines) + lines[-MAX_FACTS:]:
         try:
             out.append(LearnerFact.model_validate_json(line))
         except ValidationError:
             log.warning("skipping a bad line in a learner graph")
     return out
+
+
+def _settled(lines: list[str]) -> list[str]:
+    """Of the lines too old to read: each reason the learner answered, with the answer. A "no" holds for good."""
+    of = {m[1] for line in lines if '"kind":"answer"' in line and (m := re.search(r'"of":"(\w+)"', line))}
+    return [line for line in lines[:-MAX_FACTS] if '"kind":"answer"' in line or ((m := re.match(r'\{"id":"(\w+)"', line)) and m[1] in of)]
 
 
 def graph(user: str) -> list[IdeaNode]:
@@ -151,9 +158,9 @@ def _reasons(whys: list[LearnerFact], said: dict[str, bool | None], rows: list[L
         if key in held or key in refused:
             continue
         held.add(key)
-        same = [w for w in rows if w.kind == "why" and w.mistake and w.mistake == f.mistake and said.get(w.id) is not False]
-        yes = any(said.get(w.id) or w.told for w in same or [f])
-        proof = "told" if yes else "seen" if len({w.of for w in same}) >= SEEN_TWICE else "guess"
+        same = [w for w in (rows if f.mistake else whys) if w.kind == "why" and (w.mistake or w.text.lower()) == key and said.get(w.id) is not False]
+        yes = any(said.get(w.id) or w.told for w in same)
+        proof = "told" if yes else "seen" if f.mistake and len({w.of for w in same}) >= SEEN_TWICE else "guess"
         out.append(Reason(id=f.id, text=f.text, proof=proof))
     return out[:3]
 
