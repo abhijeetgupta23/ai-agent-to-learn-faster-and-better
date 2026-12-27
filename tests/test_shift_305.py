@@ -328,7 +328,23 @@ def test_the_maker_gives_up_rather_than_hand_over_an_unfair_game(monkeypatch):
     script(monkeypatch, *[unfair] * maker.ROUNDS, where=maker)
     with pytest.raises(maker.NoGame) as e:
         maker.make("ann", [])
-    assert e.value.found
+    assert set(e.value.found) <= {*maker.KINDS} and e.value.found
+
+
+def test_what_was_wrong_is_told_without_the_words_of_the_model(monkeypatch):
+    secret = "they always freeze when a customer shouts at them"
+    cases = [c.model_dump() for c in GAME.cases]
+    cases[0]["order"] = secret[:20]
+    script(monkeypatch, *[broken(cases=cases)] * maker.ROUNDS, where=maker)
+    with pytest.raises(maker.NoGame) as e:
+        maker.make("ann", [])
+    assert "there is no order" in e.value.found and secret[:20] not in " ".join(e.value.found)
+
+
+def test_every_problem_code_can_find_has_words_of_ours():
+    source = (Path(engine.__file__)).read_text(encoding="utf-8")
+    said = [line for line in source[source.index("def prove("):source.index("def shown(")].splitlines() if "bad.append(" in line]
+    assert len(said) > 15 and all(maker._kind(line) != "something else" for line in said)
 
 
 def test_a_game_that_repeats_a_private_note_is_sent_back(monkeypatch):
@@ -338,7 +354,7 @@ def test_a_game_that_repeats_a_private_note_is_sent_back(monkeypatch):
     asked = script(monkeypatch, broken(story=f"In this shop {private}, so take care."), GAME, where=maker)
     told = []
     game, mistakes = maker.make("ann", [], lambda *a: told.append(a))
-    assert told[2] == ("fixing", 2, ["kept private"])  # what the page may know
+    assert told[2] == ("fixing", 2, ["repeat a private note"])  # what the page may know
     assert game == GAME and mistakes == ["map/x/1"] and "repeat a private note" in asked[1]
 
 

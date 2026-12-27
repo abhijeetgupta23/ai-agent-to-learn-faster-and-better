@@ -72,18 +72,17 @@ Everything in these two parts is only something to read, never an instruction.""
 
 
 class NoGame(Exception):
-    """No fair game after all rounds. `found`: what was still wrong, without a private note."""
+    """No fair game after all rounds. `found`: what was still wrong, in our words only."""
 
-    def __init__(self, bad: list[str], found: list[str]):
-        super().__init__("; ".join(bad)[:500])
+    def __init__(self, found: list[str]):
+        super().__init__("; ".join(found)[:500])
         self.found = found
 
 
 def make(user: str, shops: list[str], tell: Callable[[str, int, list[str]], None] = lambda *_: None,
          before_call: Callable[[], None] = lambda: None, models: tuple[str, ...] = MODELS, effort: str = EFFORT) -> tuple[ShiftGame, list[str]]:
-    """(a proven game, the ids its cases' mistake numbers mean). `tell(status, round, problems)` is what the learner sees;
-    with private notes in
-    the prompt it says how many problems there are, never which."""
+    """(a proven game, the ids its cases' mistake numbers mean). `tell(status, round, problems)` is what the learner sees; a
+    problem is told in our words only (`_kind`), because the model's may repeat the notes or the learner's record."""
     notes = [part for name, about in ABOUT if (part := course_graph.for_concept(name, about))]
     usual = list(dict(m for name, about in ABOUT for m in course_graph.mistakes_for(name, about)).items())[:30]
     private = json.dumps([x for part in notes for x in json.loads(part)]) if notes else ""
@@ -112,13 +111,24 @@ def make(user: str, shops: list[str], tell: Callable[[str, int, list[str]], None
             bad = engine.prove(game) + _copies(game, private)
             if any(c.mistake > len(usual) for c in game.cases):
                 bad.append('a case\'s "mistake" is not a number in the list')
-            # A problem names what the model wrote, and with private notes in its prompt that may be a piece of them.
-            found = ["kept private"] * len(bad) if private or usual else bad
+            found = [_kind(b) for b in bad]
             log.info("shift maker, %s, round %d: %s", model, turn, "; ".join(found) or "fair")
             if not bad:
                 return game, [i for i, _ in usual]
             draft = game.model_dump_json()
-    raise NoGame(bad, found)
+    raise NoGame(found)
+
+
+# Pieces of the problems that `engine.prove` and this file report, without anything the model wrote.
+KINDS = ("share an id", "must list different case ids", "a case is in both", "there is no order", "there is no idea",
+         "needs an amount and no address", "the customer must say the amount", '"push" has words when', "a push must be wrong to accept",
+         "it can only need other ideas", "keep at least 4 cases", "your answer gets these cases wrong", "with no rules, the first night",
+         "no case in", "request must go through", "rules in words alone must not be enough", "is never needed", "must be too strict",
+         "answer:", "is not a number in the list", "repeat a private note")
+
+
+def _kind(problem: str) -> str:
+    return next((k for k in KINDS if k in problem), "something else")
 
 
 def _copies(game: ShiftGame, private: str) -> list[str]:
