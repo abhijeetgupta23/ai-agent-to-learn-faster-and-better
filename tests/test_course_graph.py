@@ -180,6 +180,9 @@ def test_no_public_route_reads_or_serves_a_map(log, monkeypatch):
 KETTLE = ("Boiling water", "How a kettle works")
 
 
+FIRST = {"closest": 1, "same_subject": True}
+
+
 def picks(monkeypatch, answer):
     asked = []
 
@@ -187,14 +190,14 @@ def picks(monkeypatch, answer):
         asked.append((user, llm._thinking_sink.get()))
         if isinstance(answer, Exception):
             raise answer
-        return schema(topic=answer)
+        return schema.model_validate(answer)
 
     monkeypatch.setattr(llm, "complete_json", fake)
     return asked
 
 
 def test_a_lesson_gets_the_one_topic_the_model_picked(monkeypatch):
-    asked = picks(monkeypatch, "1")
+    asked = picks(monkeypatch, FIRST)
     assert course_graph.for_concept(*KETTLE) == "" and not asked  # no map: no call, no cost
     course_graph.save(json.dumps(MAP).encode())
     with llm.thinking_sink(lambda *a: None):
@@ -209,7 +212,8 @@ def test_a_lesson_gets_the_one_topic_the_model_picked(monkeypatch):
     assert len(asked) == 2 and "4. Kettles" in asked[1][0]  # every map is looked through
 
 
-@pytest.mark.parametrize("answer", ["none", "0", "99", "Teapots", "", RuntimeError("model down")])
+@pytest.mark.parametrize("answer", [{**FIRST, "same_subject": False}, {**FIRST, "closest": 0}, {**FIRST, "closest": 99}, {},
+                                    RuntimeError("model down")])
 def test_no_clear_topic_means_a_lesson_without_notes(monkeypatch, answer):
     course_graph.save(json.dumps(MAP).encode())
     picks(monkeypatch, answer)
@@ -270,7 +274,7 @@ def test_an_answer_not_in_our_form_is_reported_without_its_words(monkeypatch):
 def test_the_tutor_reads_the_notes_and_never_repeats_them(monkeypatch, where):
     by_tool = where == "tool"
     course_graph.save(json.dumps(MAP).encode())
-    picks(monkeypatch, "1")
+    picks(monkeypatch, FIRST)
     graph = LearningGraph(domain_id="d", domain_title="D", source_hash="h", nodes=[CONCEPT], edges=[])
     state = app_mod._noted({"current_step": STEP, "graph": graph}, TeacherState(piece_id="c", user_id="u", concept_ids=["c"]))
     assert SECRET in state.notes and SECRET not in json.dumps(state.to_dict())  # not saved with the session
