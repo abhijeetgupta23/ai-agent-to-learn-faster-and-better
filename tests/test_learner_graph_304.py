@@ -78,6 +78,13 @@ def test_a_no_takes_a_reason_away_for_good_and_a_yes_makes_it_certain():
     assert lg.graph("u")[0].reasons[0].proof == "told"
 
 
+def test_a_no_to_a_mistake_counts_for_every_idea_it_showed_up_in():
+    first = lg.why("u", miss(), "You took loud for hot.", mistake="m1")
+    lg.why("u", miss(idea="tea/steam", name="Steam"), "You trusted the noise.", mistake="m1")
+    lg.answer("u", first.id, False)
+    assert [r for n in lg.graph("u") for r in n.reasons] == [] and "noise" not in lg.told("u")
+
+
 def test_learners_never_share_a_graph_and_the_recorded_demo_has_none():
     line = lg.why("ann+x", miss("ann+x"), "You took loud for hot.")
     assert lg.graph("ann_x") == [] and not lg.answer("ann_x", line.id, True)
@@ -164,7 +171,7 @@ def test_a_missed_check_reaches_the_graph_and_the_tutor_in_the_same_turn(monkeyp
 def test_a_passed_check_is_kept_without_a_model(monkeypatch):
     monkeypatch.setattr(why.llm, "complete_json", lambda *a, **k: pytest.fail("a pass needs no reason"))
     answered(monkeypatch, passed=True)
-    assert lg.graph("u")[0].state in ("alone", "helped")
+    assert lg.graph("u")[0].state == "alone"  # help they could have asked for is not help they got
 
 
 # ---- the routes ----
@@ -187,6 +194,11 @@ def test_the_page_puts_an_idea_under_what_it_builds_on_even_with_a_loop():
     out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     where = {i: n for n, row in enumerate(out) for i in row}
     assert where["a"] < where["b"] < where["c"] and {"x", "y"} <= set(where)
+
+
+def test_the_page_lets_a_learner_take_back_a_certain_reason():
+    line = next(x for x in (VISUAL / "you.js").read_text(encoding="utf-8").splitlines() if "No, that's not why" in x)
+    assert line.index("No, that's not why") < line.index("told") < line.index("Yes, that's it")
 
 
 def test_the_page_never_puts_the_graphs_words_in_as_html():

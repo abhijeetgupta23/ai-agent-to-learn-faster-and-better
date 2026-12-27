@@ -64,10 +64,9 @@
         box.appendChild(make("h3", "Why it went wrong"));
         i.reasons.forEach(r => {
           const p = make("div", "", "reason"), yn = make("div", "", "yn"); p.append(make("p", r.text), make("p", PROOF[r.proof], "proof"));
-          if (r.proof !== "told") {
-            [["Yes, that's it", true], ["No, that's not why", false]].forEach(([w, right]) => { const b = make("button", w); b.type = "button"; b.onclick = () => tell(r.id, right, yn); yn.appendChild(b); });
-            p.appendChild(yn);
-          }
+          const says = [["No, that's not why", false]]; if (r.proof !== "told") says.unshift(["Yes, that's it", true]);
+          says.forEach(([w, right]) => { const b = make("button", w); b.type = "button"; b.onclick = () => tell(r.id, right, yn); yn.appendChild(b); });
+          p.appendChild(yn);
           box.appendChild(p);
         });
       }

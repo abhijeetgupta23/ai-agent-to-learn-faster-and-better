@@ -143,7 +143,8 @@ def _node(idea: str, mine: list[LearnerFact], said: dict[str, bool | None], rows
 
 def _reasons(whys: list[LearnerFact], said: dict[str, bool | None], rows: list[LearnerFact]) -> list[Reason]:
     """At most three, newest first, one per mistake. What the learner said no to is gone, also when we think it again."""
-    refused = {f.mistake or f.text.lower() for f in whys if said.get(f.id) is False}
+    refused = {f.mistake or f.text.lower() for f in [*whys, *(w for w in rows if w.kind == "why" and w.mistake)]
+               if said.get(f.id) is False}  # a mistake is one thing, whichever idea it showed up in
     out, held = [], set()
     for f in reversed(whys):
         key = f.mistake or f.text.lower()

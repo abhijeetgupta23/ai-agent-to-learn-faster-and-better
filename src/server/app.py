@@ -679,7 +679,7 @@ def _keep_result(state: dict, tstate: TeacherState, right: bool, question: str, 
     quiz = not question
     if concept is None or not learner_graph.keeps(tstate.user_id):
         return
-    helped = bool(tstate.hints) or tstate.rung_allowed > 0
+    helped = bool(tstate.hints)  # help they got, not help they could have asked for
     played = play_memory.told(state.get("game")) if (state.get("game") or {}).get("picks") else ""
     needs = {learner_idea(graph, n): n.name for i in concept.prerequisites if (n := graph.node_by_id(i))}
     done = learner_graph.did(
