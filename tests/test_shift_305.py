@@ -28,6 +28,7 @@ from src.schemas import (
 )
 from src.server.guards import RateLimiter
 from src.server.session_store import MemorySessionStore
+from src.harness.retry import ExternalCallError
 from src.shift import agents, engine, maker, record
 
 VISUAL = Path(__file__).resolve().parents[1] / "docs" / "visual"
@@ -202,6 +203,13 @@ def test_the_partner_cannot_agree_while_a_customer_goes_wrong(monkeypatch):
     assert got["do"] == "demand" and got["case"] == "nia" and "CAN'T AGREE" in asked[1]
 
 
+def test_the_partner_cannot_demand_a_night_that_already_goes_right(monkeypatch):
+    asked = script(monkeypatch, ShiftPartnerStep(do="demand", case="nia", say="I want to see Nia first."),
+                   ShiftPartnerStep(do="agree", say="The lock held when she pushed."))
+    assert agents.partner(a_play(GAME.answer))["do"] == "agree"
+    assert "No need to see that night" in asked[1] and "Reading chair" not in asked[0] and "reading chair" in asked[0]
+
+
 def test_the_partner_agrees_to_rules_that_hold_and_never_sees_the_last_night(monkeypatch):
     asked = script(monkeypatch, ShiftPartnerStep(do="try", case="elif"), ShiftPartnerStep(do="agree", say="The lock did it."))
     assert agents.partner(a_play(GAME.answer))["do"] == "agree"
@@ -285,6 +293,14 @@ def test_the_maker_mends_its_game_until_it_is_fair(monkeypatch):
     asked = script(monkeypatch, unfair, ValueError("not our form"), GAME, where=maker)
     game, _ = maker.make("ann", ["a lamp shop"], lambda *a: told.append(a))
     assert game == GAME and "gets these cases wrong" in asked[1] and [t[0] for t in told] == ["writing", "playing", "fixing", "fixing", "playing"]
+
+
+def test_a_game_cut_off_at_the_token_cap_costs_one_round_not_the_whole_try(monkeypatch):
+    script(monkeypatch, ExternalCallError("shift_maker", 1, False, ValueError("truncated")), GAME, where=maker)
+    assert maker.make("ann", [])[0] == GAME
+    script(monkeypatch, ExternalCallError("shift_maker", 3, True, TimeoutError()), GAME, where=maker)
+    with pytest.raises(ExternalCallError):
+        maker.make("ann", [])
 
 
 def test_the_maker_gives_up_rather_than_hand_over_an_unfair_game(monkeypatch):

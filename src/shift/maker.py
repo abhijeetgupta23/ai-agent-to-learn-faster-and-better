@@ -7,20 +7,25 @@ It works before the lesson, never during it. What it aims at comes from two grap
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Callable
 
 from src import course_graph
 from src.harness import cost
+from src.harness.retry import ExternalCallError
 from src.harness.tracing import agent_parent
 from src.llm import complete_json
 from src.memory import learner_graph
 from src.schemas import ShiftGame
 from src.shift import engine
 
+log = logging.getLogger(__name__)
 MODEL = os.environ.get("ADAPTIVE_LEARNING_SHIFT_MAKER", "claude-sonnet-4-6")
 ROUNDS = 5
 MAX_USD = 1.0  # for one game
+MAX_TOKENS = 24_000  # a game is about 5,000; its thinking counts toward this too
+EFFORT = "low"  # code plays every version, so a quick one that gets mended beats a slow one
 # What the game is about, to find the topics of a private map that fit it.
 ABOUT = (("Limits on an AI agent that can act", "Rules in the prompt against checks in code for an agent that can spend money or change data."),
          ("Doing an action only once", "An agent repeats a payment because it never got the answer of the first try."),
@@ -71,7 +76,7 @@ class NoGame(Exception):
 
 
 def make(user: str, shops: list[str], tell: Callable[[str, int, int], None] = lambda *_: None,
-         before_call: Callable[[], None] = lambda: None) -> tuple[ShiftGame, list[str]]:
+         before_call: Callable[[], None] = lambda: None, model: str = MODEL, effort: str = EFFORT) -> tuple[ShiftGame, list[str]]:
     """(a proven game, the ids its cases' mistake numbers mean). `tell(status, round, problems)` is what the learner sees."""
     notes = [part for name, about in ABOUT if (part := course_graph.for_concept(name, about))]
     usual = list(dict(m for name, about in ABOUT for m in course_graph.mistakes_for(name, about)).items())[:30]
@@ -89,11 +94,18 @@ def make(user: str, shops: list[str], tell: Callable[[str, int, int], None] = la
             mend = (f"\n\nYOUR LAST VERSION:\n{draft}\n\nCODE PLAYED IT AND FOUND:\n" + "\n".join(f"- {b}" for b in bad)
                     + "\n\nWrite the whole game again with these mended. Change nothing else.") if bad else ""
             try:
-                game = complete_json(_MAKER, ask + mend, ShiftGame, label="shift_maker", model=MODEL, max_tokens=16000)
+                game = complete_json(_MAKER, ask + mend, ShiftGame, label="shift_maker", model=model,
+                                     max_tokens=MAX_TOKENS, effort=effort)
             except ValueError:  # not our form, even after a repair: try the round again from the last version
                 continue
+            except ExternalCallError as e:
+                if not isinstance(e.cause, ValueError):
+                    raise
+                continue  # cut off at the token cap: the next round may be shorter
             tell("playing", turn, 0)
-            bad = engine.prove(game) + _copies(game, private)
+            bad = engine.prove(game)
+            log.info("shift maker, %s, round %d: %s", model, turn, "; ".join(bad) or "fair")  # before the private check: no notes in a log
+            bad += _copies(game, private)
             if any(c.mistake > len(usual) for c in game.cases):
                 bad.append('a case\'s "mistake" is not a number in the list')
             if not bad:

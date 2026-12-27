@@ -11,9 +11,9 @@ on:
         type: boolean
         default: false
       suite:
-        description: "Which live evals: the tutor's decisions, or the games it writes (#242)"
+        description: "Which live evals: the tutor's decisions, the games it writes (#242), or the agents of the night shift (#305)"
         type: choice
-        options: [tutor, games]
+        options: [tutor, games, shift]
         default: tutor
 
 jobs:
@@ -114,5 +114,8 @@ jobs:
               python -m evals.play_eval --model "$model" || code=1
             done
             exit $code
+          fi
+          if [ "$SUITE" = shift ]; then
+            exec python -m evals.shift_eval
           fi
           python run_evals.py --verbose

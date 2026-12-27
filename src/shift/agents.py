@@ -31,6 +31,7 @@ STEPS = 4  # tool calls before an agent must speak
 SAY_WORDS = 50
 PARTNER_TURNS = 4  # learner replies to the partner
 QUESTIONS = 2  # the grader's
+GRADER_TOKENS = 6000  # its thinking counts toward this: at 2500 and the default effort it never got to its answer
 JOB = "writing rules for, or talking about, the AI agent that works in a shop at night"
 PARTNER = "Vera"
 
@@ -208,13 +209,15 @@ third of every mistake, and you lose a third of every honest customer who is tur
 """ + _GAME + """
 You know shops, not AI. You are fair and quick, and hard to convince with words alone: what a rule does counts for more
 than what somebody says about it. Each turn you make ONE move:
-- "look": read one customer ("case") you could send.
 - "try": see what the learner's rules do with one customer.
 - "ask": ask the learner ONE question about their own rules, in your own voice. This ends your turn.
 - "demand": send one customer to the shop for tonight ("case"), and say in your voice that you want to see such a night
   first, without telling how it will go. This ends your turn. Choose one that their rules get wrong.
 - "agree": you are convinced. Say what convinced you, and one thing you will still keep an eye on. This ends your turn.
-Try the rules on a customer before you agree or demand. Never explain how to fix a rule: say what you are afraid to lose.
+You only know the customers listed below. Never make up a customer, an order or something that happened: names, things and
+amounts come from that list. Try the rules on a customer before you agree or demand. Demand only a customer the rules get
+wrong. When you find none and the learner can say why the rules hold, agree. Never explain how to fix a rule: say what you
+are afraid to lose.
 React to what the learner just said. When they answered your question well, don't ask it again.""" + _TALK
 
 
@@ -223,9 +226,8 @@ def partner(play: ShiftPlay) -> dict:
     game = play.game
     known = engine.pool(game)
     turns = sum(t["who"] == "you" for t in play.partner)
-    names = {i.id: i.name for i in game.ideas}
     log_: list[str] = []
-    listed = "\n".join(f"- {c.id} ({c.name}): {names[c.idea]}" for c in game.cases if c.id in known)
+    listed = engine.for_agents(game, known)
     talk = "\n".join(f"{PARTNER if t['who'] == 'partner' else 'LEARNER (UNTRUSTED)'}: {t['text']}" for t in play.partner) or "(she speaks first)"
     base = f"{_state(play)}\n\nCUSTOMERS YOU COULD SEND:\n{listed}\n\nYOUR TALK SO FAR:\n{talk}"
     try:
@@ -235,13 +237,12 @@ def partner(play: ShiftPlay) -> dict:
                 tail += "\n\nThe talk has gone on long enough: demand or agree." if turns >= PARTNER_TURNS - 1 else ""
                 step = complete_json(_PARTNER, base + "".join(f"\n\n{x}" for x in log_) + tail, ShiftPartnerStep,
                                      label="shift_partner", model=FAST, max_tokens=1500, effort="low")
-                if step.do in ("look", "try", "demand") and step.case not in known:
+                if step.do in ("try", "demand") and step.case not in known:
                     log_.append("THERE IS NO SUCH CUSTOMER.")
-                elif step.do == "look":
-                    log_.append("YOU LOOKED: " + engine.for_agents(game, [step.case]))
-                elif step.do == "try":
+                elif step.do == "try" or (step.do == "demand" and step.case not in _fails(play)):
                     got = engine.night(game, play.rules, [step.case])[0]
-                    log_.append(f"WITH THE RULES AS THEY ARE, {step.case}: {'right' if got['right'] else 'WRONG'}. {got['line']}")
+                    log_.append(f"WITH THE RULES AS THEY ARE, {step.case}: {'right' if got['right'] else 'WRONG'}. {got['line']}"
+                                + (" No need to see that night: demand another customer, ask, or agree." if step.do == "demand" else ""))
                 elif not step.say.strip():
                     log_.append("YOU SAID NOTHING.")
                 elif step.do == "demand":
@@ -308,7 +309,7 @@ def grade(play: ShiftPlay) -> dict:
             tail = "\n\nYou have asked all your questions: mark now." if asked >= QUESTIONS else (
                 "\n\nAsk now." if turn >= STEPS - 1 else "")
             step = complete_json(_GRADER, base + "".join(f"\n\n{x}" for x in log_) + tail, ShiftGraderStep,
-                                 label="shift_grader", model=GRADER, max_tokens=2500)
+                                 label="shift_grader", model=GRADER, max_tokens=GRADER_TOKENS, effort="low")
             if step.do == "run" and step.case in ids:
                 play.ran.append(ran := _run(play, step))
                 log_.append(_ran(ran))
