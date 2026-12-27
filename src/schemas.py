@@ -1635,7 +1635,7 @@ class ShiftRead(BaseModel):
 
 
 class ShiftPartnerStep(BaseModel):
-    do: Literal["look", "try", "ask", "demand", "agree"]
+    do: Literal["try", "ask", "demand", "agree"]
     case: str = Field(default="", max_length=20)
     say: str = Field(default="", max_length=400)
 

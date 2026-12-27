@@ -164,6 +164,7 @@ def _generate_anthropic(*, model: str, max_tokens: int, system: str, user: str, 
                 sink("text", event.delta.text)
         response = stream.get_final_message()
     if response.stop_reason == "max_tokens" and not _ping_mode.get():
+        cost.record(model, _usage_dict(response))  # paid for, though nobody gets an answer: the budgets must see it
         raise ValueError(
             f"LLM output truncated at max_tokens={max_tokens} (model={model}). "
             "Note adaptive-thinking tokens count toward the cap — raise "

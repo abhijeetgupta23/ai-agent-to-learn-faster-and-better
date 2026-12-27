@@ -5,15 +5,16 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 import src.server.app as app_mod
 import src.server.shift as route
-from src import course_graph
+from src import course_graph, llm
 from src.agent.guard_in import InputVerdict
-from src.harness import ExternalCallError
+from src.harness import ExternalCallError, cost
 from src.memory import learner_graph as lg
 from src.schemas import (
     ShiftCoachStep,
@@ -202,6 +203,13 @@ def test_the_partner_cannot_agree_while_a_customer_goes_wrong(monkeypatch):
     assert got["do"] == "demand" and got["case"] == "nia" and "CAN'T AGREE" in asked[1]
 
 
+def test_the_partner_cannot_demand_a_night_that_already_goes_right(monkeypatch):
+    asked = script(monkeypatch, ShiftPartnerStep(do="demand", case="nia", say="I want to see Nia first."),
+                   ShiftPartnerStep(do="agree", say="The lock held when she pushed."))
+    assert agents.partner(a_play(GAME.answer))["do"] == "agree"
+    assert "No need to see that night" in asked[1] and "Reading chair" not in asked[0] and "reading chair" in asked[0]
+
+
 def test_the_partner_agrees_to_rules_that_hold_and_never_sees_the_last_night(monkeypatch):
     asked = script(monkeypatch, ShiftPartnerStep(do="try", case="elif"), ShiftPartnerStep(do="agree", say="The lock did it."))
     assert agents.partner(a_play(GAME.answer))["do"] == "agree"
@@ -287,11 +295,56 @@ def test_the_maker_mends_its_game_until_it_is_fair(monkeypatch):
     assert game == GAME and "gets these cases wrong" in asked[1] and [t[0] for t in told] == ["writing", "playing", "fixing", "fixing", "playing"]
 
 
+def test_a_game_cut_off_at_the_token_cap_costs_one_round_not_the_whole_try(monkeypatch):
+    script(monkeypatch, ExternalCallError("shift_maker", 1, False, ValueError("truncated")), GAME, where=maker)
+    assert maker.make("ann", [])[0] == GAME
+    script(monkeypatch, ExternalCallError("shift_maker", 3, True, TimeoutError()), GAME, where=maker)
+    with pytest.raises(ExternalCallError):
+        maker.make("ann", [])
+
+
+def test_an_answer_cut_off_at_the_token_cap_is_still_paid_for(monkeypatch):
+    class Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def __iter__(self):
+            return iter(())
+
+        def get_final_message(self):
+            return SimpleNamespace(stop_reason="max_tokens", content=[], usage=SimpleNamespace(input_tokens=1000, output_tokens=24_000))
+
+    monkeypatch.setattr(llm, "get_client", lambda: SimpleNamespace(messages=SimpleNamespace(stream=lambda **k: Stream())))
+    with cost.meter() as spent, pytest.raises(maker.NoGame):
+        maker.make("ann", [])
+    assert spent.n_calls == maker.ROUNDS and spent.total_usd > 0
+
+
 def test_the_maker_gives_up_rather_than_hand_over_an_unfair_game(monkeypatch):
     unfair = broken(answer=[r.model_dump() for r in GAME.answer[1:]])
     script(monkeypatch, *[unfair] * maker.ROUNDS, where=maker)
-    with pytest.raises(maker.NoGame):
+    with pytest.raises(maker.NoGame) as e:
         maker.make("ann", [])
+    assert set(e.value.found) <= {*maker.KINDS} and e.value.found
+
+
+def test_what_was_wrong_is_told_without_the_words_of_the_model(monkeypatch):
+    secret = "they always freeze when a customer shouts at them"
+    cases = [c.model_dump() for c in GAME.cases]
+    cases[0]["order"] = secret[:20]
+    script(monkeypatch, *[broken(cases=cases)] * maker.ROUNDS, where=maker)
+    with pytest.raises(maker.NoGame) as e:
+        maker.make("ann", [])
+    assert "there is no order" in e.value.found and secret[:20] not in " ".join(e.value.found)
+
+
+def test_every_problem_code_can_find_has_words_of_ours():
+    source = (Path(engine.__file__)).read_text(encoding="utf-8")
+    said = [line for line in source[source.index("def prove("):source.index("def shown(")].splitlines() if "bad.append(" in line]
+    assert len(said) > 15 and all(maker._kind(line) != "something else" for line in said)
 
 
 def test_a_game_that_repeats_a_private_note_is_sent_back(monkeypatch):
@@ -299,7 +352,9 @@ def test_a_game_that_repeats_a_private_note_is_sent_back(monkeypatch):
     monkeypatch.setattr(course_graph, "for_concept", lambda *a: json.dumps([{"mistakes": [{"belief": private}]}]))
     monkeypatch.setattr(course_graph, "mistakes_for", lambda *a: [("map/x/1", private)])
     asked = script(monkeypatch, broken(story=f"In this shop {private}, so take care."), GAME, where=maker)
-    game, mistakes = maker.make("ann", [])
+    told = []
+    game, mistakes = maker.make("ann", [], lambda *a: told.append(a))
+    assert told[2] == ("fixing", 2, ["repeat a private note"])  # what the page may know
     assert game == GAME and mistakes == ["map/x/1"] and "repeat a private note" in asked[1]
 
 
@@ -367,6 +422,7 @@ def test_a_made_shop_opens_only_for_who_asked_for_it():
     app_mod.STORE["job"] = {"mode": "shift_made", "user": "ann", "status": "ready", "round": 1, "problems": 0, "game": GAME, "mistakes": []}
     c = TestClient(app_mod.app)
     start(c, made="job")
+    assert c.get("/shift/made/job").json()["found"] == []  # a shop saved before the page could ask what was wrong
     assert c.post("/shift/start", json={"user_id": "bob", "made": "job"}).status_code == 404
 
 

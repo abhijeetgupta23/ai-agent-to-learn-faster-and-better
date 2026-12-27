@@ -37,7 +37,7 @@ if (MAKE) {
   const { id } = await call("make", me), t0 = Date.now(); let d = {}, was = "";
   while (id && Date.now() - t0 < 12 * 60e3 && !["ready", "failed"].includes(d.status)) {
     await new Promise(ok => setTimeout(ok, 5000)); d = await (await fetch(`${BASE}/shift/made/${id}`)).json();
-    if (was !== (was = `${d.status}, round ${d.round}, ${d.problems} problems`)) console.log(`  ${((Date.now() - t0) / 1000).toFixed(0)} s: ${was}`);
+    if (was !== (was = `${d.status}, round ${d.round}, ${d.problems} problems`)) console.log(`  ${((Date.now() - t0) / 1000).toFixed(0)} s: ${was}${(d.found || []).map(p => `\n      ${p}`).join("")}`);
   }
   if (d.status !== "ready") problems.push(`the game maker ended with ${d.status}`);
   else {

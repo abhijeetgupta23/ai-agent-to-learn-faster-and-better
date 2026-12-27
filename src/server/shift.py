@@ -248,8 +248,8 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
             return JSONResponse(status_code=503, content={"message": "The game maker is busy with other shops. Try again in a few minutes."})
         job = uuid.uuid4().hex
 
-        def put(status: str, turn: int = 0, problems: int = 0, game: ShiftGame | None = None, mistakes: list[str] = ()) -> None:
-            store().put(job, {"mode": "shift_made", "user": play.user, "status": status, "round": turn, "problems": problems,
+        def put(status: str, turn: int = 0, problems: list[str] = (), game: ShiftGame | None = None, mistakes: list[str] = ()) -> None:
+            store().put(job, {"mode": "shift_made", "user": play.user, "status": status, "round": turn, "problems": len(problems), "found": list(problems),
                               "game": game, "mistakes": list(mistakes), "updated_at": datetime.now(timezone.utc).isoformat()})
 
         def budget() -> None:
@@ -263,7 +263,7 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
             except Exception as e:  # noqa: BLE001  the page shows it, the panel gets the reason
                 events.failure("shift_maker", "failed", e)
                 log.warning("no new shop was made", exc_info=True)
-                put("failed")
+                put("failed", problems=getattr(e, "found", []))
             finally:
                 _making.release()
 
@@ -278,7 +278,7 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
         if job is None or job.get("mode") != "shift_made":
             raise HTTPException(status_code=404, detail=GONE)
         game = job.get("game")
-        return {"status": job["status"], "round": job["round"], "problems": job["problems"],
+        return {"status": job["status"], "round": job["round"], "problems": job["problems"], "found": job.get("found", []),
                 "shop": game.shop if game else ""}
 
     return router
