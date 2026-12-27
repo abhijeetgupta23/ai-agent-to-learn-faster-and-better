@@ -112,9 +112,9 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
                 engine.checked(life, req.desk, req.sets)
             except ValueError as e:
                 raise HTTPException(status_code=422, detail=str(e)) from None
-            change = record.changed(desk, sets, life) if before else ""
+            life.change = record.changed(desk, sets, life) if before else ""
             engine.keep(life, engine.day(life))
-            record.day(life, before, change)
+            record.day(life, before, life.change)
             save(life)
         return view(life)
 
@@ -137,14 +137,14 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
                         verdict = screen_note(text, teacher.JOB)
                         if not verdict.allowed:
                             return JSONResponse(status_code=400, content={"message": verdict.reply})
-                        life.talk.append({"who": "you", "text": verdict.text})
+                        life.talk.append({"who": "you", "text": verdict.text, "day": life.days})
                     got = teacher.speak(life)
             except BudgetExceeded:
                 return budget_exhausted_response()
             except (ExternalCallError, ValueError) as e:
                 record_failure(e)
                 return JSONResponse(status_code=502, content={"message": "No answer this time. Your street is safe. Try again in a minute."})
-            life.talk.append({"who": "teacher", "text": got["say"]})
+            life.talk.append({"who": "teacher", "text": got["say"], "day": life.days})
             save(life)
         return {**got, "cost_usd": round(meter.total_usd, 5)}
 
