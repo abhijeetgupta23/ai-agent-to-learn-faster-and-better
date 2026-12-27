@@ -28,7 +28,6 @@ from src.schemas import (
 )
 from src.server.guards import RateLimiter
 from src.server.session_store import MemorySessionStore
-from src.harness.retry import ExternalCallError
 from src.shift import agents, engine, maker, record
 
 VISUAL = Path(__file__).resolve().parents[1] / "docs" / "visual"
