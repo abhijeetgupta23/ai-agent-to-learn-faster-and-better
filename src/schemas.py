@@ -1768,7 +1768,8 @@ class StreetLife(BaseModel):
     results: list[dict] = Field(default_factory=list)
     days: int = 0
     lost: int = 0  # dollars, over all days
-    talk: list[dict] = Field(default_factory=list)  # with the teacher, on this day
+    talk: list[dict] = Field(default_factory=list)  # with the teacher, at this place; "day" is the day it was about
+    change: str = ""  # what the learner did differently from the day before, here
 
 
 class StreetSay(BaseModel):

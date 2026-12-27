@@ -136,3 +136,16 @@ def test_the_teacher_is_told_what_fell_off_the_desk(web, monkeypatch):
     day(web, "backroom", [{"id": i} for i in ("house", "greta", "omar", "nia", "sami")])
     web.post("/street/teacher", json=ANN)
     assert "House rules: FELL OFF" in asked[0]
+
+
+def test_after_a_good_day_the_teacher_is_told_to_close_and_what_is_out_of_date(web, monkeypatch):
+    asked = []
+    monkeypatch.setattr(teacher, "complete_json", lambda system, user, *a, **k: asked.append(user) or StreetSay(say="Hm, look again."))
+    web.post("/street/walk", json=ANN)
+    day(web, "counter", [{"id": "house"}])
+    web.post("/street/teacher", json=ANN)
+    day(web, "counter", ALL_THREE)
+    web.post("/street/teacher", json=ANN)
+    web.post("/street/teacher", json={**ANN, "text": "Pip can read the talks again"})
+    assert ["TODAY WENT RIGHT" in a for a in asked] == [False, False, True]
+    assert "YOU, about an earlier day: Hm" in asked[2] and "on the desk):" in asked[2] and "have we met?" not in asked[2]
