@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night shift · Learn Faster</title>
+<meta name="theme-color" content="#0e1920">
+<meta name="description" content="An AI agent runs your shop while you sleep. Give it rules, open for the night, and see what is left in the morning.">
+<link rel="preload" href="fonts/fraunces-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<style>
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/source-sans-3-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/source-sans-3-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/source-sans-3-latin-700-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Fraunces"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/fraunces-latin-700-normal.woff2") format("woff2"); }
+  :root { --night: #14212a; --wall: #22343f; --tile: #2b414d; --ink: #f3ede1; --ink-2: #c9d3d6; --lamp: #f3b561; --green: #7fcf9f; --bad: #ff9c86; --paper: #f6f1e6; --dark: #1c2523; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--night); color: var(--ink); font: 400 18px/1.45 "Source Sans 3", system-ui, sans-serif; }
+  button, textarea, select { font: inherit; color: inherit; touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--lamp); outline-offset: 2px; }
+  h1:focus, h2:focus { outline: 0; }
+  /* the site's top bar, same size and place as index.html (D-072) */
+  body { --gutter: clamp(16px, 4vw, 48px); --edge: max(var(--gutter), calc((100vw - 1512px) / 2 + var(--gutter))); }
+  header { display: flex; align-items: center; gap: 0 28px; min-height: 64px; margin-bottom: 12px; padding: 0 var(--edge); background: #0e1920; }
+  header a { color: var(--ink-2); font-size: 16px; line-height: 1.55; min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; } header a:hover { color: var(--ink); }
+  header .mark { margin-right: auto; font: 700 22px/1 Fraunces, Georgia, serif; color: var(--ink); }
+  .site { display: flex; gap: 24px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 0 28px; align-items: start; padding: 0 var(--edge) 48px; }
+  h1 { font: 700 30px/1.15 "Fraunces", Georgia, serif; margin: 2px 0 12px; text-wrap: balance; }
+  h2 { font: 700 18px/1.3 "Source Sans 3", sans-serif; margin: 0 0 6px; }
+  .stage { background: var(--wall); }
+  .stage svg { display: block; width: 100%; height: auto; } .stage:empty { aspect-ratio: 980 / 412; }
+  .stage text { font-family: "Source Sans 3", system-ui, sans-serif; }
+  .scene { background: var(--wall); }
+  .page { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 10px 18px; background: #0e1920; min-height: 48px; font-size: 16px; color: var(--ink-2); font-variant-numeric: tabular-nums; } .page b { color: var(--ink); font-weight: 600; } .page .new { color: var(--lamp); font-weight: 700; }
+  .told { padding: 14px 18px 18px; min-height: 236px; }
+  #talk { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-width: 72ch; }
+  #talk b { color: var(--ink-2); font-weight: 600; } #talk .ai b { color: var(--lamp); } #talk .note { color: var(--ink-2); }
+  #what { margin: 10px 0 0; font-size: 21px; line-height: 1.3; font-weight: 700; } #what.ok { color: var(--green); } #what.bad { color: var(--bad); }
+  #ask { margin: 4px 0 0; max-width: 72ch; }
+  .person { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 2px 14px; margin-top: 14px; max-width: 78ch; } .person svg { width: 52px; height: 52px; grid-row: 1 / span 3; background: var(--tile); } .person p { margin: 0; overflow-wrap: anywhere; } .person .who { font-size: 16px; color: var(--ink-2); font-weight: 600; }
+  .reply { display: grid; gap: 8px; margin-top: 12px; max-width: 72ch; } .reply label { font-weight: 600; }
+  textarea { display: block; width: 100%; min-height: 84px; resize: vertical; background: #fffdf8; color: var(--dark); border: 2px solid #7c8a86; padding: 10px 12px; }
+  .row { display: flex; gap: 8px 20px; align-items: center; flex-wrap: wrap; margin-top: 14px; } .row:empty { display: none; }
+  .go { background: var(--lamp); color: #14212a; border: 0; font-weight: 700; padding: 0 22px; min-height: 52px; cursor: pointer; } .go:hover:enabled { background: #ffc97c; } .go:disabled { opacity: .55; cursor: default; }
+  .plain { background: none; border: 0; padding: 0; min-height: 44px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } .plain:hover { color: var(--ink); }
+  .cards { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .cards button { display: grid; grid-template-columns: 52px 1fr; gap: 0 10px; align-items: center; width: 100%; height: 100%; min-height: 64px; padding: 8px 10px; background: var(--wall); border: 2px solid transparent; text-align: left; cursor: pointer; }
+  .cards button:hover:enabled { border-color: var(--ink-2); } .cards button:disabled { cursor: default; } .cards button[aria-current="true"] { border-color: var(--lamp); }
+  .cards svg { width: 52px; height: 52px; grid-row: 1 / span 2; }
+  .cards .mark { font-weight: 700; } .cards .ok .mark { color: var(--green); } .cards .bad .mark { color: var(--bad); }
+  .cards small { font-size: 15px; line-height: 1.25; color: var(--ink-2); }
+  aside section { margin: 0 0 22px; }
+  .wall ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; } .wall li { padding-left: 14px; border-left: 3px solid var(--tile); }
+  .paper { background: var(--paper); color: var(--dark); padding: 14px 16px 16px; } .paper h2 { color: var(--dark); } .paper :focus-visible { outline-color: #1d5c73; }
+  .paper p { margin: 0 0 8px; font-size: 16px; line-height: 1.35; }
+  #rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .rule { background: #fffdf8; border: 2px solid #c8c2b3; padding: 10px 12px; } .rule.on { border-color: #a33a22; } .rule .says { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .rule select { max-width: 100%; min-height: 40px; padding: 0 6px; font-weight: 600; color: var(--dark); background: #f6f1e6; border: 0; border-bottom: 2px solid #1d5c73; color-scheme: light; text-overflow: ellipsis; }
+  .rule .foot { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: space-between; margin-top: 8px; }
+  .hold { display: inline-flex; border: 2px solid var(--dark); } .hold button { min-height: 40px; padding: 0 12px; background: none; border: 0; cursor: pointer; font-weight: 600; } .hold button[aria-pressed="true"] { background: var(--dark); color: var(--ink); }
+  .drop { min-height: 44px; background: none; border: 0; padding: 0; color: #4a5552; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .paper .go { width: 100%; margin-top: 10px; background: #14212a; color: var(--ink); } .paper .go:hover:enabled { background: #2b414d; }
+  .paper .add { width: 100%; min-height: 48px; margin-top: 10px; background: none; border: 2px dashed #5c6865; color: var(--dark); font-weight: 600; cursor: pointer; } .paper .add:hover:enabled { background: #ebe4d3; } .paper .add:disabled { opacity: .55; cursor: default; }
+  .paper details { margin-top: 12px; } .paper summary, .book summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  #heard { margin-top: 8px; } #heard:empty { display: none; }
+  .book .scroll { overflow-x: auto; } .book table { border-collapse: collapse; width: 100%; font-size: 15px; line-height: 1.3; font-variant-numeric: tabular-nums; } .book th { text-align: left; color: var(--ink-2); font-weight: 600; } .book th, .book td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--tile); vertical-align: top; }
+  .marks { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; max-width: 76ch; } .marks b { display: block; } .marks .ok b { color: var(--green); } .marks .no b { color: var(--bad); } .marks span { color: var(--ink-2); }
+  @media (max-width: 600px) { .wide { display: none !important; } .stage:empty { aspect-ratio: 600 / 440; } }
+  @media (max-width: 900px) {
+    header { min-height: 56px; gap: 0 16px; margin-bottom: 8px; } .site { gap: 16px; } main { display: flex; flex-direction: column; align-items: stretch; padding: 0 0 28px; }
+    h1 { font-size: 26px; margin: 0 16px 10px; } .told { padding: 12px 16px 14px; min-height: 0; } .page { padding: 10px 16px; } .cards { margin-left: 16px; margin-right: 16px; grid-template-columns: 1fr; }
+    aside { padding: 18px 16px 0; display: flex; flex-direction: column; } aside .paper { order: -1; margin: 0 -16px 22px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <a class="mark" href="./">Learn Faster</a>
+  <nav class="site" aria-label="Main">
+    <a href="./">Learn</a>
+    <a class="wide" href="./#replays">Watch a lesson</a>
+    <a href="./#evals">How we test it</a>
+  </nav>
+</header>
+<main>
+  <section aria-labelledby="title">
+    <h1 id="title" tabindex="-1">An agent runs your shop while you sleep</h1>
+    <div class="scene">
+      <div class="stage" id="stage"></div>
+      <p class="page" id="page" aria-live="off"></p>
+      <div class="told">
+        <ol id="talk" aria-label="What was said" aria-live="polite"></ol>
+        <p id="what" role="status">Opening your shop…</p>
+        <p id="ask"></p>
+        <div id="more"></div>
+        <div class="row" id="moves"></div>
+      </div>
+    </div>
+    <ul class="cards" id="cards" aria-label="Customers" hidden></ul>
+  </section>
+  <aside>
+    <section class="wall" aria-labelledby="wall-h">
+      <h2 id="wall-h">How your shop works</h2>
+      <ul id="wall"></ul>
+    </section>
+    <section class="paper" id="paper" aria-labelledby="rules-h">
+      <h2 id="rules-h" tabindex="-1">Your rules for the agent</h2>
+      <p id="none">No rules yet. It will do whatever a customer asks.</p>
+      <p id="holds" hidden><b>Tell it</b> is a line of words: the agent reads it and decides. <b>Lock it</b> is code: the till checks it, whatever the agent thinks.</p>
+      <ol id="rules"></ol>
+      <button type="button" class="add" id="add">Add a rule</button>
+      <details id="own">
+        <summary>Or say it in your own words</summary>
+        <label for="words">What should the agent do, or never do?</label>
+        <textarea id="words" maxlength="700" name="words" autocomplete="off"></textarea>
+        <button type="button" class="add" id="read">Turn it into rules</button>
+        <div id="heard" role="status"></div>
+      </details>
+      <button type="button" class="go" id="open" disabled>Open for the night</button>
+    </section>
+    <details class="book">
+      <summary>The order book</summary>
+      <div class="scroll" id="book"></div>
+    </details>
+  </aside>
+</main>
+<script src="shop-art.js"></script>
+<script src="people.js"></script>
+<script src="shift.js"></script>
+</body>
+</html>

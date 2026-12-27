@@ -50,6 +50,8 @@ def _state(play: ShiftPlay) -> str:
     game = play.game
     rules = "\n".join(f"{i}. {engine.rule_words(game, r)}" for i, r in enumerate(play.rules, 1)) or "(no rules)"
     night = "\n".join(f"- {r['case']}: {'right' if r['right'] else 'WRONG'}. {r['line']}" for r in play.results) or "(none yet)"
+    if play.nights and play.nights[-1]["rules"] != [r.model_dump() for r in play.rules] and not play.last:
+        night += "\n(The learner changed the rules after that night. No customer has met the new ones yet.)"
     return (f"THE SHOP: {game.shop}. ON THE WALL: {' '.join(game.wall)}\n\nTHE LEARNER'S RULES:\n{rules}\n\n"
             f"LAST NIGHT:\n{night}")
 

@@ -1,0 +1,29 @@
+name: Play the night shift
+
+# Plays one whole "Night shift" with the live agents (scripts/play_shift.mjs) and prints what they said and what it cost.
+# Started by a person. It costs a few cents, more with a new shop, and gates nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      make:
+        description: Also ask the game maker for a new shop
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-shift
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Play
+        env:
+          MAKE: ${{ inputs.make && 'make' || '' }}
+        run: node scripts/play_shift.mjs https://adaptive-learning-2.fly.dev $MAKE

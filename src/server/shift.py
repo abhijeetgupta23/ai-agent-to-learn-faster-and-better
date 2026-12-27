@@ -61,6 +61,7 @@ class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     session_id: str = Field(min_length=1, max_length=40)
     text: str = Field(default="", max_length=TEXT_MAX)
+    rules: list[ShiftRule] | None = Field(default=None, max_length=20)  # as they stand on the page, for the partner
 
 
 def view(play: ShiftPlay) -> dict:
@@ -193,6 +194,11 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
         def turn(play: ShiftPlay, text: str) -> dict:
             if not play.nights:
                 raise HTTPException(status_code=409, detail="She wants to see a night first.")
+            if req.rules is not None:
+                try:
+                    play.rules = engine.checked(play.game, req.rules)
+                except ValueError as e:
+                    raise HTTPException(status_code=422, detail=str(e)) from None
             if text:
                 play.partner.append({"who": "you", "text": text})
             got = agents.partner(play)
