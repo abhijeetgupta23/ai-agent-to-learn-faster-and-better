@@ -55,8 +55,8 @@ def tutor_says(monkeypatch, *replies):
     return sent
 
 
-def ask_tutor(room="pay"):
-    return lab.answer(lab.LabRequest.model_validate(body("run", room=room)))
+def ask_tutor(room="pay", kind="run", **more):
+    return lab.answer(lab.LabRequest.model_validate(body(kind, room=room, **more)))
 
 
 def test_a_rooms_tutor_reads_only_its_own_part(monkeypatch):
@@ -66,6 +66,13 @@ def test_a_rooms_tutor_reads_only_its_own_part(monkeypatch):
     assert SECRET in sent[0] and "kettle" not in sent[0]
     assert SECRET not in sent[1] and "A kettle is loud." in sent[1]
     assert "PRIVATE NOTES:" not in sent[2]
+
+
+def test_the_open_lab_reads_its_notes_for_a_question_and_not_to_say_what_happened(monkeypatch):
+    course_graph.save(json.dumps({**MAP, "topics": [{**MAP["topics"][0], "rooms": ["pay", "lab"]}]}).encode())
+    sent = tutor_says(monkeypatch, {"say": "Look at the dust."})
+    ask_tutor("lab", "ask", text="Why did it stop?"), ask_tutor("lab", "result"), ask_tutor("pay", "result")
+    assert [SECRET in said for said in sent] == [True, False, True]
 
 
 def test_the_lesson_works_without_a_map_or_with_a_broken_one(monkeypatch, tmp_path):
