@@ -406,6 +406,7 @@ def test_a_made_shop_opens_only_for_who_asked_for_it():
     app_mod.STORE["job"] = {"mode": "shift_made", "user": "ann", "status": "ready", "round": 1, "problems": 0, "game": GAME, "mistakes": []}
     c = TestClient(app_mod.app)
     start(c, made="job")
+    assert c.get("/shift/made/job").json()["found"] == []  # a shop saved before the page could ask what was wrong
     assert c.post("/shift/start", json={"user_id": "bob", "made": "job"}).status_code == 404
 
 

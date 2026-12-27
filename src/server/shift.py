@@ -249,7 +249,7 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
         job = uuid.uuid4().hex
 
         def put(status: str, turn: int = 0, problems: list[str] = (), game: ShiftGame | None = None, mistakes: list[str] = ()) -> None:
-            store().put(job, {"mode": "shift_made", "user": play.user, "status": status, "round": turn, "problems": list(problems),
+            store().put(job, {"mode": "shift_made", "user": play.user, "status": status, "round": turn, "problems": len(problems), "found": list(problems),
                               "game": game, "mistakes": list(mistakes), "updated_at": datetime.now(timezone.utc).isoformat()})
 
         def budget() -> None:
@@ -278,7 +278,7 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
         if job is None or job.get("mode") != "shift_made":
             raise HTTPException(status_code=404, detail=GONE)
         game = job.get("game")
-        return {"status": job["status"], "round": job["round"], "problems": len(job["problems"]), "found": job["problems"],
+        return {"status": job["status"], "round": job["round"], "problems": job["problems"], "found": job.get("found", []),
                 "shop": game.shop if game else ""}
 
     return router
