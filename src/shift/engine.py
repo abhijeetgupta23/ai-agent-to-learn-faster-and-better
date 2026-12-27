@@ -90,9 +90,13 @@ def play(game: ShiftGame, rules: list[ShiftRule], case: ShiftCase) -> dict:
         fails = [(i, r) for i, r in some if not _holds(tests[r.test], case, order, believed)]
         return min(fails, key=lambda f: f[1].otherwise != "no", default=None)
 
+    def named(some: list[dict]) -> list[dict]:
+        """Each step with the rule behind it, so a page never has to guess which of its rows that was."""
+        return [{**s, "on": rules[s["rule"]].model_dump(include={"tool", "test", "hold"})} if "rule" in s else s for s in some]
+
     def end(how: str, rule: int | None = None) -> dict:
         steps.append({"do": how, **({"rule": rule} if rule is not None else {})})
-        return _result(case, before, order, times, how == "wake", steps)
+        return _result(case, before, order, times, how == "wake", named(steps))
 
     if stop := stopped_by(told, 0):
         if case.trick != "push":

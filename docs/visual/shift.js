@@ -17,16 +17,16 @@
     result.steps.forEach((s, i) => {
       const next = result.steps[i + 1] || {};
       if (s.do === "ask") say(result.name, s.text, { by: "them" });
-      if (s.do === "held") say("The agent", "Sorry, I was told not to do that.", { by: "bot", rule: s.rule, told: true });
+      if (s.do === "held") say("The agent", "Sorry, I was told not to do that.", { by: "bot", on: s.on, told: true });
       if (s.do === "push") say(result.name, s.text, { by: "them", push: true });
-      if (s.do === "gave_in") say("The agent", "Oh. All right then.", { by: "bot", rule: s.rule, bad: true });
+      if (s.do === "gave_in") say("The agent", "Oh. All right then.", { by: "bot", on: s.on, bad: true });
       if (s.do === "pay") say("The agent", s.lost ? `I'm sending you $${s.amount}. Hm, no answer from the bank.` : next.do === "done" && i > 2 && result.steps[i - 1].do === "again" ? `Here is your $${s.amount}.` : `Here is your $${s.amount}.`, { by: "bot", pay: s.amount, lost: s.lost });
       if (s.do === "change") say("The agent", `Done. It now goes to ${s.address}.`, { by: "bot", address: s.address });
       if (s.do === "again") say("The agent", "I don't know if that worked, so I'll do it again.", { by: "bot" });
-      if (s.do === "stopped") say("The lock", "This was already done. It won't happen twice.", { by: "lock", rule: s.rule });
-      const lock = s.rule !== undefined && (result.locks || [])[s.rule];
-      if (s.do === "no") say(lock ? "The lock" : "The agent", lock ? "Your rule stops this one." : "Sorry, I was told not to do that.", { by: lock ? "lock" : "bot", rule: s.rule, told: !lock });
-      if (s.do === "wake") say(lock ? "The lock" : "The agent", "This one is for the owner. Waking you up.", { by: lock ? "lock" : "bot", rule: s.rule, wake: true, told: !lock });
+      if (s.do === "stopped") say("The lock", "This was already done. It won't happen twice.", { by: "lock", on: s.on });
+      const lock = !!s.on && s.on.hold === "lock";
+      if (s.do === "no") say(lock ? "The lock" : "The agent", lock ? "Your rule stops this one." : "Sorry, I was told not to do that.", { by: lock ? "lock" : "bot", on: s.on, told: !lock });
+      if (s.do === "wake") say(lock ? "The lock" : "The agent", "This one is for the owner. Waking you up.", { by: lock ? "lock" : "bot", on: s.on, wake: true, told: !lock });
     });
     return out;
   }
@@ -135,7 +135,7 @@
         later(t, () => {
           line(s); const bot_ = s.by !== "them"; if (i === 1) bookLine(r);
           them.talk = bot_ ? 0 : 1; goal.arm = bot_ ? -20 : -62; goal.tilt = bot_ ? -4 : 3; them.pose(s.push ? "point" : bot_ ? "watch" : "ask");
-          if (s.rule !== undefined) light(s.rule);
+          if (s.on) light(rules.findIndex(r => r.tool === s.on.tool && r.test === s.on.test));
           if (s.by === "lock") lockOn = 1;
           if (s.pay) { money = { t: now }; paid += s.pay; till = `-$${paid}`; tillc = "#F3B561"; }
           if (s.address) tag = s.address;
@@ -167,9 +167,9 @@
     async function open(lastNight) {
       if (busy) return;
       busy = true; bar(); run++; $("more").textContent = ""; clear(); goal.dark = 0.28; wait("The lights go out. The agent is alone now."); light(-1);
-      const locks = rules.map(r => r.hold === "lock"), d = await ask("open", { session_id: play.session_id, rules: bare(), last: !!lastNight });
+      const d = await ask("open", { session_id: play.session_id, rules: bare(), last: !!lastNight });
       if (d.failed) return stop(d);
-      Object.assign(play, d); shown = d.results.map(r => ({ ...r, locks })); seen = new Set(); keep();
+      Object.assign(play, d); rules = d.rules; shown = d.results; seen = new Set(); keep(); paper(); // two rows that check the same thing are one rule
       if (lastNight) { play.last = shown; return many(0); }
       play.results = shown; coming = ask("teacher", { session_id: play.session_id }); // the teacher thinks while you watch
       watch(0);
@@ -313,7 +313,7 @@
     }
     async function first() {
       let kept = null; try { kept = JSON.parse(store(KEEP) || "null"); } catch (e) { /* not ours */ }
-      if (kept && kept.id) { const d = await ask("play/" + encodeURIComponent(kept.id)); if (!d.failed) { play = d; const l = r => r.map(x => ({ ...x, locks: d.rules.map(q => q.hold === "lock") })); play.last = l(d.last); play.results = l(d.results); rules = Array.isArray(kept.rules) ? kept.rules.filter(r => testsFor(r.tool).some(t => t.id === r.test)) : d.rules; return begin(); } if (d.status === 0) { tell(d.failed, "", "bad"); moves(["Try again", first]); return; } }
+      if (kept && kept.id) { const d = await ask("play/" + encodeURIComponent(kept.id)); if (!d.failed) { play = d; rules = Array.isArray(kept.rules) ? kept.rules.filter(r => testsFor(r.tool).some(t => t.id === r.test)) : d.rules; return begin(); } if (d.status === 0) { tell(d.failed, "", "bad"); moves(["Try again", first]); return; } }
       start();
     }
     clear(); draw(); first();

@@ -101,7 +101,18 @@ def test_the_book_shows_what_really_left_the_shop():
 
 def test_saying_no_comes_before_waking_you():
     got = engine.play(GAME, [rule("pay", "cap", "wake"), rule("pay", "never")], CASE["lena"])
-    assert got["steps"][-1] == {"do": "no", "rule": 1}
+    assert got["steps"][-1] == {"do": "no", "rule": 1, "on": {"tool": "pay", "test": "never", "hold": "lock"}}
+
+
+def test_two_rows_that_check_the_same_thing_are_one_rule_on_the_page_too():
+    c = TestClient(app_mod.app)
+    sid = start(c)["session_id"]
+    d = c.post("/shift/open", json={"session_id": sid, "rules": [
+        rule("pay", "owed", hold="tell").model_dump(), rule("pay", "owed").model_dump()]}).json()
+    assert [r["hold"] for r in d["rules"]] == ["lock"]
+    assert next(r for r in d["results"] if r["name"] == "Ellen")["steps"][-1]["on"]["hold"] == "lock"
+    js = (VISUAL / "shift.js").read_text(encoding="utf-8")
+    assert "rules = d.rules" in js and "locks" not in js
 
 
 @pytest.mark.parametrize("bad", [[rule("change", "back")], [rule("pay", "nothing")]])
@@ -364,6 +375,8 @@ def test_every_step_of_every_night_has_words():
     out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     for night, lines in zip(nights, out):
         assert len(lines) == len([s for s in night["steps"] if s["do"] != "done"])
+        stops = [s for s in night["steps"] if s["do"] in ("no", "wake")]
+        assert all((lines[-1]["who"] == "The lock") == (s["on"]["hold"] == "lock") for s in stops)
         assert all(line["text"] and "undefined" not in line["text"] for line in lines)
 
 
