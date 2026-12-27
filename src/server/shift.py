@@ -95,6 +95,11 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
         store().put(session_id, {"mode": "shift", "play": play, "cost_usd": spent,
                                  "updated_at": datetime.now(timezone.utc).isoformat()})
 
+    def still_on(play: ShiftPlay) -> None:
+        """After the last night the rules are what the grader marks, so nothing changes them, not even from another tab."""
+        if play.last:
+            raise HTTPException(status_code=409, detail="The last night is over. Those customers aren't new any more.")
+
     def talk(req: Turn, request: Request, fn: Callable[[ShiftPlay, str], dict], *, needs_text: bool = False):
         """One turn with an agent: limits, the check of the learner's words, the agent, and the saved play."""
         if daily_budget_exhausted():
@@ -155,13 +160,12 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
             return rate_limited_response()
         with lock(req.session_id):
             play, spent = saved(req.session_id)
+            still_on(play)
             try:
                 play.rules = engine.checked(play.game, req.rules)
             except ValueError as e:
                 raise HTTPException(status_code=422, detail=str(e)) from None
             if req.last:
-                if play.last:
-                    raise HTTPException(status_code=409, detail="The last night is over. Those customers aren't new any more.")
                 play.last = engine.night(play.game, play.rules, play.game.last)
                 record.last_night(play)
             else:
@@ -177,6 +181,7 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
     @router.post("/shift/teacher")
     def teacher(req: Turn, request: Request):
         def turn(play: ShiftPlay, _: str) -> dict:
+            still_on(play)
             if not play.nights:
                 raise HTTPException(status_code=409, detail="Open the shop first.")
             got = agents.coach(play)
@@ -192,6 +197,7 @@ def make_router(record_failure: Callable[[BaseException], None], store: Callable
     @router.post("/shift/partner")
     def partner(req: Turn, request: Request):
         def turn(play: ShiftPlay, text: str) -> dict:
+            still_on(play)
             if not play.nights:
                 raise HTTPException(status_code=409, detail="She wants to see a night first.")
             if req.rules is not None:

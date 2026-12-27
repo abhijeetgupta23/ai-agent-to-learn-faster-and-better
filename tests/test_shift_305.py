@@ -305,6 +305,9 @@ def test_a_whole_shift(monkeypatch):
     d = c.post("/shift/open", json={"session_id": sid, "rules": rules, "last": True}).json()
     assert len(d["results"]) == 7 and all(r["right"] for r in d["results"])
     assert c.post("/shift/open", json={"session_id": sid, "rules": rules, "last": True}).status_code == 409
+    assert c.post("/shift/open", json={"session_id": sid, "rules": []}).status_code == 409  # a second tab
+    assert c.post("/shift/partner", json={"session_id": sid, "rules": []}).status_code == 409
+    assert app_mod.STORE.get(sid)["play"].rules == GAME.answer
     script(monkeypatch, *[ShiftGraderStep(do="ask", say="Why?")] * 2, ShiftGraderStep(do="mark", why=mark(), breaks=mark(idea="fair")))
     assert c.post("/shift/grade", json={"session_id": sid}).json()["ask"] == "Why?"
     for _ in range(2):
