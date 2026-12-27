@@ -75,7 +75,8 @@ def test_a_no_takes_a_reason_away_for_good_and_a_yes_makes_it_certain():
     assert lg.graph("u")[0].reasons == [] and "loud" not in lg.told("u")
     other = lg.why("u", miss(), "You skipped a step.")
     lg.answer("u", other.id, True)
-    assert lg.graph("u")[0].reasons[0].proof == "told"
+    lg.why("u", miss(), "You skipped a step.")  # the same reason again, tied to no listed mistake
+    assert [r.proof for r in lg.graph("u")[0].reasons] == ["told"]
 
 
 def test_a_no_to_a_mistake_counts_for_every_idea_it_showed_up_in():

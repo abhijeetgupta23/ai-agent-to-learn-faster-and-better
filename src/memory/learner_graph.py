@@ -158,9 +158,9 @@ def _reasons(whys: list[LearnerFact], said: dict[str, bool | None], rows: list[L
         if key in held or key in refused:
             continue
         held.add(key)
-        same = [w for w in rows if w.kind == "why" and w.mistake and w.mistake == f.mistake and said.get(w.id) is not False]
-        yes = any(said.get(w.id) or w.told for w in same or [f])
-        proof = "told" if yes else "seen" if len({w.of for w in same}) >= SEEN_TWICE else "guess"
+        same = [w for w in (rows if f.mistake else whys) if w.kind == "why" and (w.mistake or w.text.lower()) == key and said.get(w.id) is not False]
+        yes = any(said.get(w.id) or w.told for w in same)
+        proof = "told" if yes else "seen" if f.mistake and len({w.of for w in same}) >= SEEN_TWICE else "guess"
         out.append(Reason(id=f.id, text=f.text, proof=proof))
     return out[:3]
 
