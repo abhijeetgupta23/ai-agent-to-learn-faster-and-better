@@ -510,3 +510,9 @@ How to use it:
 - replaces: nothing; the cake shop (D-070) keeps its live AI, because prompt writing is what it teaches
 - affects: `src/shift/`, `src/server/shift.py`, `src/schemas.py`, `docs/visual/shift.html`, `docs/visual/shift.js`
 - why: In plain words: the learner writes the rules for an agent that runs a shop at night, and the rules play out in the scene. The night is plain code, so the same rules always give the same night, it costs nothing, and a missing model never stops it. Four agents work around it, each with its own goal and tools: a teacher picks who comes next from what this learner missed, a partner won't agree until she is convinced, a grader asks its own questions on one scale for everybody, and a game maker writes new shops. None of them is in charge of another. They share the play's record, and code checks each thing they ask for: the partner can't agree to rules that fail, a mark needs the learner's own words, and a new shop is played with and without the right rules before anyone sees it. What a learner types becomes settings only when they really wrote it, and the page shows how it was read.
+
+## D-066i · A draft with a false picture makes way for another finished draft
+- date: 2026-12-27 · status: active · source: live runs, story #301
+- replaces: nothing; extends D-066h
+- affects: `src/tools/play_review.py`
+- why: In plain words: four drafts are written, and only the first good one was ever looked at. When its picture was false and the fix was refused, the lesson had no game, while other finished drafts were thrown away unread. Now the fix and a review of the next finished draft start together, and the first good result is shown. The second review is bought only when the first draft was called false. A game with a false picture is still never shown.

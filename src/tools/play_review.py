@@ -13,6 +13,7 @@ import logging
 import queue
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 
 import src.tools.play as play_tool
@@ -237,9 +238,10 @@ class _Either:
         return any(e.is_set() for e in self.events)
 
 
-def write_first(stop: threading.Event, why: list[str], running: Running, step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
-                source_context: str | None, seen: tuple[str, ...], plan: PlayPlan | None) -> Play | None:
-    """Several writers on the same game at once; the first good one wins and the others start nothing new.
+def drafts(stop: threading.Event, why: list[str], running: Running, step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
+                source_context: str | None, seen: tuple[str, ...], plan: PlayPlan | None) -> Iterator[Play]:
+    """Several writers on the same game at once: each good draft as it is done. After the first, nobody starts a new try,
+    but a draft already being written is still handed over, for when the first one turns out to be false.
 
     About half of single tries are refused by our own checks. A writer is cheap and the learner is waiting,
     so they run side by side and not one after the other.
@@ -260,11 +262,12 @@ def write_first(stop: threading.Event, why: list[str], running: Running, step: W
     for _ in range(WRITERS):
         play, reasons = done.get()
         if play is not None:
-            won.set()
-            why[:] = reasons
-            return play
-        why += reasons
-    return None
+            if not won.is_set():
+                won.set()
+                why[:] = reasons
+            yield play
+        elif not won.is_set():
+            why += reasons
 
 
 def fix_play(about: str, play: Play, problems: list[PlayProblem]) -> Play:
@@ -279,6 +282,48 @@ def fix_play(about: str, play: Play, problems: list[PlayProblem]) -> Play:
         type(play), label="generate:play_fixed", model=play_tool.PLAY_MODEL, max_tokens=play_tool.MAX_TOKENS, effort=play_tool.EFFORT)
 
 
+def _instead(about: str, play: Play, problems: list[PlayProblem], others: Iterator[Play], stop: threading.Event,
+             running: Running) -> tuple[Play | None, str]:
+    """A game for one whose picture is false, and how it came about: the same one put right, or another finished draft
+    that a review finds nothing false in. Both are tried at once, because the learner is waiting: the first one wins.
+    """
+    done, won = queue.SimpleQueue(), threading.Event()
+
+    def put_right():
+        with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "fix"):
+            return fix_play(about, play, problems)
+
+    def next_draft():
+        other = next(others, None)
+        if other is None or stop.is_set() or won.is_set():
+            return None
+        with running.step(JUDGE_MODEL, WORST_REVIEW, "review of another draft"):
+            wrong = [p for p in review_play(about, other) if p.beat <= len(other.beats) and p.misleads]
+        return None if wrong else other
+
+    def run(way, how):
+        found, failed = None, ""
+        try:
+            found = way()
+        except Exception as e:
+            log.warning("no game from %s: %s: %s", how, type(e).__name__, str(e)[-300:])
+            failed = _reason(e)
+        finally:
+            done.put((found, how, failed))
+
+    ways = [(put_right, "fixed after a review"), (next_draft, "another draft was shown after a review")]
+    for way in ways:
+        threading.Thread(target=contextvars.copy_context().run, args=(run, *way), daemon=True).start()
+    reasons = []
+    for _ in ways:
+        found, how, failed = done.get()
+        if found is not None:
+            won.set()
+            return found, how
+        reasons += [failed] if failed else []
+    return None, f"reviewed, not fixed ({'; '.join(reasons)})"
+
+
 def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
               source_context: str | None = None, seen: tuple[str, ...] = (),
               stop: threading.Event | None = None, why: list[str] | None = None,
@@ -290,7 +335,7 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
     `last` is the learner's last game and what they picked in it, or "". Only the planner reads that too.
 
     A plan or a review that can't be made never costs the lesson its game. A picture that would teach
-    something false does, if it can't be put right. `running` holds the paid steps still open
+    something false does, if it can't be put right and no other finished draft is free of that. `running` holds the paid steps still open
     and, once there is one, the game to show if the lesson can't wait for the rest.
     """
     stop, why, running = stop or threading.Event(), [] if why is None else why, running or Running()
@@ -303,7 +348,8 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
         log.warning("a game's plan repeated the course map: planned again without it")
         with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "plan again"):
             plan = plan_play(about, last=last)
-    play = write_first(stop, why, running, step, concept, learner, source_context, seen, plan)
+    others = drafts(stop, why, running, step, concept, learner, source_context, seen, plan)
+    play = next(others, None)
     if play is None or stop.is_set():
         return play
     running.ready = play
@@ -319,12 +365,16 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
     if not problems or stop.is_set():
         return play
     found = " | ".join(f"scene {p.beat}{' (misleads)' if p.misleads else ''}: {p.problem}" for p in problems)[:600]
+    if any(p.misleads for p in problems):
+        play, how = _instead(about, play, problems, others, stop, running)
+        why.append(f"{how}: {found}")
+        return play
     try:
         with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "fix"):
             play = fix_play(about, play, problems)
     except Exception as e:
         log.warning("the review could not be acted on: %s: %s", type(e).__name__, str(e)[-300:])
         why.append(f"reviewed, not fixed ({_reason(e)}): {found}")
-        return None if any(p.misleads for p in problems) else play
+        return play
     why.append(f"fixed after a review: {found}")
     return play

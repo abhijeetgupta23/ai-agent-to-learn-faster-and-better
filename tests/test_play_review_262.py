@@ -282,3 +282,37 @@ def test_a_game_says_where_its_time_went(make, monkeypatch):
          review__play=after(8, {"problems": []}))
     assert seen[1] == ["plan 0-12", "draft 12-"]
     assert running.took() == ["plan 0-12", "draft 12-42", "review 42-50"]
+
+
+@pytest.mark.parametrize("second_is_false, title", [(False, "The second draft"), (True, None)])
+def test_a_false_first_draft_makes_way_for_another_finished_one(make, second_is_false, title):
+    """Live, 27 Dec: the first draft was false, its fix was refused, and three finished drafts were thrown away (#301)."""
+    lock, turns = threading.Lock(), iter([GAME, {**GAME, "title": "The second draft"}])
+    reviews = iter([{"problems": [FALSE]}, {"problems": [FALSE] if second_is_false else []}])
+
+    def draft():
+        with lock:
+            game = next(turns)
+        time.sleep(0.2 if game is not GAME else 0)  # it is done after the first
+        return game
+    game, steps, why = make(writers=2, generate__play=draft, review__play=lambda: next(reviews), generate__play_fixed=ValueError("refused"))
+    assert (game and game.title) == title
+    assert labels(steps).count("review:play") == 2 and FALSE["problem"] in why[0]
+    assert ("another draft" in why[0]) is not second_is_false
+
+
+def test_a_quick_fix_does_not_wait_for_another_draft(make):
+    lock, turns, hold = threading.Lock(), iter(["quick", "slow"]), threading.Event()
+
+    def draft():
+        with lock:
+            turn = next(turns)
+        if turn == "slow":
+            hold.wait(5)
+        return GAME
+    game, steps, _ = make(writers=2, generate__play=draft, review__play={"problems": [FALSE]})
+    before = labels(steps).count("review:play")
+    hold.set()
+    time.sleep(0.2)
+    assert game.title == "You fixed it" and before == 1
+    assert labels(steps).count("review:play") == 1  # no review is bought once there is a game
