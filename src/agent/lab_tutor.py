@@ -87,7 +87,9 @@ _STUCK = [
 _IDEAS = {
     "pay": "Reward hacking: points for sweeping, earned every time, beat points for the door, earned once.",
     "explore": "Exploring against exploiting: a low curiosity settles for the small door.",
-    "ahead": "The Bellman update: the numbers spread back from the door only if the robot also uses the next tile's number.",
+    "ahead": "The Bellman update: the numbers spread back from the door only if the robot also uses the next tile's number. "
+    "Without that, the one tile beside the door does learn the door's points, because the step into the door earns them; "
+    "every tile before it stays at 0, however big the prize.",
     "edge": "Q-learning plans for the best next step and walks the edge; SARSA plans for its real, partly random step.",
     "lab": "An open lab: build what they ask for, as small as it can be and still show it. When they ask "
     "for a new room, send a complete floor and every rule it needs, and keep nothing that hides the point. Tested: a maze "
