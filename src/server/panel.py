@@ -35,10 +35,10 @@ _EVENT_PART = {
     "teacher_gate": "teacher", "leak_check": "giveaway", "sandbox": "run", "judge": "reviewer",
     "pressure_check": "reviewer", "session_store": "storage", "learner_history": "storage", "evidence": "storage",
     "teacher_tools": "teacher", "giveaway_score": "giveaway", "grader": "reviewer",
-    "game": "game",
+    "game": "game", "shift_maker": "game",
 }
 # Here "request" means the model did not answer, so the learner's page is fine.
-_TEACHING = re.compile(r"/lab/tutor|/agent/sessions/(start_stream|[^/]+/respond_stream)")
+_TEACHING = re.compile(r"/lab/tutor|/shift/(teacher|read|partner|grade)$|/agent/sessions/(start_stream|[^/]+/respond_stream)")
 _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
     "jev_screen": "safety", "teacher": "teacher", "teacher_backup": "teacher", "orchestrator": "teacher",
     "leak_check": "giveaway", "sandbox": "run", "jev_pressure": "reviewer",
@@ -48,14 +48,17 @@ _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
     "lab_tutor": "teacher", "map_pick": "teacher", "diagnose": "teacher", "plan": "teacher", "generate:reading": "teacher",
     "generate:interactive": "teacher", "generate:socratic": "teacher", "plan:play": "game",
     "generate:play": "game", "generate:play_simple": "game", "generate:play_fixed": "game", "review:play": "game",
+    "shift_teacher": "teacher", "shift_reader": "teacher", "shift_partner": "teacher", "shift_grader": "reviewer",
+    "shift_maker": "game",
 }
 _AGAIN = (":grounded", ":repair")  # endings of the same step: with the learner's own source, and asked again
 # What the money went on: the first match wins, on a step's name without those endings.
 _KINDS = (
     ("Lesson games", re.compile(r"(plan|generate|review):play")),
-    ("Writing lessons", re.compile(r"orchestrator|map_pick|diagnose|plan|generate:|extract_graph|chart")),
+    ("Writing lessons", re.compile(r"orchestrator|map_pick|learner_why|diagnose|plan|generate:|extract_graph|chart")),
     ("Robot lesson", re.compile(r"lab_tutor")),
     ("Cake shop lesson", re.compile(r"order_desk")),
+    ("Night shift game", re.compile(r"shift_")),
     ("Tutor's replies", re.compile(r"teacher")),
     ("Reviews and check-ins", re.compile(r"judge_|grader_|method_check")),
     ("Safety and giveaway checks", re.compile(r"jev_|leak_check|giveaway_score")),
@@ -77,9 +80,12 @@ _LABELS = {
     "session_store": "Saved work",
     "browser": "Learner's page", "request": "Request", "gateway": "Project code's model call",
     "giveaway_score": "Scoring the reply", "discord_alert": "Discord alert", "learner_history": "Saved work, past pieces",
-    "evidence": "Learning record", "teacher_tools": "Tutor's tools",
+    "evidence": "Learning record", "learner_why": "Why an answer went wrong", "teacher_tools": "Tutor's tools",
     "teacher_tool": "Tutor's tools", "tool": "Tutor asked for an unknown tool",
-    "lab_tutor": "Robot tutor", "order_desk": "Cake shop AI", "map_pick": "Looked for the topic in your course maps", "chart": "Drew the Run chart", "extract_graph": "Read the learner's source",
+    "lab_tutor": "Robot tutor", "order_desk": "Cake shop AI",
+    "shift_teacher": "Night shift teacher", "shift_reader": "Read the learner's typed rules",
+    "shift_partner": "Night shift partner", "shift_grader": "Night shift grader", "shift_maker": "Night shift game maker",
+    "map_pick": "Looked for the topic in your course maps", "chart": "Drew the Run chart", "extract_graph": "Read the learner's source",
     "model_check": "Checked that a model answers", "method_check": "Checked the method",
     "diagnose": "Found the learner's gap", "plan": "Planned the lessons",
     "generate:reading": "Wrote the lesson", "generate:interactive": "Wrote the lesson",

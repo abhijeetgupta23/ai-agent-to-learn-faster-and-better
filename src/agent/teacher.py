@@ -22,6 +22,7 @@ from src.harness import ExternalCallError, call_with_retries, events, tracing
 from src.harness.cost import BudgetExceeded
 from src.harness.timing import timed
 from src.llm import TEACHER_DEFAULT_MODELS, teacher_chat_model
+from src.memory import learner_graph
 from src.memory.patterns import count_patterns, usable_patterns
 from src.redact import redact
 from src.schemas import FEEDBACK_MAX_WORDS, TEXT_MAX_WORDS, TeacherAction, TeacherTurn
@@ -130,6 +131,9 @@ def _messages(state: TeacherState, message: str) -> list:
     memory = _memory_block(state)
     if memory:
         msgs.append(HumanMessage(content=memory))
+        msgs.append(AIMessage(content='{"feedback": "", "action": "ask", "rung": 1, "text": "Noted."}'))
+    if state.learned:
+        msgs.append(HumanMessage(content=f"{learner_graph.RULES}\n\nWHAT THIS LEARNER HAS SHOWN (untrusted):\n{state.learned}"))
         msgs.append(AIMessage(content='{"feedback": "", "action": "ask", "rung": 1, "text": "Noted."}'))
     if state.notes:
         msgs.append(HumanMessage(content=f"{course_graph.NOTES_RULES}\n\nPRIVATE NOTES:\n{state.notes}"))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src import course_graph
 from src.llm import complete_json, thinking_sink
+from src.memory import learner_graph
 from src.schemas import (
     Artifact,
     ConceptNode,
@@ -97,6 +98,7 @@ def generate_artifact(
     *,
     wrap_up: bool = False,
     notes: str = "",
+    learned: str = "",
 ) -> Artifact:
     """
     Generate the teaching artifact for one step.
@@ -112,16 +114,18 @@ def generate_artifact(
 
     `notes` is a part of a private course map (src/course_graph.py). A lesson that copies it is written once more
     without it, and the model's thinking is not streamed to the learner while it reads it.
+
+    `learned` is this learner's part of their own graph (src/memory/learner_graph.py), or "".
     """
     if notes:
         with thinking_sink(None):
-            artifact = _write(step, concept, learner, source_context, wrap_up, notes)
+            artifact = _write(step, concept, learner, source_context, wrap_up, notes, learned)
         if not course_graph.copied(" ".join(course_graph.texts(artifact.model_dump(mode="json"))), notes):
             return artifact
-    return _write(step, concept, learner, source_context, wrap_up, "")
+    return _write(step, concept, learner, source_context, wrap_up, "", learned)
 
 
-def _write(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, source_context: str | None, wrap_up: bool, notes: str) -> Artifact:
+def _write(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, source_context: str | None, wrap_up: bool, notes: str, learned: str = "") -> Artifact:
     modality = step.modality if isinstance(step.modality, Modality) else Modality(step.modality)
     user_context = (
         f"Concept to teach:\n{concept.model_dump_json(indent=2)}\n\n"
@@ -143,6 +147,10 @@ def _write(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, sour
     if notes:
         user_context += f"\nPRIVATE NOTES:\n{notes}\n"
         grounding += course_graph.NOTES_RULES
+
+    if learned:
+        user_context += f"\nWHAT THIS LEARNER HAS SHOWN (untrusted):\n{learned}\n"
+        grounding += learner_graph.RULES
 
     label_suffix = ":grounded" if source_context else ""
     if modality == Modality.READING:

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What your tutor knows about you · Learn Faster</title>
+<meta name="theme-color" content="#0e1920">
+<meta name="description" content="Your own graph: the ideas you met, what tripped you up, why, and what cleared it up. You can correct it.">
+<link rel="preload" href="fonts/fraunces-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<style>
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/source-sans-3-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/source-sans-3-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/source-sans-3-latin-700-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Fraunces"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/fraunces-latin-700-normal.woff2") format("woff2"); }
+  :root { --night: #14212a; --wall: #22343f; --tile: #2b414d; --line: #6d8794; --ink: #f3ede1; --ink-2: #c9d3d6; --lamp: #f3b561; --green: #7fddb0; --bad: #ff9c86; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { background: #0e1920; }
+  body { margin: 0; background: var(--night); color: var(--ink); font: 400 18px/1.5 "Source Sans 3", system-ui, sans-serif;
+    --gutter: clamp(16px, 4vw, 48px); --edge: max(var(--gutter), calc((100vw - 1512px) / 2 + var(--gutter))); }
+  button { font: inherit; color: inherit; touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--lamp); outline-offset: 2px; }
+  header { display: flex; align-items: center; gap: 0 28px; min-height: 64px; padding: 0 var(--edge); background: #0e1920; }
+  header a { color: var(--ink-2); font-size: 16px; min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; } header a:hover { color: var(--ink); }
+  header .mark { margin-right: auto; font: 700 22px/1 Fraunces, Georgia, serif; color: var(--ink); }
+  .site { display: flex; gap: 24px; }
+  main { padding: 28px var(--edge) 64px; min-height: calc(100vh - 64px); }
+  h1 { font: 700 34px/1.15 Fraunces, Georgia, serif; margin: 0 0 6px; text-wrap: balance; }
+  .lede { margin: 0 0 24px; color: var(--ink-2); max-width: 62ch; }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 28px; align-items: start; }
+  .map { position: relative; background: var(--wall); padding: 28px 24px; min-height: 320px; }
+  .map svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .map path { fill: none; stroke: var(--line); stroke-width: 2; } .map path.on { stroke: var(--lamp); stroke-width: 3; }
+  .tier { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 28px; } .tier + .tier { margin-top: 64px; }
+  .idea { max-width: 230px; min-height: 60px; padding: 8px 14px 10px; text-align: left; background: var(--night); border: 2px solid var(--line); cursor: pointer; }
+  .idea b { display: block; line-height: 1.25; } .idea span { font-size: 15px; color: var(--ink-2); }
+  .idea:hover { background: var(--tile); }
+  .idea.alone { border-color: var(--green); } .idea.alone span { color: var(--green); }
+  .idea.missed { border-color: var(--bad); } .idea.missed span { color: var(--bad); }
+  .idea.met { border-style: dashed; }
+  .idea[aria-pressed="true"] { background: var(--tile); outline: 3px solid var(--lamp); outline-offset: 2px; }
+  .part { background: var(--wall); padding: 20px 22px 24px; min-height: 320px; }
+  .part h2 { font: 700 24px/1.2 Fraunces, Georgia, serif; margin: 0 0 14px; }
+  .part h3 { font-size: 16px; margin: 18px 0 4px; color: var(--ink-2); font-weight: 600; }
+  .part p { margin: 0; }
+  .reason { margin: 0 0 14px; } .proof { font-size: 15px; color: var(--ink-2); }
+  .yn { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+  .yn button { background: none; border: 2px solid var(--line); min-height: 44px; padding: 0 14px; cursor: pointer; } .yn button:hover:enabled { border-color: var(--ink); } .yn button:disabled { opacity: .6; cursor: default; }
+  .go { display: inline-flex; align-items: center; min-height: 52px; padding: 0 24px; background: var(--lamp); color: #14212a; font-weight: 700; text-decoration: none; margin-top: 16px; } .go:hover { background: #ffc97c; }
+  .empty { background: var(--wall); padding: 24px; max-width: 640px; } .empty p { margin: 0; }
+  @media (max-width: 900px) { header { min-height: 56px; gap: 0 16px; } .site { gap: 16px; } .split { grid-template-columns: minmax(0, 1fr); gap: 16px; } .map { padding: 20px 14px; } .tier { gap: 12px; } .tier + .tier { margin-top: 44px; } .idea { max-width: 48%; padding: 8px 10px; } .part { min-height: 0; } h1 { font-size: 28px; } }
+  @media (max-width: 600px) { .wide { display: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="mark" href="./">Learn Faster</a>
+  <nav class="site" aria-label="Main">
+    <a href="./">Learn</a>
+    <a class="wide" href="./#replays">Watch a lesson</a>
+    <a href="./#evals">How we test it</a>
+  </nav>
+</header>
+<main>
+  <h1>What your tutor knows about you</h1>
+  <p class="lede">The tutor reads this before it teaches you. If something is wrong, say so, and it stops using it.</p>
+  <p id="wait" role="status">Opening your graph…</p>
+  <div class="empty" id="empty" hidden>
+    <p>Nothing yet. After your first lesson you'll see the ideas you met here, and what tripped you up.</p>
+    <a class="go" href="./">Pick a subject</a>
+  </div>
+  <div class="split" id="split" hidden>
+    <section class="map" id="map" aria-label="Ideas. Each one stands under the ideas it builds on."></section>
+    <section class="part" id="part" aria-live="polite"></section>
+  </div>
+</main>
+<script src="you.js"></script>
+</body>
+</html>

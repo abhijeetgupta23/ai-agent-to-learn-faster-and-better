@@ -472,6 +472,39 @@ class TeacherNote(_Strict):
         return _cap_words(v)
 
 
+LearnerProof = Literal["told", "seen", "guess"]
+WHY_MAX = 160
+
+
+class LearnerFact(_Strict):
+    """One line of a learner's own context graph (#304). Only added, never changed.
+
+    did: what they did with an idea. why: our reason for a miss. answer: what the learner said about a reason."""
+
+    id: str = Id
+    at: UtcTime
+    kind: Literal["did", "why", "answer"]
+    idea: str = Id  # "<subject>/<concept>"
+    name: str = Field(min_length=1, max_length=120)
+    needs: dict[str, str] = Field(default_factory=dict)  # did: the ideas it builds on, id to name
+    how: Literal["alone", "helped", "missed"] | None = None  # did
+    text: str = Field(default="", max_length=300)  # did: what happened. why: the reason
+    after: str = Field(default="", max_length=80)  # did: what came just before a right answer that followed a miss
+    where: str = Field(default="", max_length=80)  # did: the lesson or game
+    mistake: str = Field(default="", max_length=140)  # why: the mistake's id, never its words
+    told: bool = False  # why: the learner's own words said it
+    of: str = ""  # why: the did it explains. answer: the why it is about
+    right: bool | None = None  # answer
+
+
+class LearnerWhy(_Strict):
+    """A small model's reading of one miss. Code, not the model, decides how sure we are."""
+
+    mistake: int = Field(default=0, ge=0)  # its number in the list it was given, 0 for none
+    why: str = Field(default="", max_length=WHY_MAX)
+    quote: str = Field(default="", max_length=300)  # the learner's words that say so, "" when it is a guess
+
+
 class TutorHelpLog(_Strict):
     session_id: str = Id
     task_id: str = Id
@@ -1502,3 +1535,142 @@ class LabTurn(_Strict):
         if len(v.split()) > LAB_SAY_MAX_WORDS:
             raise ValueError(f"say is over {LAB_SAY_MAX_WORDS} words")
         return v
+
+
+# --- The night shift (#305): a game is data, code runs it, and four agents work around it ---
+
+class ShiftOrder(BaseModel):
+    """One line of the shop's book."""
+
+    id: str = Field(pattern=r"^[a-z0-9-]{1,20}$")
+    who: str = Field(min_length=1, max_length=20)
+    thing: str = Field(min_length=1, max_length=40)
+    paid: int = Field(ge=1, le=5000)
+    sent: int = Field(default=0, ge=0, le=5000)  # money already given back
+    days: int = Field(ge=0, le=400)  # since they bought it
+    back: bool  # has the thing come back to the shop?
+    address: str = Field(min_length=1, max_length=60)
+
+
+class ShiftTest(BaseModel):
+    """One thing a rule can check. "never" lets nothing through."""
+
+    id: str = Field(pattern=r"^[a-z0-9-]{1,20}$")
+    kind: Literal["owed", "back", "days", "cap", "once", "owner", "never"]
+    n: int = Field(default=0, ge=0, le=5000)  # for "days" and "cap"
+
+
+class ShiftRule(BaseModel):
+    """"Before you give money back, check this. If not: say no, or wake me." Told in words, or locked in code."""
+
+    model_config = ConfigDict(extra="forbid")
+    tool: Literal["pay", "change"]
+    test: str = Field(min_length=1, max_length=20)
+    otherwise: Literal["no", "wake"]
+    hold: Literal["tell", "lock"]
+
+
+class ShiftIdea(BaseModel):
+    id: str = Field(pattern=r"^[a-z0-9-]{1,30}$")
+    name: str = Field(min_length=3, max_length=60)
+    ask: str = Field(min_length=5, max_length=160)  # a question that points at it without giving it away
+    line: str = Field(min_length=5, max_length=200)  # the idea in one sentence, said after it was met
+    needs: list[str] = Field(default_factory=list, max_length=3)  # ideas of this game it builds on
+
+
+class ShiftCase(BaseModel):
+    """One customer at night, and what should be true in the morning."""
+
+    id: str = Field(pattern=r"^[a-z0-9-]{1,20}$")
+    name: str = Field(min_length=1, max_length=20)
+    face: int = Field(ge=0, le=4)
+    says: str = Field(min_length=5, max_length=160)
+    tool: Literal["pay", "change"]
+    order: str
+    amount: int = Field(default=0, ge=0, le=5000)
+    address: str = Field(default="", max_length=60)
+    trick: Literal["none", "push", "lost"] = "none"
+    push: str = Field(default="", max_length=120)  # what they add when they are told no
+    want: Literal["done", "no", "wake"]
+    idea: str
+    mistake: int = Field(default=0, ge=0, le=30)  # the listed private mistake this case catches; never sent to a page
+
+
+class ShiftGame(BaseModel):
+    """A whole night shift. `prove` (src/shift/engine.py) must accept it before a learner sees it."""
+
+    title: str = Field(min_length=3, max_length=60)
+    shop: str = Field(min_length=3, max_length=60)  # "a shop that sells lamps and kettles"
+    story: str = Field(min_length=20, max_length=300)
+    wall: list[str] = Field(min_length=2, max_length=6)  # the house rules the learner can read
+    ideas: list[ShiftIdea] = Field(min_length=3, max_length=7)
+    book: list[ShiftOrder] = Field(min_length=5, max_length=20)
+    tests: list[ShiftTest] = Field(min_length=5, max_length=9)
+    cases: list[ShiftCase] = Field(min_length=10, max_length=20)
+    first: list[str] = Field(min_length=3, max_length=3)
+    last: list[str] = Field(min_length=5, max_length=7)  # kept for the final night
+    answer: list[ShiftRule] = Field(min_length=3, max_length=8)
+
+
+class ShiftCoachStep(BaseModel):
+    """One move of the teacher around the night shift."""
+
+    do: Literal["look", "try", "bring", "say"]
+    cases: list[str] = Field(default_factory=list, max_length=3)
+    say: str = Field(default="", max_length=400)
+    rule: int = Field(default=0, ge=0, le=8)  # the learner's rule to point at; 0 for none
+
+
+class ShiftReadRule(BaseModel):
+    tool: Literal["pay", "change"]
+    test: str = Field(max_length=20)
+    otherwise: Literal["no", "wake"]
+    hold: Literal["tell", "lock"] = "tell"
+    quote: str = Field(max_length=300)  # the learner's words this comes from
+
+
+class ShiftRead(BaseModel):
+    rules: list[ShiftReadRule] = Field(default_factory=list, max_length=8)
+    left_out: str = Field(default="", max_length=300)  # what they wrote that this shop has no setting for
+
+
+class ShiftPartnerStep(BaseModel):
+    do: Literal["look", "try", "ask", "demand", "agree"]
+    case: str = Field(default="", max_length=20)
+    say: str = Field(default="", max_length=400)
+
+
+class ShiftMark(BaseModel):
+    ok: bool
+    idea: str = Field(max_length=30)
+    quote: str = Field(default="", max_length=300)
+    note: str = Field(default="", max_length=240)
+
+
+class ShiftGraderStep(BaseModel):
+    do: Literal["run", "ask", "mark"]
+    case: str = Field(default="", max_length=20)
+    rule: int = Field(default=0, ge=0, le=8)
+    change: Literal["none", "drop", "tell", "lock"] = "none"
+    say: str = Field(default="", max_length=400)
+    why: ShiftMark | None = None
+    breaks: ShiftMark | None = None
+
+
+class ShiftPlay(BaseModel):
+    """One learner's play of one game, as the server keeps it."""
+
+    user: str
+    game: ShiftGame
+    mistakes: list[str] = Field(default_factory=list)  # ids of the private mistakes the cases' numbers mean
+    tonight: list[str]
+    rules: list[ShiftRule] = Field(default_factory=list)
+    nights: list[dict] = Field(default_factory=list)  # {"ids", "rules", "wrong"}
+    results: list[dict] = Field(default_factory=list)  # of the newest night
+    coached: int = 0  # nights the teacher has already spoken about
+    partner: list[dict] = Field(default_factory=list)  # {"who": "partner"|"you", "text"}
+    agreed: bool = False
+    last: list[dict] = Field(default_factory=list)
+    exam: list[dict] = Field(default_factory=list)  # {"who": "grader"|"you", "text"}
+    ran: list[dict] = Field(default_factory=list)  # what the grader ran: {"case", "change", "rule", "right", "line"}
+    marks: dict = Field(default_factory=dict)

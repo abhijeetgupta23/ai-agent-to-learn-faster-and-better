@@ -33,6 +33,7 @@ class TeacherState:
     stage: str = "build"  # which stage skill applies (#186); "stuck" only during a stuck turn
     evidence: EvidenceStore | None = None  # default: the shared store dir, made on first use
     notes: str = ""  # this concept's part of a private course map, for the prompt only; never saved
+    learned: str = ""  # this learner's part of their own graph (#304), read again each turn; never saved here
     unscored: tuple | None = None  # the last reply, waiting for giveaway.later_reply; never saved
 
     def to_dict(self) -> dict:
