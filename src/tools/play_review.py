@@ -12,6 +12,7 @@ import json
 import logging
 import queue
 import threading
+import time
 from contextlib import contextmanager
 
 import src.tools.play as play_tool
@@ -170,22 +171,30 @@ class Running:
 
     def __init__(self):
         self._lock, self._open = threading.Lock(), {}
+        self._began, self._spans = time.monotonic(), []  # [name, start, end or None], in seconds
         self.ready: Play | None = None  # passed our own checks, and no reviewer has called it false
 
     @contextmanager
-    def step(self, model: str, most: dict):
-        key = object()
+    def step(self, model: str, most: dict, name: str = "step"):
+        key, span = object(), [name, time.monotonic() - self._began, None]
         with self._lock:
             self._open[key] = (model, most)
+            self._spans.append(span)
         try:
             yield
         finally:
             with self._lock:
                 del self._open[key]
+                span[2] = time.monotonic() - self._began
 
     def open(self) -> list[tuple[str, dict]]:
         with self._lock:
             return list(self._open.values())
+
+    def took(self) -> list[str]:
+        """Each step with its start and end in seconds, like "plan 0-14"; one still running has no end."""
+        with self._lock:
+            return [f"{name} {start:.0f}-{'' if end is None else f'{end:.0f}'}" for name, start, end in self._spans]
 
 
 def _reason(e: Exception) -> str:
@@ -241,7 +250,7 @@ def write_first(stop: threading.Event, why: list[str], running: Running, step: W
         reasons: list[str] = []
         play = None
         try:
-            with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
+            with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "draft"):
                 play = play_tool.write_play(step, concept, learner, source_context, seen, _Either(stop, won), reasons, plan)
         finally:
             done.put((play, reasons))
@@ -288,18 +297,18 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
     if stop.is_set():
         return None
     about = play_tool.brief(step, concept, learner, source_context)
-    with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
+    with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "plan"):
         plan = plan_play(about, notes, last)
     if plan is not None and copies(plan, notes) and not stop.is_set():
         log.warning("a game's plan repeated the course map: planned again without it")
-        with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
+        with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "plan again"):
             plan = plan_play(about, last=last)
     play = write_first(stop, why, running, step, concept, learner, source_context, seen, plan)
     if play is None or stop.is_set():
         return play
     running.ready = play
     try:
-        with running.step(JUDGE_MODEL, WORST_REVIEW):
+        with running.step(JUDGE_MODEL, WORST_REVIEW, "review"):
             problems = [p for p in review_play(about, play) if p.beat <= len(play.beats)]
     except Exception as e:
         log.warning("this game was not reviewed: %s: %s", type(e).__name__, str(e)[-300:])
@@ -311,7 +320,7 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
         return play
     found = " | ".join(f"scene {p.beat}{' (misleads)' if p.misleads else ''}: {p.problem}" for p in problems)[:600]
     try:
-        with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
+        with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "fix"):
             play = fix_play(about, play, problems)
     except Exception as e:
         log.warning("the review could not be acted on: %s: %s", type(e).__name__, str(e)[-300:])
