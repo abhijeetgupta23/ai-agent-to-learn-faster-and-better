@@ -125,7 +125,15 @@ def generate_artifact(
     return _write(step, concept, learner, source_context, wrap_up, "", learned)
 
 
-def _write(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, source_context: str | None, wrap_up: bool, notes: str, learned: str = "") -> Artifact:
+def _write(*args) -> Artifact:
+    """One lesson. Broken JSON, and again when asked to repair it, gets one new start: a late lesson beats none."""
+    try:
+        return _draft(*args)
+    except ValueError:
+        return _draft(*args)
+
+
+def _draft(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, source_context: str | None, wrap_up: bool, notes: str, learned: str = "") -> Artifact:
     modality = step.modality if isinstance(step.modality, Modality) else Modality(step.modality)
     user_context = (
         f"Concept to teach:\n{concept.model_dump_json(indent=2)}\n\n"
