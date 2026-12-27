@@ -68,6 +68,7 @@ from src.memory.evidence import EvidenceStore
 from src.memory.patterns import placement_levels, placement_rung
 from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
+from src.server.shift import make_router as make_shift_router
 from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
 from src.tools import play_memory, update_learner_model
 from src.server import admin, alerts
@@ -358,6 +359,9 @@ def session_lock(session_id: str):
     lock = _lock_for(session_id)
     with lock:
         yield
+
+
+app.include_router(make_shift_router(_record_failure, lambda: STORE, session_lock))  # /shift/...: "Night shift" (#305)
 
 
 def _load_session(session_id: str) -> dict | None:

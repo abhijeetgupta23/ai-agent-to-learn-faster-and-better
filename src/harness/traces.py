@@ -42,6 +42,13 @@ ACTIONS = {
     "/courses/{course_id}/placement/answers": "Answered or skipped placement",
     "/lab/tutor": "Asked the robot tutor",
     "/desk/open": "Opened the cake shop",
+    "/shift/start": "Started a night shift",
+    "/shift/open": "Opened the night shop",
+    "/shift/teacher": "Heard the night shift teacher",
+    "/shift/read": "Typed a rule for the night shift",
+    "/shift/partner": "Talked to the night shift partner",
+    "/shift/grade": "Answered the night shift grader",
+    "/shift/make": "Asked for a new night shift",
     "/gateway/v1/chat/completions": "Project code asked a model",
 }
 
