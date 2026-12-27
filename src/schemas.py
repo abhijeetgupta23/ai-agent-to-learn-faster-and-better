@@ -1674,3 +1674,102 @@ class ShiftPlay(BaseModel):
     exam: list[dict] = Field(default_factory=list)  # {"who": "grader"|"you", "text"}
     ran: list[dict] = Field(default_factory=list)  # what the grader ran: {"case", "change", "rule", "right", "line"}
     marks: dict = Field(default_factory=dict)
+
+
+# ---- the street (#315): one world for the whole subject ----------------------
+
+class StreetItem(BaseModel):
+    """A paper that can lie on the agent's desk. `facts` are what it tells the agent, `short` what its short note keeps."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[a-z0-9-]{1,20}$")
+    name: str = Field(min_length=3, max_length=60)
+    kind: Literal["sheet", "talk", "manual", "post"]
+    size: int = Field(ge=1, le=6)
+    facts: list[str] = Field(min_length=1, max_length=5)
+    short: list[str] = Field(default_factory=list, max_length=4)
+    does: str = ""  # what a gadget does
+    like: str = ""  # gadgets with the same word here get mixed up
+
+
+class StreetMoment(BaseModel):
+    """One meeting in the shop."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[a-z0-9-]{1,20}$")
+    who: str
+    face: int = Field(ge=-1, le=4)  # -1: nobody at the counter
+    says: str
+    back: str  # what they say when it went wrong before
+    needs: list[str]
+    good: str
+    guess: str = ""  # what the agent says when it doesn't know, or takes the wrong gadget
+    does: str = ""
+    amount: int = 0
+    due: bool = True  # False: money that must not go out
+    line: Literal["ok", "lost-before", "lost-after", "order"] = "ok"
+
+
+class StreetChapter(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[a-z0-9-]{1,20}$")
+    place: str
+    title: str
+    name: str  # the idea, as the learner's graph calls it
+    needs: list[str]  # places whose idea this one builds on: a hint, never a lock
+    story: list[str] = Field(min_length=1, max_length=3)
+    brings: list[str]  # papers that are new here
+    lays: list[str]  # the ones that land on the desk by themselves
+    start: list[str]  # the desk of somebody who begins here
+    moments: list[str] = Field(min_length=1, max_length=4)
+    opens: list[Literal["short", "lost", "post", "guard"]]
+    ask: str  # the teacher's question when no model answers
+    line: str  # what was learned, in one sentence
+    next: str  # how the story goes on
+
+
+class StreetWorld(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str
+    story: str
+    agent: str
+    room: int = Field(ge=4, le=20)
+    facts: dict[str, str]
+    items: list[StreetItem]
+    moments: list[StreetMoment]
+    chapters: list[StreetChapter]
+
+
+class StreetPaper(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(max_length=20)
+    short: bool = False
+
+
+class StreetSet(BaseModel):
+    """The settings the street opens one by one."""
+
+    model_config = ConfigDict(extra="forbid")
+    lost: Literal["again", "leave", "look", "wake"] = "again"  # no answer from the bank
+    post: Literal["here", "apart"] = "here"  # where the agent reads the post
+    guard: Literal["open", "told", "lock"] = "open"  # the till only pays customers in the order book
+
+
+class StreetLife(BaseModel):
+    """One learner's street, as the server keeps it."""
+
+    user: str
+    place: str
+    been: list[str] = Field(default_factory=list)
+    done: list[str] = Field(default_factory=list)
+    desk: list[StreetPaper] = Field(default_factory=list)  # the oldest first
+    sets: StreetSet = Field(default_factory=StreetSet)
+    owed: list[str] = Field(default_factory=list)  # meetings that went wrong and come back
+    results: list[dict] = Field(default_factory=list)
+    days: int = 0
+    lost: int = 0  # dollars, over all days
+    talk: list[dict] = Field(default_factory=list)  # with the teacher, on this day
+
+
+class StreetSay(BaseModel):
+    say: str = Field(min_length=3, max_length=400)

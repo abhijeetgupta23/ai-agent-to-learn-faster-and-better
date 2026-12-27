@@ -5,7 +5,7 @@ from pathlib import Path
 
 VISUAL = Path(__file__).resolve().parent.parent / "docs" / "visual"
 HTML = (VISUAL / "index.html").read_text(encoding="utf-8")
-PAGES = {n: (VISUAL / n).read_text(encoding="utf-8") for n in ("index.html", "lab.html", "note.html", "you.html", "shift.html")}
+PAGES = {n: (VISUAL / n).read_text(encoding="utf-8") for n in ("index.html", "lab.html", "note.html", "you.html", "shift.html", "street.html")}
 
 
 def _fn(name):

@@ -38,7 +38,7 @@ _EVENT_PART = {
     "game": "game", "shift_maker": "game",
 }
 # Here "request" means the model did not answer, so the learner's page is fine.
-_TEACHING = re.compile(r"/lab/tutor|/shift/(teacher|read|partner|grade)$|/agent/sessions/(start_stream|[^/]+/respond_stream)")
+_TEACHING = re.compile(r"/lab/tutor|/shift/(teacher|read|partner|grade)$|/street/teacher$|/agent/sessions/(start_stream|[^/]+/respond_stream)")
 _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
     "jev_screen": "safety", "teacher": "teacher", "teacher_backup": "teacher", "orchestrator": "teacher",
     "leak_check": "giveaway", "sandbox": "run", "jev_pressure": "reviewer",
@@ -49,7 +49,7 @@ _SPAN_PART = {  # a span with outcome "ok" is a good signal for its part
     "generate:interactive": "teacher", "generate:socratic": "teacher", "plan:play": "game",
     "generate:play": "game", "generate:play_simple": "game", "generate:play_fixed": "game", "review:play": "game",
     "shift_teacher": "teacher", "shift_reader": "teacher", "shift_partner": "teacher", "shift_grader": "reviewer",
-    "shift_maker": "game",
+    "shift_maker": "game", "street_teacher": "teacher",
 }
 _AGAIN = (":grounded", ":repair")  # endings of the same step: with the learner's own source, and asked again
 # What the money went on: the first match wins, on a step's name without those endings.
@@ -59,6 +59,7 @@ _KINDS = (
     ("Robot lesson", re.compile(r"lab_tutor")),
     ("Cake shop lesson", re.compile(r"order_desk")),
     ("Night shift game", re.compile(r"shift_")),
+    ("The street", re.compile(r"street_")),
     ("Tutor's replies", re.compile(r"teacher")),
     ("Reviews and check-ins", re.compile(r"judge_|grader_|method_check")),
     ("Safety and giveaway checks", re.compile(r"jev_|leak_check|giveaway_score")),
@@ -85,6 +86,7 @@ _LABELS = {
     "lab_tutor": "Robot tutor", "order_desk": "Cake shop AI",
     "shift_teacher": "Night shift teacher", "shift_reader": "Read the learner's typed rules",
     "shift_partner": "Night shift partner", "shift_grader": "Night shift grader", "shift_maker": "Night shift game maker",
+    "street_teacher": "Teacher on the street",
     "map_pick": "Looked for the topic in your course maps", "map_topic": "Used your course maps", "chart": "Drew the Run chart", "extract_graph": "Read the learner's source",
     "model_check": "Checked that a model answers", "method_check": "Checked the method",
     "diagnose": "Found the learner's gap", "plan": "Planned the lessons",

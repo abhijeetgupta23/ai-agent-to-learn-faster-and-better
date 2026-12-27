@@ -1,0 +1,22 @@
+name: Walk the street
+
+# Walks "The street" with the live teacher (scripts/play_street.mjs) and prints what happened and what it cost.
+# Started by a person. It costs about a cent and gates nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-street
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Play
+        run: node scripts/play_street.mjs https://adaptive-learning-2.fly.dev

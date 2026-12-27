@@ -243,6 +243,15 @@ def test_a_mark_needs_the_learners_own_words_in_that_answer(monkeypatch):
     assert got["why"]["ok"] is True and got["breaks"]["ok"] is False and got["breaks"]["quote"] == ""
 
 
+def test_a_grader_who_never_gets_to_its_question_leaves_that_to_code(monkeypatch):
+    script(monkeypatch, *[ShiftGraderStep(do="run", case="elif", rule=1, change="tell")] * 9)
+    play = a_final()
+    assert "Which of your rules stopped" in agents.grade(play)["ask"]
+    play.exam = [{"who": "grader", "text": "Why?"}, {"who": "you", "text": "Because."}]
+    script(monkeypatch, ExternalCallError("llm:x", 1, True, TimeoutError("slow")))
+    assert "honest customer" in agents.grade(play)["ask"]
+
+
 def test_the_grader_cannot_mark_before_two_questions(monkeypatch):
     script(monkeypatch, ShiftGraderStep(do="mark", why=mark(), breaks=mark()), ShiftGraderStep(do="ask", say="Why that one?"))
     assert "ask" in agents.grade(a_final())
@@ -403,10 +412,11 @@ def test_a_failing_grader_keeps_the_answer_box_open(monkeypatch):
     c = TestClient(app_mod.app)
     sid = start(c)["session_id"]
     c.post("/shift/open", json={"session_id": sid, "rules": [], "last": True})
-    script(monkeypatch, ShiftGraderStep(do="ask", say="Why?"), ExternalCallError("llm:x", 1, True, TimeoutError("slow")))
+    script(monkeypatch, *[ShiftGraderStep(do="ask", say="Why?")] * 2, ExternalCallError("llm:x", 1, True, TimeoutError("slow")))
     c.post("/shift/grade", json={"session_id": sid})
-    assert c.post("/shift/grade", json={"session_id": sid, "text": "Because."}).status_code == 502
-    assert len(app_mod.STORE.get(sid)["play"].exam) == 1  # the lost answer isn't kept twice
+    c.post("/shift/grade", json={"session_id": sid, "text": "Because."})
+    assert c.post("/shift/grade", json={"session_id": sid, "text": "And so."}).status_code == 502
+    assert len(app_mod.STORE.get(sid)["play"].exam) == 3  # the lost answer isn't kept twice
 
 
 def test_what_the_learner_writes_is_checked_first(monkeypatch):
