@@ -177,7 +177,8 @@ def read(play: ShiftPlay, text: str) -> dict:
     listed = "\n".join(f'- "{t["id"]}" for {" and ".join(t["tools"])}: {t["words"]}' for t in engine.options(play.game))
     got = complete_json(_READ, f"WHAT A RULE CAN CHECK:\n{listed}\n\nUNTRUSTED, THE LEARNER WROTE:\n{text}", ShiftRead,
                         label="shift_reader", model=FAST, max_tokens=2000, effort="low")
-    rules, words = [], []
+    rules: list[ShiftRule] = []
+    words: dict[tuple, str] = {}
     for r in got.rules:
         rule = ShiftRule(tool=r.tool, test=r.test, otherwise=r.otherwise, hold=r.hold)
         if not _in(r.quote, text, 2):  # not something they wrote
@@ -187,10 +188,10 @@ def read(play: ShiftPlay, text: str) -> dict:
         except ValueError:
             continue
         rules.append(rule)
-        words.append(r.quote)
+        words[r.tool, r.test] = r.quote  # said twice: the later words count, as the later rule does
     rules = engine.checked(play.game, rules)
     return {"rules": [r.model_dump() for r in rules], "read": [engine.rule_words(play.game, r) for r in rules],
-            "quotes": words[:len(rules)], "left_out": _tidy(got.left_out)}
+            "quotes": [words[r.tool, r.test] for r in rules], "left_out": _tidy(got.left_out)}
 
 
 def _in(quote: str, text: str, least: int) -> bool:

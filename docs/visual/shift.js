@@ -156,7 +156,9 @@
         if (mine !== run) return;
         seen.add(i); tell(shown[i].line, "", shown[i].right ? "ok" : "bad");
         if (!again && i + 1 < shown.length) { moves(["Next customer", () => { watch(i + 1); up(); }]); cards(); return; }
-        busy = false; cards(); bar(); again ? morning(false) : morning(true);
+        busy = false; cards(); bar();
+        if (play.last.length) return moves(["Go on", () => exam()]); // the last night: back to the grader, not to the rules
+        morning(!again);
       });
       if (!still()) up();
     }
@@ -225,7 +227,7 @@
       const mine = typeof text === "string" ? text : "";
       if (play.marks && play.marks.why) return marks();
       if (!mine) { shown = play.last; seen = new Set(shown.map((_, i) => i)); cards(); tell(`${score(play.last)}. None of them had been here before.`, "", play.last.every(r => r.right) ? "ok" : "bad"); $("more").textContent = ""; person("grader", "Trying your rules on a few customers…"); $("talk").textContent = ""; moves(); }
-      const d = await ask("grade", { session_id: play.session_id, text: mine });
+      busy = true; cards(); const d = await ask("grade", { session_id: play.session_id, text: mine }); busy = false; cards();
       if (d.failed) {
         if (mine && d.status !== 404) return failed(d.failed);
         if (d.status === 404) return stop(d);

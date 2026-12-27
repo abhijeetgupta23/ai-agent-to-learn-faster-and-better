@@ -104,6 +104,23 @@ def test_saying_no_comes_before_waking_you():
     assert got["steps"][-1] == {"do": "no", "rule": 1, "on": {"tool": "pay", "test": "never", "hold": "lock"}}
 
 
+def test_a_rule_said_twice_keeps_the_words_that_go_with_it(monkeypatch):
+    said = "Check it is back. No, lock that it is back. And stay under the amount paid."
+    monkeypatch.setattr(agents, "complete_json", lambda *a, **k: ShiftRead(rules=[
+        ShiftReadRule(tool="pay", test="back", otherwise="no", hold="tell", quote="Check it is back"),
+        ShiftReadRule(tool="pay", test="back", otherwise="no", hold="lock", quote="lock that it is back"),
+        ShiftReadRule(tool="pay", test="owed", otherwise="no", quote="stay under the amount paid")], left_out=""))
+    got = agents.read(a_play(), said)
+    assert [(r["test"], q) for r, q in zip(got["rules"], got["quotes"], strict=True)] == [
+        ("back", "lock that it is back"), ("owed", "stay under the amount paid")]
+
+
+def test_a_look_back_at_the_last_night_returns_to_the_grader():
+    js = (VISUAL / "shift.js").read_text(encoding="utf-8")
+    watch = js[js.index("function watch("):js.index("function watch(") + 1200]
+    assert "if (play.last.length) return moves([\"Go on\", () => exam()]);" in watch
+
+
 def test_two_rows_that_check_the_same_thing_are_one_rule_on_the_page_too():
     c = TestClient(app_mod.app)
     sid = start(c)["session_id"]
