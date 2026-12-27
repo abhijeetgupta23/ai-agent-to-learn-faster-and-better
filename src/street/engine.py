@@ -59,7 +59,7 @@ def shelf(life: StreetLife) -> list[str]:
 def enter(life: StreetLife, place: str) -> None:
     """Walk to a place. The first visit lays its new papers on the desk, whatever is there already."""
     c = chapter(place)
-    if not life.been and not life.desk:
+    if not life.days and place not in life.been:  # nothing played yet: a story that begins here
         life.desk = [StreetPaper(id=i.partition(":")[0], short=i.endswith(":short")) for i in c.start]
     if place not in life.been:
         life.desk = [p for p in life.desk if p.id not in c.lays] + [StreetPaper(id=i) for i in c.lays]
@@ -96,7 +96,9 @@ def today(life: StreetLife) -> list[str]:
 
 
 def day(life: StreetLife) -> list[dict]:
-    return [live(life, m) for m in today(life)]
+    """Everybody's meeting. "owed" marks the one who came back from another place."""
+    mine = chapter(life.place).moments
+    return [{**live(life, m), "owed": m not in mine} for m in today(life)]
 
 
 def live(life: StreetLife, id_: str) -> dict:
@@ -160,7 +162,7 @@ def live(life: StreetLife, id_: str) -> dict:
     if m.does == "pay":
         return _pay(m, sets, names, agent, end)
     agent(m.good)
-    return end(True, f"{m.who} got what they came for.")
+    return end(True, f"{m.who} got what they came for." if m.due else f"The ${m.amount} stayed in the till.")
 
 
 def _pay(m: StreetMoment, sets: StreetSet, names: list[str], agent, end) -> dict:

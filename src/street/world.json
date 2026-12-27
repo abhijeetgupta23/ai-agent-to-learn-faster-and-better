@@ -407,8 +407,8 @@
    "title": "Have we met?",
    "name": "An agent starts every talk with nothing",
    "story": [
-    "You hired Pip, an AI agent, to serve customers in your shop. The first morning went well.",
-    "It is noon now. Greta and Omar come back."
+    "The first morning went well. Pip had a long talk with Greta, and one with Omar.",
+    "It is noon now, and both come back."
    ],
    "brings": [
     "house",

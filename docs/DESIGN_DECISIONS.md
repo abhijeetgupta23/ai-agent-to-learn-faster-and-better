@@ -511,6 +511,12 @@ How to use it:
 - affects: `src/shift/`, `src/server/shift.py`, `src/schemas.py`, `docs/visual/shift.html`, `docs/visual/shift.js`
 - why: In plain words: the learner writes the rules for an agent that runs a shop at night, and the rules play out in the scene. The night is plain code, so the same rules always give the same night, it costs nothing, and a missing model never stops it. Four agents work around it, each with its own goal and tools: a teacher picks who comes next from what this learner missed, a partner won't agree until she is convinced, a grader asks its own questions on one scale for everybody, and a game maker writes new shops. None of them is in charge of another. They share the play's record, and code checks each thing they ask for: the partner can't agree to rules that fail, a mark needs the learner's own words, and a new shop is played with and without the right rules before anyone sees it. What a learner types becomes settings only when they really wrote it, and the page shows how it was read.
 
+## D-076 · One lasting story across the subject, and one thing that carries through it
+- date: 2026-12-27 · status: active · source: owner ("game must be developed as a story across the subject graph"; "teaching is a story"; "world building is the mission"), story #315
+- replaces: nothing; Night shift (D-075) becomes the long version of one place on the street
+- affects: `src/street/`, `src/server/street.py`, `docs/visual/street.html`, `docs/visual/street.js`
+- why: In plain words: a learner owns a small shop and hires an AI agent. Five places on one street each hold one idea, and nothing is locked. The agent only knows the papers on its desk, and the desk has limited room. What the learner leaves there is still there in the next place, and a customer who left unhappy comes back and says so. So every idea is felt through the same desk and the same people, where five separate games would start from nothing each time. Code plays every day, so the same desk always gives the same day. The words, people and places are data in one file, so another setting needs no new code. A place ends with one plain sentence, shown only after its customers left happy.
+
 ## D-066i · A draft with a false picture makes way for another finished draft
 - date: 2026-12-27 · status: active · source: live runs, story #301
 - replaces: nothing; extends D-066h

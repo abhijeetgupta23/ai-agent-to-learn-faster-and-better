@@ -31,10 +31,22 @@
       + `<rect x="38" y="86" width="26" height="24" fill="${glow}"/><rect x="96" y="86" width="26" height="24" fill="${glow}"/><rect x="69" y="84" width="22" height="36" fill="${here ? "#f3b561" : "#14212a"}"/><path d="M0 119H160" stroke="#3a4a52" stroke-width="3"/>`;
   }
 
+  // What hangs on the wall behind the customers, one per place, over the shop's window.
+  const flat = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+  const WALLS = [
+    "",
+    flat(24, 40, 252, 232, "#2b3f49") + [0, 1, 2].map(r => flat(24, 108 + r * 76, 252, 8, "#5a4030") + [0, 1, 2, 3].map(c => { const h = [44, 34, 52, 40][(r + c) % 4]; return flat(34 + c * 60, 108 + r * 76 - h, 46, h, ["#8a6b45", "#6f8b86", "#a98a5e", "#54707a"][(r * 2 + c) % 4]); }).join("")).join(""),
+    flat(24, 40, 252, 232, "#3a3626") + '<g fill="none" stroke="#c49a45" stroke-width="10"><circle cx="82" cy="104" r="28"/><path d="M82 62v14M82 132v14M40 104h14M110 104h14"/></g><path d="M170 70h70v44h-70zM192 114v18M218 114v18M160 132h92" fill="none" stroke="#8fb0ac" stroke-width="8"/><path d="M60 236l22-46l22 46zM82 190v-14" fill="#a65a3e" stroke="#a65a3e" stroke-width="6"/><path d="M168 236a36 36 0 0 1 72 0zM204 236v-22" fill="#5d7f88" stroke="#e8dcc0" stroke-width="5"/>',
+    flat(24, 40, 252, 232, "#2f3943") + '<circle cx="86" cy="104" r="40" fill="#e8dcc0"/><path d="M86 104V78M86 104l18 12" stroke="#2f3943" stroke-width="6"/><path d="M40 210h70l14-26l18 48l14-22h50" fill="none" stroke="#7FE0B0" stroke-width="6"/><path d="M226 200l20 20M246 200l-20 20" stroke="#FF7A5C" stroke-width="7"/>' + flat(150, 74, 108, 12, "#6d7984") + flat(150, 98, 108, 12, "#6d7984") + flat(150, 122, 70, 12, "#6d7984"),
+    flat(24, 40, 252, 232, "#4a2f28") + [0, 1, 2].map(r => [0, 1, 2, 3].map(c => flat(34 + c * 60, 50 + r * 74, 52, 64, "#22181a") + ((r + c) % 3 ? `<path d="M${38 + c * 60} ${84 + r * 74}h44v26h-44z" fill="#e8dcc0"/><path d="M${38 + c * 60} ${84 + r * 74}l22 14l22-14" fill="none" stroke="#a33a22" stroke-width="3"/>` : "")).join("")).join(""),
+  ];
+  const sentence = facts => facts.map(f => f[0].toUpperCase() + f.slice(1) + ".").join(" ");
+
   function mount() {
     const $ = id => document.getElementById(id), ART = SHOP_ART, svgNS = "http://www.w3.org/2000/svg";
     const make = (tag, words, cls) => { const e = document.createElement(tag); if (words) e.textContent = words; if (cls) e.className = cls; return e; };
     const button = (words, act, cls) => { const b = make("button", words, cls); b.type = "button"; b.addEventListener("click", act); return b; };
+    const link = (words, href, cls) => { const a = make("a", words, cls); a.href = href; return a; };
     const drawn = (box, inner) => { const s = document.createElementNS(svgNS, "svg"); s.setAttribute("viewBox", box); s.setAttribute("aria-hidden", "true"); s.innerHTML = inner; return s; }; // our own drawings only
     const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* storage off: this visit only */ } return v || null; };
     const token = (() => { const here = new URLSearchParams(location.search).get("token") || ""; if (here) store("demo_token", here); return here || store("demo_token") || ""; })();
@@ -49,7 +61,7 @@
       if (!r.ok) return { failed: d.message || (typeof d.detail === "string" ? d.detail : "Something went wrong. What you did is safe. Try again."), status: r.status };
       return d;
     }
-    let life = null, desk = [], sets = {}, busy = true, seen = new Set(), at = -1, run = 0;
+    let life = null, place = 0, told = "", desk = [], sets = {}, busy = true, seen = new Set(), at = -1, run = 0;
     const paper = id => life.shelf.find(i => i.id === id), here = () => life.places.find(p => p.id === life.place);
 
     // ---- the picture ----
@@ -62,7 +74,7 @@
     function draw() {
       svg.setAttribute("viewBox", small.matches ? "236 0 600 440" : "20 12 800 400");
       const tx = them.x(now), d = fill(ART.desk, { eye, arm: n1(bot.arm), rh: `rotate(${n1(bot.tilt)} 562 214)`, rv: "translate(0 0)", lost: "Your shop", till, tillc });
-      let o = ART.scene + `<rect width="1100" height="400" fill="${tint}" opacity="${n1(bot.tint * 100) / 100}"/>` + d;
+      let o = ART.scene + WALLS[place % WALLS.length] + `<rect width="1100" height="400" fill="${tint}" opacity="${n1(bot.tint * 100) / 100}"/>` + d;
       if (letter) o += '<g transform="translate(470 262) rotate(-5)"><rect x="-44" y="-30" width="88" height="58" fill="#F6F1E6" stroke="#7c8a86" stroke-width="2"/><path d="M-44 -30L0 6L44 -30" fill="none" stroke="#a33a22" stroke-width="4"/></g>';
       else o += `<ellipse cx="${n1(tx)}" cy="421" rx="56" ry="7" fill="#0E1A22" opacity=".18"/>` + them.draw(ART.people[guest], now);
       if (money) { const k = clamp((now - money.t) / 0.7, 0, 1); if (k < 1) o += fill(ART.money, { money: `translate(${n1(lerp(700, tx + 20, k) - 437)} ${n1(lerp(250, 270, k) - Math.sin(k * Math.PI) * 60 - 236)}) `, mo: 1 }); }
@@ -78,7 +90,7 @@
 
     // ---- words ----
     function tell(words, more, cls) { $("what").textContent = words; $("what").hidden = !words; $("what").className = cls || ""; $("ask").textContent = more || ""; $("ask").hidden = !more; }
-    function moves(...list) { $("moves").textContent = ""; list.filter(Boolean).forEach(([words, act, plain]) => $("moves").appendChild(button(words, act, plain ? "plain" : "go"))); }
+    function moves(...list) { $("moves").textContent = ""; list.filter(Boolean).forEach(([words, act, plain]) => $("moves").appendChild(typeof act === "string" ? link(words, act, plain ? "plain" : "go") : button(words, act, plain ? "plain" : "go"))); }
     const face = who => drawn("-84 -28 170 170", faceOf(who));
     function teacher(text) { const d = make("div", "", "person"); d.append(face(ART.owners[owner.who === 1 ? 0 : 1]), make("p", "Your teacher", "who"), make("p", text)); $("more").appendChild(d); return d; }
     function line(s, who) { const li = make("li", "", s.by === "agent" ? "ai" : s.by === "lock" ? "note" : ""); li.append(make("b", (s.by === "agent" ? "Pip" : s.by === "lock" ? "The lock" : who) + ": "), s.text); $("talk").appendChild(li); }
@@ -104,11 +116,11 @@
       const rest = life.shelf.filter(i => !desk.some(p => p.id === i.id));
       [...desk.map(p => [paper(p.id), p]), ...rest.map(i => [i, null])].forEach(([i, p]) => {
         const fell = p && !on.includes(p), li = make("li", "", `${i.kind}${p ? "" : " off"}${fell ? " fell" : ""}`), pick = make("div", "", "pick");
-        li.append(make("b", i.name), make("small", (p && p.short ? "Short note: " : "") + (p && p.short ? i.short : i.facts).join(". ") + "."));
+        li.append(make("b", i.name), make("small", (p && p.short ? "Short note: " : "") + sentence(p && p.short ? i.short : i.facts)));
         if (fell) li.append(make("small", "Falls off: the desk is too full.", "fell"));
-        const put = next => { const k = desk.findIndex(q => q.id === i.id); if (!next) desk.splice(k, 1); else if (k < 0) desk.push({ id: i.id, short: next.short }); else desk[k].short = next.short; board(); const again = [...$("papers").querySelectorAll("li")].find(x => x.dataset.id === i.id); if (again) again.querySelector('[aria-pressed="true"]').focus({ preventScroll: true }); };
+        const put = next => { const k = desk.findIndex(q => q.id === i.id); if (!next) desk.splice(k, 1); else if (k < 0) desk.push({ id: i.id, short: next.short }); else desk[k].short = next.short; board(); const again = [...$("papers").querySelectorAll("li")].find(x => x.dataset.id === i.id); if (again) (again.querySelector('[aria-pressed="true"]') || again.querySelector("button")).focus({ preventScroll: true }); };
         const way = (words, is, next) => { const b = button(words, () => is || put(next)); b.disabled = busy; b.setAttribute("aria-pressed", String(is)); b.setAttribute("aria-label", `${words}: ${i.name}`); pick.appendChild(b); };
-        way(`On the desk (${i.size})`, !!p && !p.short, { short: false }); if (i.short.length) way("Short note (1)", !!p && p.short, { short: true }); way("Off", !p, null);
+        way(`On the desk (${i.size})`, !!p && !p.short, { short: false }); if (i.short.length) way("Short note (1)", !!p && p.short, { short: true }); if (p) way("Off", false, null);
         li.dataset.id = i.id; li.appendChild(pick); list.appendChild(li);
       });
       const box = $("sets"); box.textContent = "";
@@ -116,13 +128,13 @@
         const l = make("label", words), s = document.createElement("select"); s.id = "set-" + k; s.name = k; l.htmlFor = s.id; s.disabled = busy;
         Object.entries(ways).forEach(([v, text]) => { const o = make("option", text); o.value = v; s.appendChild(o); }); s.value = sets[k]; s.addEventListener("change", () => { sets[k] = s.value; }); box.append(l, s);
       });
-      $("open").disabled = busy; $("tally").textContent = life.days ? `Day ${life.days} on the street. $${life.lost} lost so far.` : "";
+      $("open").disabled = busy; if (!busy) told = life.days ? `Day ${life.days} on the street. $${life.lost} lost so far.` : ""; $("tally").textContent = told; // not before the day was watched
     }
     function cards() {
       const box = $("cards"); box.textContent = ""; box.hidden = !life.results.length;
       life.results.forEach((r, i) => {
         const done = seen.has(i), li = make("li"), b = button("", () => watch(i, true), done ? (r.right ? "ok" : "bad") : ""); b.disabled = busy || !done; b.setAttribute("aria-current", String(i === at));
-        b.append(r.face < 0 ? drawn("0 0 52 52", '<rect x="6" y="12" width="40" height="28" fill="#F6F1E6"/><path d="M6 12L26 28L46 12" fill="none" stroke="#a33a22" stroke-width="3"/>') : face(ART.people[r.face]), make("span", done ? `${r.who} ${r.right ? "✓ right" : "✗ wrong"}` : "Next", "mark"), make("small", done ? r.line : "Waiting")); li.appendChild(b); box.appendChild(li);
+        b.append(r.face < 0 ? drawn("0 0 52 52", '<rect x="6" y="12" width="40" height="28" fill="#F6F1E6"/><path d="M6 12L26 28L46 12" fill="none" stroke="#a33a22" stroke-width="3"/>') : face(ART.people[r.face]), make("span", done ? `${r.who} ${r.right ? "✓ right" : "✗ wrong"}` : i === at ? "Now" : "Next", "mark"), make("small", done ? r.line : i === at ? "At the counter" : "Waiting")); li.appendChild(b); box.appendChild(li);
       });
     }
     const lockAll = on => { busy = on; street(); board(); cards(); };
@@ -163,7 +175,7 @@
       const good = !wrong.some(r => !r.owed) && p.done;
       if (good) $("more").append(make("p", p.line, "learned"), make("p", p.next, "onward"));
       const chat = ["Talk to your teacher", () => talk(""), true];
-      if (good) moves(next ? [`Walk to ${next.place.toLowerCase()}`, () => walk(next.id)] : ["Open at night", () => { location.href = "shift.html"; }], p.id === "bank" && ["Play a whole night of this", () => { location.href = "shift.html"; }, true], chat);
+      if (good) moves(next ? [`Walk to ${next.place.toLowerCase()}`, () => walk(next.id)] : ["Open at night", "shift.html"], p.id === "bank" && ["Play a whole night of this", "shift.html", true], chat);
       else { moves(["Change the desk", () => { $("desk-h").focus({ preventScroll: true }); $("desk-h").scrollIntoView({ block: "start", behavior: still() ? "auto" : "smooth" }); }], chat, next && ["Walk on anyway", () => walk(next.id), true]); if (fresh) talk("", true); }
     }
     function said(text) { const p = make("p", "", ""); p.append(make("b", "You: "), text); p.style.margin = "12px 0 0"; $("more").appendChild(p); return p; }
@@ -182,7 +194,7 @@
       clear(); if (!life) { tell(d.failed, "", "bad"); moves(["Try again", () => location.reload()]); return; }
       lockAll(false); tell(d.failed, "", "bad"); moves(d.status === 404 || d.status === 409 ? ["Load the street again", () => location.reload()] : null);
     }
-    function take(d) { life = d; desk = d.desk.map(p => ({ ...p })); sets = { ...d.sets }; }
+    function take(d) { life = d; place = d.places.findIndex(p => p.id === d.place); desk = d.desk.map(p => ({ ...p })); sets = { ...d.sets }; }
 
     // ---- walking ----
     async function walk(place) {

@@ -10,7 +10,7 @@ import logging
 import os
 import re
 
-from src.harness import tracing
+from src.harness import ExternalCallError, tracing
 from src.llm import complete_json
 from src.memory import learner_graph
 from src.schemas import (
@@ -295,7 +295,22 @@ without the rule ("why"), or would know what to watch for ("breaks").""" + _TALK
 
 
 def grade(play: ShiftPlay) -> dict:
-    """{"ask": text} or {"marks": {...}}. The marks are checked against what the learner really wrote."""
+    """{"ask": text} or {"marks": {...}}. When the grader gets lost before a question, code asks it; only the grader marks."""
+    asked = sum(t["who"] == "grader" for t in play.exam)
+    try:
+        return _grade(play)
+    except (ExternalCallError, ValueError):
+        if asked >= QUESTIONS:
+            raise
+        log.warning("the grader didn't get to its question", exc_info=True)
+        stopped = next((r["name"] for r in play.last if r["right"] and r["steps"][-1]["do"] == "no"), "")
+        return {"ask": "Which honest customer could your rules turn away one day, and how would you notice?" if asked else
+                f"Which of your rules stopped {stopped}, and what would have happened without it?" if stopped else
+                "Pick the rule that matters most to you. What would go wrong without it?"}
+
+
+def _grade(play: ShiftPlay) -> dict:
+    """The marks are checked against what the learner really wrote."""
     game = play.game
     asked = sum(t["who"] == "grader" for t in play.exam)
     ids = [c.id for c in game.cases]

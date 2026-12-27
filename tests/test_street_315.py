@@ -86,6 +86,7 @@ def test_the_oldest_paper_falls_off_a_full_desk():
 def test_what_the_learner_leaves_on_the_desk_is_there_in_the_next_place():
     life = life_at("counter")
     engine.checked(life, [StreetPaper(id="greta")], StreetSet())
+    engine.keep(life, engine.day(life))
     engine.enter(life, "backroom")
     assert [p.id for p in life.desk] == ["greta", "nia", "sami"]
     engine.enter(life, "counter")
