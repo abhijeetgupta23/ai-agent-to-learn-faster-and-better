@@ -125,7 +125,9 @@ def test_a_new_lesson_plans_from_the_last_game_and_forgets_it(monkeypatch):
     def plan(about, notes, last, *_):
         asked.append(last)
 
-    def write(*a, **_):
+    def write(*a, part, **_):
+        if part != 1:
+            return None  # part 1 may already have saved this lesson's game, and waiting for None would never end
         while state["game"] is not None:  # it may start before the lesson does
             time.sleep(0.01)
         during.append(state["game"])
