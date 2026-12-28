@@ -2741,9 +2741,9 @@ function dispatch(event, p) {
     flowDone("teach");
     trace("phase-generate", "generate_artifact → Artifact", `Lesson ready (${p.artifact.type}, step ${p.step.step_number})`,
       p.play_first ? "Shown once the first scene has been played." : "Shown above.");
-    if (!holdLesson(p)) showLesson(p);
-    else if (playing.games[1]) playing.games[1].stage.whyReady();
-    else setThinking("Setting up <b>something for you to try</b>…");
+    if (!holdLesson(p)) showLesson(p); // also when they asked for it before it was there
+    else if (!playing.games[1]) setThinking("Setting up <b>something for you to try</b>…");
+    if (playing?.step === p.step.step_number) playing.games[1]?.stage.whyReady();
     return;
   }
   if (event === "play") {
@@ -2788,7 +2788,7 @@ function showLesson(p, smooth = false) {
   const card = renderLesson(p.artifact, p.step, smooth);
   if (guess) showYourGuess(guess);
   if (p.chart) attachChart(p.step.step_number, p.chart);
-  if (p.play_first) nextRound(card);
+  if (p.play_first !== undefined) nextRound(card); // also when the first scene failed; older lessons don't have it
   setStatus("Your turn");
 }
 

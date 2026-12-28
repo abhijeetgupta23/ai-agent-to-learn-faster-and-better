@@ -207,6 +207,20 @@ def test_the_plan_says_which_scene_comes_before_the_explanation():
     assert "Scene 1 is played BEFORE anything is explained" in play_review.PLAN_SYSTEM
 
 
+@pytest.mark.parametrize("first, said", [(FIRST, True), (THEN, False)])
+def test_the_next_games_planner_knows_which_scene_was_meant_to_be_got_wrong(first, said):
+    game = play_memory.added(None, first, 1)
+    play_memory.take_picks(game, 1, [(0, 0)])
+    assert ("Scene 1 (played before the explanation" in play_memory.told(game)) is said
+    assert "is meant to be got wrong" in play_review.PLAN_SYSTEM
+
+
+def test_nothing_asks_for_scenes_that_follow_from_each_other_any_more():
+    from evals import play_eval
+    asked = play_tool.PLAY_SYSTEM + play_review.REVIEW_SYSTEM + play_review.PLAN_SYSTEM + play_eval.JUDGE_SYSTEM
+    assert "one story" not in asked and "doesn't follow from" not in asked and "right choice\n  before it" not in asked
+
+
 # ---- the page ----
 def page(script):
     data = {"first": FIRST.model_dump(mode="json"), "then": THEN.model_dump(mode="json"),
@@ -250,3 +264,25 @@ def test_an_explanation_already_earned_is_not_locked_again_after_a_reload():
     return { shown: lesson() };
     """) == {"shown": True}
 
+
+@node
+def test_asking_why_too_early_opens_the_explanation_when_it_comes_and_frees_the_button():
+    assert page("""
+    let freed = 0;
+    const game = gameOf(1); game.games[1] = { box: document.createElement("section"), stage: { stop() {}, whyReady: () => freed++ } };
+    const had = askedWhy(game), before = lesson();
+    dispatch("artifact", T.lesson);
+    return { had, before, shown: lesson(), freed };
+    """) == {"had": False, "before": False, "shown": True, "freed": 1}
+
+
+@node
+def test_the_new_scenes_still_come_when_only_the_first_one_failed():
+    assert page("""
+    window.Play = { mount: () => ({ stop() {}, quiet() {}, lessonReady() {} }) };
+    dispatch("no_play", { step_number: 1, part: 1, why: [] });
+    dispatch("play", { ...then, first_scene: 0 });
+    const early = Boolean(playing.games[2]);
+    dispatch("artifact", { ...T.lesson, play_first: false });
+    return { early, lesson: lesson(), then: Boolean(playing.games[2]), waiting: Boolean(playing.later) };
+    """) == {"early": False, "lesson": True, "then": True, "waiting": False}

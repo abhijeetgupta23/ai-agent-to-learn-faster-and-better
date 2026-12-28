@@ -83,7 +83,7 @@ async function writtenFor(browser, topic, problems, goOn = false) {
     if (seen.first && !seen.error && !seen.nextAt) problems.push(`no new scenes after the explanation: ${seen.noNext || "no reason given"}`);
     if (seen.nextAt && !(await page.locator("#feed .lesson section.play[data-part='2']").count())) problems.push("the new scenes are not on the page after the explanation");
     await page.screenshot({ path: `${OUT}/${topic}-lesson.png`, fullPage: true });
-    if (goOn && seen.play && !seen.error) seen.after = await wentOn(page, topic, seen.play, problems);
+    if (goOn && seen.play && !seen.error) seen.after = await wentOn(page, topic, seen.play, problems, seen.first);
     return seen;
   } finally { await page.context().close(); }
 }
@@ -111,7 +111,7 @@ const IN_MY_WORDS = {
 };
 
 // The same lesson, one wrong pick later: what the tutor says about it, and the game of the next lesson.
-async function wentOn(page, topic, play, problems) {
+async function wentOn(page, topic, play, problems, opener) { // opener: there was a first scene, and `inOrder` picked wrong in it
   const first = play.beats[0], wrong = first.options.find((o) => !o.right), said = [];
   await page.evaluate(() => { const before = window.dispatch; window.turn = null; window.dispatch = (event, p) => {
     if (event === "teacher_turn") turn.said.push(p.text);
@@ -129,8 +129,10 @@ async function wentOn(page, topic, play, problems) {
     return turn;
   };
   try {
-    said.push(`PICKED, wrong: ${wrong.text}`);
-    await answer(false, "I picked wrong in the first scene of the game. What did I miss?");
+    if (opener) {
+      said.push(`PICKED, wrong: ${wrong.text}`);
+      await answer(false, "I picked wrong in the first scene of the game. What did I miss?");
+    }
     const asked = await answer(true, "");
     let next = asked;
     // Up to two tries at the check question. The tutor refuses an answer copied from the lesson, so ai has one in plain words.

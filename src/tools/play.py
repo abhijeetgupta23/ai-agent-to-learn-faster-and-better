@@ -168,9 +168,8 @@ Write:
 - title: at most 6 words, starting with "You".
 - role: one sentence on the situation the learner is in.
 - place: the room that fits best.
-- beats: 2 or 3, and together they are one story about one idea. Each beat starts from what the right choice
-  before it changed, and asks the next question it raises. The same thing keeps its name, colour, shape and
-  place from beat to beat, and the same person comes back unless the story needs someone else.
+- beats: 2 or 3, all about one idea. The first is played before anything is explained. Each later one is a new situation
+  where the same idea decides, and says all it needs by itself. A thing that comes back keeps its name, colour and shape.
   - who: 0 to 4, which drawn person: 0 dark bob and blue coat, 1 red cap and brown beard, 2 short dark
     hair, black beard and green jacket, 3 brown hair in a bun and red coat, 4 grey hair and glasses.
   - name: a first name that suits that drawing. They are a person with a reason to ask. Everywhere in the
