@@ -244,6 +244,8 @@ def _execute_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict]
 # The game started for the idea the tutor just found, until its lesson is taught. Not in `state`: that is saved.
 _early: contextvars.ContextVar[LessonGame | None] = contextvars.ContextVar("early_game", default=None)
 
+_in_turn: contextvars.ContextVar[bool] = contextvars.ContextVar("in_turn", default=False)  # inside `run_agent_turn`, where a lesson can be tried again
+
 
 def _drop_early() -> None:
     if game := _early.get():
@@ -327,7 +329,10 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
             artifact = generate_artifact(step, concept, learner, source_context=game.source, notes=game.notes, played=_just_played(plan),
                                          learned=learner_graph.told(learner.user_id, [learner_idea(graph, concept)]))
         except BaseException:
-            game.finish(0)
+            if _in_turn.get():
+                _early.set(game)  # they may be playing it: the tutor's next try explains the same game, and the turn's end pays for it
+            else:
+                game.finish(0)
             raise
         state["steps_taught"] = step.step_number
         state["current_step"] = step
@@ -406,6 +411,7 @@ def _prime_cache(messages: list) -> list:
 
 def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], None]) -> str:
     """`_turn`, and a game started for a lesson that never came is given up. One the learner is already playing gets its lesson."""
+    _in_turn.set(True)
     try:
         text = _turn(state, user_message, emit)
         if (game := _early.get()) is not None and game.claimed:  # the tutor stopped, and they were promised why
@@ -413,6 +419,7 @@ def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], N
                                     "objective": f"Understand {game.concept.name}: {game.concept.description}"}, state, emit)
         return text
     finally:
+        _in_turn.set(False)
         _drop_early()
 
 

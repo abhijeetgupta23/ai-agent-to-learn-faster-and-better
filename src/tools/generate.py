@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src import course_graph
+from src.harness.retry import ExternalCallError
 from src.llm import complete_json, thinking_sink
 from src.memory import learner_graph
 from src.schemas import (
@@ -136,10 +137,12 @@ def generate_artifact(
 
 
 def _write(*args) -> Artifact:
-    """One lesson. Broken JSON, and again when asked to repair it, gets one new start: a late lesson beats none."""
+    """One lesson. Broken JSON, also after a repair, and an answer cut off in the middle get one new start: a late lesson beats none."""
     try:
         return _draft(*args)
-    except ValueError:
+    except (ValueError, ExternalCallError) as e:
+        if isinstance(e, ExternalCallError) and not isinstance(e.cause, ValueError):
+            raise  # the model can't be reached: the call was tried again already
         return _draft(*args)
 
 

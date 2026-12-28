@@ -225,7 +225,7 @@ await Promise.all(topics.map(async (topic, i) => {
       await Promise.all(SIZES.map((size) => playAt(browser, size, name, play, problems)));
     } else problems.push(`no game came with the lesson: ${seen.why || "no reason given"}`);
   } catch (e) { problems.push(e.message.split("\n")[0]); }
-  rows.push({ topic, play, why: seen.why || "", kept: !!seen.kept, took: seen.took || [], after: seen.after ?? null, fromMap: !!seen.fromMap, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, next: seen.nextAt ? seen.nextAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
+  rows.push({ topic, play, why: seen.why || "", kept: !!seen.kept, took: seen.took || [], tools: seen.tools || [], after: seen.after ?? null, fromMap: !!seen.fromMap, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, next: seen.nextAt ? seen.nextAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
 }));
 await browser.close();
 
@@ -237,6 +237,7 @@ for (const r of rows) {
   if (r.play && !r.topic.startsWith("saved:")) console.log(`GAME ${r.topic} ${JSON.stringify(r.play)}`);
   if (r.play && r.fromMap) console.log(`NOTE ${r.topic}: planned with the course map`);
   if (r.kept) console.log(`NOTE ${r.topic}: the first scene was a kept one`);
+  if (r.tools.length) console.log(`NOTE ${r.topic}: steps of the tutor that failed: ${r.tools.join("; ")}`);
   if (r.took.length) console.log(`TIMES ${r.topic}, in seconds from the start of its game: ${r.took.join(", ")}`);
   if (r.play && r.why) console.log(`NOTE ${r.topic}: before this game was shown: ${r.why}`);
   if (r.after) {
