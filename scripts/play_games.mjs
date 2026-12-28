@@ -53,7 +53,7 @@ async function writtenFor(browser, topic, problems, goOn = false) {
       window.dispatch = (event, p) => {
         if (event === "play") {
           seen.why = [seen.why, ...(p.refused || [])].filter(Boolean).join("; ").slice(0, 900); seen.fromMap = !!p.from_map; seen.took.push(...(p.took || []));
-          if (!seen.play) { seen.play = p.play; seen.first = p.part === 1; seen.playAt = Date.now() - t0; }
+          if (!seen.play) { seen.play = p.play; seen.first = p.part === 1; seen.kept = !!p.kept; seen.playAt = Date.now() - t0; }
           else { seen.play = { ...seen.play, beats: [...seen.play.beats, ...p.play.beats] }; seen.nextAt = Date.now() - t0; } // both parts as one game
         }
         if (event === "error") seen.error = `${p.type || "Error"}: ${p.message || p.detail || "no reason given"}`.slice(0, 200); // after a game, this changes nothing else on the page
@@ -225,7 +225,7 @@ await Promise.all(topics.map(async (topic, i) => {
       await Promise.all(SIZES.map((size) => playAt(browser, size, name, play, problems)));
     } else problems.push(`no game came with the lesson: ${seen.why || "no reason given"}`);
   } catch (e) { problems.push(e.message.split("\n")[0]); }
-  rows.push({ topic, play, why: seen.why || "", took: seen.took || [], after: seen.after ?? null, fromMap: !!seen.fromMap, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, next: seen.nextAt ? seen.nextAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
+  rows.push({ topic, play, why: seen.why || "", kept: !!seen.kept, took: seen.took || [], after: seen.after ?? null, fromMap: !!seen.fromMap, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, next: seen.nextAt ? seen.nextAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
 }));
 await browser.close();
 
@@ -236,6 +236,7 @@ const table = ["| Topic | Game | Stages | First scene after | Explanation ready 
 for (const r of rows) {
   if (r.play && !r.topic.startsWith("saved:")) console.log(`GAME ${r.topic} ${JSON.stringify(r.play)}`);
   if (r.play && r.fromMap) console.log(`NOTE ${r.topic}: planned with the course map`);
+  if (r.kept) console.log(`NOTE ${r.topic}: the first scene was a kept one`);
   if (r.took.length) console.log(`TIMES ${r.topic}, in seconds from the start of its game: ${r.took.join(", ")}`);
   if (r.play && r.why) console.log(`NOTE ${r.topic}: before this game was shown: ${r.why}`);
   if (r.after) {

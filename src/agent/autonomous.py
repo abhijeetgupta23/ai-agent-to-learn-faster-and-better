@@ -22,7 +22,7 @@ import os
 from typing import Any, Callable
 
 from src.agent import lesson_game
-from src.agent.lesson_game import LessonGame
+from src.agent.lesson_game import LessonGame, first_meeting
 from src.harness import cost, tracing
 from src.harness.retry import call_with_retries
 from src.llm import _THINKING, DEFAULT_MODEL, _thinking_sink, get_client
@@ -259,12 +259,6 @@ def _game_for(concept, state: dict) -> LessonGame:
     return LessonGame(concept, state["learner"], state["graph"], state.get("store"), state)
 
 
-def _first_meeting(concept_id: str, state: dict) -> bool:
-    learner, last = state["learner"], state.get("current_step")
-    met = {*learner.mastered_concepts, *learner.struggling_concepts, *(t.concept_id for t in learner.session_history)}
-    return concept_id not in met and not (last is not None and last.concept_id == concept_id)
-
-
 def _just_played(plan) -> str:
     """The first scene as its plan has it, for the explanation that follows it."""
     if plan is None:
@@ -310,7 +304,7 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
             step_number=state.get("steps_taught", 0) + 1,
             concept_id=concept.concept_id,
             # The first time, playing comes before and after, and between them they read why.
-            modality=Modality.READING if _first_meeting(concept.concept_id, state) else Modality(args["modality"]),
+            modality=Modality.READING if first_meeting(concept.concept_id, state) else Modality(args["modality"]),
             objective=args["objective"],
             pedagogy_principle=args["pedagogy_principle"],
         )

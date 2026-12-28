@@ -76,6 +76,11 @@ def _folder() -> Path:
     return Path(os.environ.get("ADAPTIVE_LEARNING_STORE_DIR", "./data/store")) / "course_maps"  # not graphs/: GET /graphs reads and serves that one
 
 
+def version() -> list:
+    """Changes when a map is added, replaced or removed."""
+    return [[p.name, p.stat().st_mtime_ns] for p in sorted(_folder().glob("*.json"))]
+
+
 def _about(graph: CourseGraph, saved: float) -> dict:
     """What the owner's panel shows: counts, never the content."""
     return {"id": graph.id, "name": graph.name, "made": graph.made, "topics": len(graph.topics),
