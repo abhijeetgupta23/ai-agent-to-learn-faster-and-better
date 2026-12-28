@@ -158,6 +158,6 @@ class LessonGame:
         self._pay()
 
     def _pay(self) -> None:
-        for running in (self._planning, *(p.running for p in self._parts)):
-            for model, most in running.open():  # also the writer that lost to a game already on the page
+        for steps in (self._planning.close(), *(p.running.open() for p in self._parts)):  # a part's writers look at `stop` themselves
+            for model, most in steps:  # also the writer that lost to a game already on the page
                 cost.reserve(model, most)

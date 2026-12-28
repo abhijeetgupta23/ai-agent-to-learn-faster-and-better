@@ -177,7 +177,7 @@ class Running:
     """
 
     def __init__(self):
-        self._lock, self._open = threading.Lock(), {}
+        self._lock, self._open, self._closed = threading.Lock(), {}, False
         self._began, self._spans = time.monotonic(), []  # [name, start, end or None], in seconds
         self.ready: Play | None = None  # passed our own checks, and no reviewer has called it false
 
@@ -185,6 +185,8 @@ class Running:
     def step(self, model: str, most: dict, name: str = "step"):
         key, span = object(), [name, time.monotonic() - self._began, None]
         with self._lock:
+            if self._closed:
+                raise RuntimeError("this game was given up before the step began")
             self._open[key] = (model, most)
             self._spans.append(span)
         try:
@@ -196,6 +198,12 @@ class Running:
 
     def open(self) -> list[tuple[str, dict]]:
         with self._lock:
+            return list(self._open.values())
+
+    def close(self) -> list[tuple[str, dict]]:
+        """What is open now, for the last time: a step that would begin after this raises, so nothing goes unpaid."""
+        with self._lock:
+            self._closed = True
             return list(self._open.values())
 
     def took(self) -> list[str]:

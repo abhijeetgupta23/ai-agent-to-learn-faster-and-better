@@ -167,6 +167,20 @@ def test_a_topic_still_being_looked_up_is_paid_for_too(world, monkeypatch):
     go.set()
 
 
+def test_no_look_up_starts_once_the_game_was_given_up(world, monkeypatch):
+    """Given up while the source is still being found, before anything paid has begun."""
+    go, finding, asked = threading.Event(), threading.Event(), []
+    monkeypatch.setattr(lesson_game, "ground_context", lambda *a, **k: finding.set() or go.wait(5) and None)
+    monkeypatch.setattr(lesson_game.course_graph, "for_concept", lambda *a: asked.append(a) or "")
+    gap(monkeypatch, ARGS["concept_id"])
+    world.run("diagnose", {})
+    game = autonomous._early.get()
+    assert finding.wait(5)
+    autonomous._drop_early()
+    go.set()
+    assert game._planned.wait(5) and not asked and not world.asked and not world.calls
+
+
 def test_a_turn_that_never_teaches_gives_its_game_up(world, monkeypatch):
     gap(monkeypatch, ARGS["concept_id"])
 
