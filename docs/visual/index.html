@@ -324,6 +324,8 @@
   .stopped .btns, .replay-end .btns { display: flex; flex-wrap: wrap; gap: 8px 20px; }
   .replay-end { padding: 20px; margin: 24px 0 0; background: var(--paper-2); }
   .replay-end p { margin: 0 0 14px; font-weight: 600; }
+  .next-round { margin: 28px 0 0; font-size: 18px; color: var(--ink-2); }
+  .lesson .play[data-part="2"] { margin-top: 28px; }
   .your-guess { margin: 0 0 14px; padding: 8px 12px; font-size: 16px; color: var(--ink-2);
     background: var(--paper-2); border-left: 3px solid var(--accent);
     overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -1483,7 +1485,7 @@ const JOURNEY_STEPS = [
   { key: "load_graph", icon: "1", label: "Map the subject" },
   { key: "assess", icon: "2", label: "Work out what you need" },
   { key: "plan", icon: "3", label: "Design your lesson plan" },
-  { key: "generate", icon: "4", label: "Write your lesson" },
+  { key: "generate", icon: "4", label: "Make something for you to try" },
 ];
 function showJourney() {
   const card = document.createElement("div");
@@ -1510,50 +1512,125 @@ function journeyDone(name, summary) {
   if (summary) el.querySelector(".jstate").textContent = summary;
 }
 
-// ---- the lesson's game (#242): played while the lesson is still being written, then kept above it ----
-let playing = null; // { box, stage, busy: they pressed something in it, met: the lesson is on the page }
-function showPlay(play, stepNo) {
-  if (!window.Play || !play) return;
-  const feed = document.getElementById("feed"), box = document.createElement("section");
-  dropPlay();
-  box.setAttribute("aria-label", "A game for this lesson");
-  box.dataset.step = stepNo;
-  const lesson = feed.querySelector(`.lesson[data-step="${stepNo}"]`);
-  const guess = document.getElementById("warmup-guess");
-  if (lesson) lesson.appendChild(box); // it came after the lesson: don't push the text away
+// ---- the lesson's game (#242), played around the lesson (#321): one scene, then why, then new scenes ----
+// The page holds that order: the lesson stays in `held` until the first scene has been played, or won't come.
+// Games saved before #321 have no `part`: they are shown beside the lesson, as they were.
+let turnOver = true; // nothing more is coming from the server for this turn
+let playing = null; // { step, games: { part: { box, stage } }, picks, busy: they pressed something, met: the lesson is on the page, held, later, seen, noFirst, noNext }
+const playedKey = step => `lf_played_${currentSessionId}_${step}`;
+function gameOf(step) {
+  if (playing?.step !== step) { dropPlay(); playing = { step, games: {}, picks: [], busy: false, met: false, held: null, later: null, seen: false, noFirst: false, noNext: false }; }
+  return playing;
+}
+function showPlay(p) {
+  const { play, step_number: step, part = 0, first_scene: before = 0 } = p;
+  if (!window.Play || !play) return noPlay(p);
+  const feed = document.getElementById("feed"), box = document.createElement("section"), game = gameOf(step);
+  if (game.games[part]) { game.games[part].stage?.stop(); game.games[part].box.remove(); }
+  const lesson = feed.querySelector(`.lesson[data-step="${step}"]`);
+  if (part === 2 && !lesson) { game.later = p; return; } // it waits for the explanation
+  box.setAttribute("aria-label", part === 1 ? "Try it before the explanation" : part === 2 ? "Play it again, somewhere new" : "A game for this lesson");
+  box.dataset.step = step; box.dataset.part = part;
+  const slot = lesson?.querySelector(".next-round");
+  if (part === 1 && lesson) lesson.before(box);
+  else if (slot) slot.replaceWith(box);
+  else if (lesson) lesson.appendChild(box); // it came after the lesson: don't push the text away
   else {
+    const guess = document.getElementById("warmup-guess"), journey = document.getElementById("journey");
     if (guess && !guess.value.trim()) document.getElementById("warmup").remove(); // one thing to do at a time
-    feed.prepend(box);
+    if (part === 1) clearLesson(feed);
+    if (part === 1 && journey) journey.hidden = true;
+    if (part === 1) feed.appendChild(box); else feed.prepend(box);
   }
   try {
-    playing = { box, busy: false, picks: [] };
-    playing.stage = window.Play.mount(box, play, {
+    const stage = window.Play.mount(box, play, {
       sound: currentFormat === "listen",
-      onPick: (scene, choice) => { if (playing?.box === box && playing.picks.length < 30) playing.picks.push([scene, choice]); },
+      onPick: (scene, choice) => { if (playing === game && game.picks.length < 30) game.picks.push([before + scene, choice]); },
+      onWhy: part === 1 ? () => askedWhy(game) : null,
     });
-    box.addEventListener("click", () => { if (playing) playing.busy = true; }, { once: true });
-  } catch (e) { box.remove(); playing = null; } // a game that can't be drawn never stops a lesson
+    game.games[part] = { box, stage };
+    box.addEventListener("click", () => { game.busy = true; }, { once: true });
+    if (part === 1 && !lesson) { setThinking(null); setStatus("Your turn"); box.scrollIntoView({ block: "start" }); }
+  } catch (e) { box.remove(); noPlay(p); } // a game that can't be drawn never stops a lesson
+}
+function noPlay({ step_number: step, part }) {
+  if (!part) return;
+  const game = gameOf(step);
+  if (part === 1) { game.noFirst = true; releaseLesson(); }
+  else { game.noNext = true; dropSlot(); }
+}
+// The turn has ended, or its connection has: what hasn't come won't.
+function endTurn() {
+  turnOver = true; dropSlot();
+  if (playing?.held && !playing.games[1]) releaseLesson();
+}
+function dropSlot() { document.querySelectorAll("#feed .next-round").forEach(e => e.remove()); }
+function rememberPlayed() { if (playing?.seen && currentSessionId && !replaying) try { localStorage.setItem(playedKey(playing.step), "1"); } catch (e) { /* storage off: this visit only */ } }
+function askedWhy(game) {
+  if (playing !== game) return true;
+  game.seen = true; rememberPlayed();
+  const lesson = document.querySelector(`#feed .lesson[data-step="${game.step}"]`);
+  if (game.held) releaseLesson(true);
+  else if (lesson) lesson.scrollIntoView({ behavior: "smooth", block: "start" });
+  else return false;
+  return true;
+}
+// The lesson has come. Is there a first scene to play before it?
+function holdLesson(p) {
+  const step = p.step.step_number;
+  if (!p.play_first || replaying) return false;
+  const game = gameOf(step);
+  try { if (localStorage.getItem(playedKey(step))) game.seen = true; } catch (e) { /* storage off: they play it once more */ }
+  if (game.seen || game.noFirst) return false;
+  game.held = p;
+  return true;
+}
+function releaseLesson(smooth = false) {
+  const p = playing?.held;
+  if (!p) return;
+  playing.held = null;
+  showLesson(p, smooth);
+}
+// The first scene of the lesson on screen and everything it needs is over: the next lesson starts from an empty page.
+// What the tutor just said (it moved on, #201) stays as a line, or it would be gone before it could be read.
+function clearLesson(feed) {
+  const said = [...feed.querySelectorAll(".teacher-turn[data-fresh]")].map(c => c.dataset.said);
+  feed.querySelectorAll(".lesson:not(#journey), .note-line:not(.err)").forEach(e => e.remove());
+  said.forEach(t => noteLine("adapt", "tutor", inline(t)));
+  return said.length ? feed.lastElementChild : null;
 }
 // What was picked in the lesson's game so far goes along with the next answer: the tutor and the next game use it (#298).
 function gamePicks() {
-  return playing?.picks.length ? { game: { step: Number(playing.box.dataset.step), picks: playing.picks } } : {};
+  return playing?.picks.length ? { game: { step: playing.step, picks: playing.picks } } : {};
 }
 function dropPlay() {
-  if (playing) { playing.stage?.stop(); playing.box.remove(); }
+  Object.values(playing?.games || {}).forEach(g => { g.stage?.stop(); g.box.remove(); });
   playing = null;
 }
-// The lesson is here. Someone in the middle of the game is told, not pulled away from it.
+function quietPlay() { Object.values(playing?.games || {}).forEach(g => g.stage?.quiet?.()); }
+// The lesson is here. Someone in the middle of a game from before #321 is told, not pulled away from it.
 function playMeetsLesson(card) {
-  if (!playing?.box.isConnected || playing.box.dataset.step !== card.dataset.step) { dropPlay(); return false; }
-  const stay = midGame();
+  if (playing?.step !== Number(card.dataset.step)) { dropPlay(); return false; }
+  const old = playing.games[0], stay = Boolean(old) && midGame();
   playing.met = true;
-  playing.stage.lessonReady(() => {
+  old?.stage.lessonReady(() => {
     if (currentFormat === "listen" && haveVoice()) speakCard(card); // the game held it back or cut it off
     card.scrollIntoView({ behavior: "smooth", block: "start" });
   });
   return stay;
 }
-function midGame() { return !!(playing?.box.isConnected && playing.busy && !playing.met); }
+function midGame() { return !!(playing?.busy && !playing.met); }
+// Where the next scenes will be, between the explanation and the question at the end.
+function nextRound(card) {
+  const later = playing?.later, respond = card.querySelector(".respond");
+  if (!playing || playing.noNext || !(later || !turnOver)) return;
+  const slot = document.createElement("p");
+  slot.className = "next-round";
+  slot.textContent = "Next, play it again somewhere new. Getting that ready.";
+  if (respond) respond.before(slot); else card.appendChild(slot);
+  playing.later = null;
+  if (later) showPlay(later);
+}
 
 // ---- warm-up: a guess-first question while the first lesson builds (#179). Page-only: never sent or stored ----
 function showWarmup(topic) {
@@ -1851,7 +1928,7 @@ function spokenText(card) {
 }
 function speakCard(card) {
   if (!("speechSynthesis" in window)) return;
-  playing?.stage?.quiet?.(); // however reading starts, the game gives way
+  quietPlay(); // however reading starts, the game gives way
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(new SpeechSynthesisUtterance(spokenText(card)));
 }
@@ -2116,17 +2193,13 @@ function markCurriculum(stepNo) {
 }
 
 // ---- render a lesson (the user-facing artifact) ----
-function renderLesson(a, step) {
+function renderLesson(a, step, smooth = false) {
   setThinking(null);
   markCurriculum(planRow(step));
   const feed = document.getElementById("feed");
-  // A reply from this same turn (the tutor moved on, #201) would be wiped with the old lesson
-  // before it could be read: its words stay as a tutor line above the new one.
-  const said = [...feed.querySelectorAll(".teacher-turn[data-fresh]")].map(c => c.dataset.said);
-  // One lesson on screen at a time, so the page has one h1.
-  feed.querySelectorAll(".lesson, .note-line:not(.err)").forEach(e => e.remove());
-  said.forEach(t => noteLine("adapt", "tutor", inline(t)));
-  const firstSaid = said.length ? feed.lastElementChild : null;
+  document.getElementById("journey")?.remove();
+  // One lesson on screen at a time, so the page has one h1. A first scene already on the page cleared it, and its lines stay.
+  const firstSaid = playing?.step === step?.step_number && playing?.games[1] ? null : clearLesson(feed);
   const card = document.createElement("div");
   card.className = "lesson";
   const stepNo = step?.step_number || 1;
@@ -2180,7 +2253,9 @@ function renderLesson(a, step) {
   renderMath(card);
   const stay = playMeetsLesson(card);
   if (!stay && currentFormat === "listen" && haveVoice()) speakCard(card); // mid-game it waits for "Read the lesson"
-  if (!stay) (firstSaid || playing?.box || card).scrollIntoView({ block: "start" }); // at its first line, without a ride
+  if (smooth) card.scrollIntoView({ behavior: "smooth", block: "start" }); // they just asked for it
+  else if (!stay) (firstSaid || playing?.games[0]?.box || card).scrollIntoView({ block: "start" }); // at its first line, without a ride
+  return card;
 }
 
 // ---- playable quiz: click options, get graded, then continue ----
@@ -2442,6 +2517,7 @@ function startSession() {
 
 // Shared SSE POST-and-stream reader (session start in both modes; agent respond).
 function streamSSE(url, payload, onDone) {
+  turnOver = false;
   if (streamCtl) streamCtl.abort(); // an answer sent while the lesson's game is still being written ends that wait
   const ctl = streamCtl = new AbortController();
   // A server that restarts mid-lesson can leave the line open and silent for good. While it writes a
@@ -2606,6 +2682,7 @@ function dispatch(event, p) {
     return;
   }
   if (event === "turn_done") {
+    endTurn();
     document.querySelectorAll("#feed .teacher-turn[data-fresh]").forEach(c => c.removeAttribute("data-fresh"));
     setThinking(null);
     orbState("");
@@ -2661,22 +2738,25 @@ function dispatch(event, p) {
   if (event === "artifact") {
     lastStep = p.step;
     rememberPiece();
-    journeyDone("generate", "ready");
     flowDone("teach");
     trace("phase-generate", "generate_artifact → Artifact", `Lesson ready (${p.artifact.type}, step ${p.step.step_number})`,
-      `Shown above.`);
-    const guess = takeWarmupGuess(); // read before renderLesson clears the journey card
-    renderLesson(p.artifact, p.step);
-    if (guess) showYourGuess(guess);
-    setStatus("Your turn");
+      p.play_first ? "Shown once the first scene has been played." : "Shown above.");
+    if (!holdLesson(p)) showLesson(p); // also when they asked for it before it was there
+    else if (!playing.games[1]) setThinking("Setting up <b>something for you to try</b>…");
+    if (playing?.step === p.step.step_number) playing.games[1]?.stage.whyReady();
     return;
   }
   if (event === "play") {
-    showPlay(p.play, p.step_number);
+    showPlay(p);
+    return;
+  }
+  if (event === "no_play") {
+    noPlay(p);
     return;
   }
   if (event === "chart") {
-    attachChart(p.step_number, p.chart);
+    if (playing?.held) playing.held.chart = p.chart; // it comes with the lesson
+    else attachChart(p.step_number, p.chart);
     return;
   }
   if (event === "session_ready") {
@@ -2685,7 +2765,8 @@ function dispatch(event, p) {
     currentSessionId = p.session_id;
     rememberSession(p.session_id);
     if (pendingFormat) saveFormat(pendingFormat); // a tap made while the first lesson was streaming
-    setStatus("Your turn");
+    rememberPlayed(); // they may have played before the session had its id
+    if (!playing?.held) setStatus("Your turn");
     flowActive("observe");
     traceSection("generate", "✓ ready — waiting for your answer");
     return;
@@ -2693,11 +2774,22 @@ function dispatch(event, p) {
   if (event === "error") {
     setThinking(null);
     orbState("");
+    endTurn(); // a lesson that was only waiting for its game is shown
     if (document.getElementById("journey")) showStopped(p.message || "Something went wrong.");
     else { restoreRespond(); noteLine("", "error", esc(p.message || "error")); }
     trace("phase-observe", "error", esc(p.type || "Error"), esc(p.message || ""));
     return;
   }
+}
+
+function showLesson(p, smooth = false) {
+  journeyDone("generate", "ready");
+  const guess = takeWarmupGuess(); // read before renderLesson clears the journey card
+  const card = renderLesson(p.artifact, p.step, smooth);
+  if (guess) showYourGuess(guess);
+  if (p.chart) attachChart(p.step.step_number, p.chart);
+  if (p.play_first !== undefined) nextRound(card); // also when the first scene failed; older lessons don't have it
+  setStatus("Your turn");
 }
 
 // Reopen the saved lesson after a refresh: the server keeps the last turn's events and the
@@ -2722,6 +2814,7 @@ function showStopped(message) {
 }
 // The stream broke off. What the learner needs depends on what had already arrived.
 function streamBroke() {
+  endTurn();
   if (document.getElementById("journey")) { showStopped("The connection dropped before the lesson was ready."); return; }
   setThinking(null);
   setStatus("Your turn");
@@ -2783,6 +2876,7 @@ async function restoreSession() {
     ["split", "feed"].forEach(el => { document.getElementById(el).hidden = false; });
     if (saved.format_choice) dispatch("profile", { format_choice: saved.format_choice });
     for (const ev of saved.last_events) handleSSE(ev);
+    endTurn();
     // Earlier turns of the piece come back too; only the latest card keeps its answer controls,
     // as in a live lesson where the learner already answered the earlier ones.
     const controls = document.querySelectorAll("#feed .respond");

@@ -5,7 +5,7 @@ The page sends positions only: [scene, choice]. The words come from the game the
 
 from __future__ import annotations
 
-from src.schemas import Play
+from src.schemas import FirstTry, Play
 
 
 def kept(play: Play, step_number: int) -> dict:
@@ -14,6 +14,12 @@ def kept(play: Play, step_number: int) -> dict:
             "scenes": [{"name": b.name, "says": b.says, "situation": b.situation,
                         "choices": [{"text": o.text, "right": o.right, "happens": o.happens} for o in b.options]}
                        for b in play.beats]}
+
+
+def added(game: dict | None, play: Play, step_number: int) -> dict:
+    """The same game with the scenes of its next round. What was already picked stays."""
+    new = kept(play, step_number) | ({"tried_first": True} if isinstance(play, FirstTry) else {})
+    return {**game, "scenes": game["scenes"] + new["scenes"]} if game and game["step"] == step_number else new
 
 
 def take_picks(game: dict | None, step_number: int, picks: list[tuple[int, int]]) -> None:
@@ -40,7 +46,8 @@ def told(game: dict | None) -> str:
             lines.append(f"Scene {i + 1}: not reached.")
             continue
         first, rest = picked[0], picked[1:]
-        lines.append(f"Scene {i + 1}: {scene['name']} said \"{scene['says']}\" {scene['situation']}\n"
+        early = " (played before the explanation, and most get it wrong)" if i == 0 and game.get("tried_first") else ""
+        lines.append(f"Scene {i + 1}{early}: {scene['name']} said \"{scene['says']}\" {scene['situation']}\n"
                      f"  First pick ({'right' if first['right'] else 'wrong'}): {first['text']} What it caused: {first['happens']}")
         if not first["right"]:
             found = next((p for p in rest if p["right"]), None)

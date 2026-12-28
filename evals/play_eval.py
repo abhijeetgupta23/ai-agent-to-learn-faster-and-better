@@ -7,7 +7,7 @@ Variety means a different kind of consequence moves differently, not that every 
 A stronger model scores what code can't: is the right choice right, are the consequences true, is it this
 lesson's idea. It also takes a blind test of impact: shown only the choices and the end pictures, in
 another order and without the words that explain them, can it tell which choice caused which picture?
-It also scores coherence: are the scenes one story about one idea, or could they come from two games?
+It also scores coherence: are the scenes about one idea throughout, or could they come from two games?
 The same test runs on a hand-written game with its end pictures swapped: a test that passes that is broken.
 """
 
@@ -25,7 +25,7 @@ import src.tools.play as play_tool
 import src.tools.play_review as review_tool
 from src.harness import cost
 from src.llm import JUDGE_MODEL, complete_json
-from src.schemas import ConceptNode, LearnerModel, Modality, Play, WorkflowStep, movement
+from src.schemas import ConceptNode, LearnerModel, Modality, PlainPlay, Play, WorkflowStep, movement
 from src.tools.play_review import picture, stage_words
 
 SCENES = Path(__file__).parent / "golden" / "scenes"
@@ -49,8 +49,8 @@ You check a short learning game before learners see it. Score each point 0 (no),
 - shows_idea: the movement on the stage is the lesson's idea happening, not a decoration beside it.
 - real_thing: it shows the real thing the lesson is about, made simpler (its data, code, screen, graph or
   conversation), not a stand-in from another world such as a ball on a hill or a shop.
-- coherent: the beats are one story about one idea. Each starts from what the one before it changed, and
-  the same thing keeps its name, look and place. 0 if a beat could be swapped for one from another lesson.
+- coherent: one idea decides every beat. The first beat is played before an explanation and the later ones are new
+  situations, so a new place or person is fine. A thing that comes back keeps its name and look. 0 if a beat turns on another idea.
 - clear: someone who has not read the lesson understands who they are and what they decide.
 Be strict. Put the most serious problem in `worst`, in one sentence, or "none".
 """
@@ -86,7 +86,7 @@ def swapped(play: Play) -> Play:
 
 
 def mixed(play: Play, other: Play) -> Play:
-    """The first beat of one game followed by the last beat of another: it can't be one story."""
+    """The first beat of one game followed by the last beat of another: it can't be one idea."""
     return play.model_copy(update={"beats": [play.beats[0], other.beats[-1]]}, deep=True)
 
 
@@ -116,6 +116,15 @@ def variety(plays: list[Play]) -> dict:
             "different_games": len(set(kinds)), "games": len(kinds)}
 
 
+def both_parts(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel) -> Play | None:
+    """The first scene and the scenes after the explanation, made the way a lesson makes them, as one game to score."""
+    plan = review_tool.make_plan(play_tool.brief(step, concept, learner))
+    first, then = (review_tool.make_play(step, concept, learner, plan=plan, part=part) for part in (1, 2))
+    if first is None or then is None:
+        return None
+    return PlainPlay(**{**first.model_dump(), "beats": [b.model_dump() for b in first.beats + then.beats], "ending": then.ending})
+
+
 def run_topic(topic: str) -> dict:
     name, about, objective = LESSONS[topic]
     concept = ConceptNode(concept_id="c", name=name, description=about, difficulty=2)
@@ -123,7 +132,7 @@ def run_topic(topic: str) -> dict:
                         pedagogy_principle="worked_example")
     started = time.perf_counter()
     with cost.meter() as meter:
-        play = review_tool.make_play(step, concept, LearnerModel(user_id="eval", domain_id="eval"))
+        play = both_parts(step, concept, LearnerModel(user_id="eval", domain_id="eval"))
     row = {"topic": topic, "seconds": time.perf_counter() - started, "usd": meter.total_usd,
            "calls": meter.n_calls, "play": play, "score": None, "blind": None}
     if play is not None:

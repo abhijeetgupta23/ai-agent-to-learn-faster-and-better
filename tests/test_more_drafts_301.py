@@ -44,5 +44,5 @@ def test_a_mended_answer_costs_no_second_call(monkeypatch):
     assert calls == ["generate:play"]
 
 
-def test_a_lesson_gets_four_drafts_at_once():
-    assert play_review.WRITERS == 4
+def test_each_part_of_a_lessons_game_gets_three_drafts_at_once():
+    assert play_review.WRITERS == 3  # of each of the two parts (#321), so six in all

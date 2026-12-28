@@ -42,6 +42,24 @@ decisions — these five functions, called in order, are the agent.
 | OBSERVE | — | Pure Python: capture the learner's correct/incorrect + notes |
 | ADAPT (`update_learner_model`) | — | Pure Python: difficulty clamp `[1,5]`, mastery/struggle bookkeeping, modality-preference slide |
 
+### The order inside one lesson
+
+**In plain words:** you play one scene, then read why it came out that way, then play new scenes. The model can't change that order.
+
+```
+diagnose ──> the idea is known ──> plan the game ──┬──> scene 1 ───────────> on the page first
+                                                   ├──> scenes 2 and 3 ───> after the explanation
+             plan_lessons, teach ──────────────────┴──> explanation ──────> opens with "See why"
+```
+
+| Rule | Held by |
+|---|---|
+| The game starts before the lesson is planned; one made for another idea is given up, paid for and never shown | `run_agent_turn`, `LessonGame` (`src/agent/lesson_game.py`) |
+| Scene 1 is told to the page before the new scenes | `LessonGame._write` |
+| The explanation stays back until scene 1 was played; no scene 1, an error or the end of the turn lets it out | `holdLesson`, `releaseLesson` (`docs/visual/index.html`) |
+| An idea met for the first time gets a short reading, 80 to 120 words, about that scene | `_first_meeting`, `READING_SYSTEM` |
+| Both parts count as one game for the tutor and for the next game | `play_memory.added` |
+
 The LLM never touches difficulty clamping or learner-model bookkeeping — those
 are deterministic guardrails in `src/tools/update.py`. The LLM's judgment is
 fenced into three well-defined decisions, each with a typed contract.

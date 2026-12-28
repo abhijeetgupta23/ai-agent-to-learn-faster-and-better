@@ -37,6 +37,7 @@ class El {
   remove() { if (!this.parentNode) return; this.parentNode.kids.splice(this.parentNode.kids.indexOf(this), 1); this.parentNode = null; }
   removeChild(c) { c.remove(); return c; }
   replaceChildren(...cs) { this.kids.slice().forEach(c => c.remove()); this.append(...cs); }
+  before(c) { if (this.parentNode) this.parentNode.insertBefore(c, this); }
   replaceWith(c) { if (this.parentNode) { this.parentNode.insertBefore(c, this); this.remove(); } }
   get children() { return this.kids.filter(k => k.tagName !== "#TEXT"); }
   get childNodes() { return this.kids; }
@@ -94,7 +95,11 @@ function simple(el, s) {
   for (const m of s.matchAll(/#([\w-]+)/g)) if (el.id !== m[1]) return false;
   for (const m of s.matchAll(/\.([\w-]+)/g)) if (!el.classList.contains(m[1])) return false;
   for (const m of s.matchAll(/\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]/g))
-    if (!el.hasAttribute(m[1]) || (m[2] !== undefined && el.getAttribute(m[1]) !== m[2])) return false;
+  {
+    const data = m[1].startsWith("data-") ? el.dataset?.[m[1].slice(5).replace(/-(.)/g, (_, c) => c.toUpperCase())] : undefined; // set through .dataset
+    const has = data !== undefined ? String(data) : el.hasAttribute(m[1]) ? el.getAttribute(m[1]) : null;
+    if (has === null || (m[2] !== undefined && has !== m[2])) return false;
+  }
   return true;
 }
 function text(v) { const t = new El("#text"); t.data = String(v); return t; }

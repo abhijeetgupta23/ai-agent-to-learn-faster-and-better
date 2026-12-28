@@ -77,7 +77,8 @@ def test_warmup_has_a_visible_label_one_text_box_and_no_submit_button():
 
 def test_warmup_is_optional_and_never_blocks_the_lesson():
     art = _branch("artifact")
-    assert "renderLesson(" in art
+    assert "showLesson(" in art and "renderLesson(" in _function("showLesson")
+    art += _function("showLesson")
     # the lesson is rendered whether or not a guess exists: no early return on an empty box
     assert not re.search(r"if\s*\(\s*!\s*guess[^)]*\)\s*return", art)
     assert "disabled" not in _warmup_code()

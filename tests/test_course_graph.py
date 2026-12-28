@@ -351,3 +351,11 @@ def test_a_reply_that_copies_what_it_looked_up_is_asked_again_with_the_map_close
 
 def test_a_lesson_with_no_step_or_no_graph_has_no_notes():
     assert app_mod._noted({}, TeacherState(piece_id="c")).notes == ""
+
+
+def test_the_most_a_pick_can_cost_grows_with_the_maps():
+    assert course_graph.worst_pick()["input_tokens"] == 0  # no map, no call
+    course_graph.save(json.dumps(MAP).encode())
+    small = course_graph.worst_pick()["input_tokens"]
+    course_graph.save(json.dumps({**MAP, "id": "second", "topics": [{**t, "idea": "kettle " * 80} for t in MAP["topics"]]}).encode())
+    assert course_graph.worst_pick()["input_tokens"] >= small + 80 * len(MAP["topics"]) * 7 * 0.9

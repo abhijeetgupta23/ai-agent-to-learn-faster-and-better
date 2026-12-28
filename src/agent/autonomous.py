@@ -19,12 +19,11 @@ import contextvars
 import json
 import logging
 import os
-import threading
 from typing import Any, Callable
 
-from src import course_graph
-from src.graph.retriever import ground_context
-from src.harness import cost, events, tracing
+from src.agent import lesson_game
+from src.agent.lesson_game import LessonGame
+from src.harness import cost, tracing
 from src.harness.retry import call_with_retries
 from src.llm import _THINKING, DEFAULT_MODEL, _thinking_sink, get_client
 from src.memory import learner_graph
@@ -36,10 +35,8 @@ from src.schemas import (
     Modality,
     SessionTurn,
     WorkflowStep,
-    movement,
 )
-import src.tools.play_review as play_review
-from src.tools import diagnose_learner, generate_artifact, make_play, play_memory, plan_workflow, update_learner_model
+from src.tools import diagnose_learner, generate_artifact, plan_workflow, update_learner_model
 
 log = logging.getLogger(__name__)
 
@@ -47,9 +44,6 @@ AGENT_MODEL = os.environ.get("ADAPTIVE_LEARNING_AGENT_MODEL", DEFAULT_MODEL)
 # Per learner-visible turn, not per session — the orchestrator should rarely
 # need more than diagnose + plan + teach (3).
 MAX_TOOL_CALLS_PER_TURN = int(os.environ.get("ADAPTIVE_LEARNING_AGENT_MAX_TOOLS", "6"))
-
-# Once the lesson is out, how long the turn stays open for a game that isn't ready.
-PLAY_WAIT_SECONDS = 45
 
 AGENT_SYSTEM = """\
 You are an autonomous adaptive-tutor agent. Goal: move this learner toward
@@ -73,6 +67,11 @@ the key step → end your turn.
 - Teach AT MOST ONE artifact per turn. After a successful `teach`, end your
   turn with one or two sentences to the learner about what you chose and why.
 
+Every lesson runs in the same order, and code holds it: the learner first plays one
+scene on the idea, then gets the artifact you ask for with `teach`, then plays new
+scenes on the same idea. So the artifact never opens a topic cold: it explains what
+they just saw go right or wrong. You don't make or mention the game.
+
 MODALITY ROUTING is the central adaptive decision — choose the medium from the
 learner's STATE, never a default:
   - 'socratic' when the learner is STRUGGLING with the target concept (it is in
@@ -81,7 +80,8 @@ learner's STATE, never a default:
   - 'interactive' (quiz / scenario / problem set) for a procedural skill the
     learner has already seen once and needs to PRACTICE — retrieval beats
     re-reading (desirable difficulty).
-  - 'reading' for NEW conceptual material the learner hasn't met.
+  - 'reading' for NEW conceptual material the learner hasn't met: a short
+    explanation of the scene they just played.
   A struggling learner getting more reading, or a brand-new concept opened with
   socratic, is the classic WRONG call. Demonstrated struggle decides the choice.
 
@@ -239,59 +239,39 @@ def _execute_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict]
         return out
 
 
-def _start_play(step, concept, learner, source: str | None, state: dict, emit, notes: str = "") -> Callable[[float], None]:
-    """Write the lesson's game in a thread and emit it when it's ready. No game is never an error,
-    but a `no_play` event says why, so a live check can tell a slow game from a refused one.
+# The game started for the idea the tutor just found, until its lesson is taught. Not in `state`: that is saved.
+_early: contextvars.ContextVar[LessonGame | None] = contextvars.ContextVar("early_game", default=None)
 
-    `notes` is the private course map's part for this topic: for the planner only, never for the page.
-    Returns `finish(wait)`: call it once before the turn closes. A game whose review is still running then is
-    shown as it is, unless the review already called it false. One still being written is given up, and the session is charged the most it can still cost, because its real bill comes too late.
-    """
-    stop, why, running = threading.Event(), [], play_review.Running()
-    missing: list[bool] = []  # filled when the page is told there is no game
-    told = threading.Lock()  # taken once, by whoever tells the page first: this thread or `finish`
 
-    def tell(play) -> None:
-        if not told.acquire(blocking=False):
-            return
-        why[:] = [w for w in why if not course_graph.copied(w, notes)]
-        if play is not None and play_review.copies(play, notes):  # the last gate before the page
-            why.append("refused: too close to the private notes")
-            play = None
-        if play is None:
-            missing.append(True)
-            return emit("no_play", {"step_number": step.step_number, "why": list(why), "took": running.took()})
-        state["play_stages"] = sorted({movement(b) for b in play.beats})  # the next game moves differently
-        state["game"] = play_memory.kept(play, step.step_number)  # for the tutor, and for the next game's plan
-        emit("play", {"step_number": step.step_number, "play": play.model_dump(mode="json"), "took": running.took(),
-                      **({"refused": list(why)} if why else {}), **({"from_map": True} if notes else {})})
+def _drop_early() -> None:
+    if game := _early.get():
+        game.abandon()
+    _early.set(None)
 
-    last = play_memory.told(state.get("game"))
-    state["game"] = None  # until this lesson's own game is ready, the tutor is told of none
 
-    def work():
-        _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream, private notes included
-        play = make_play(step, concept, learner, source, tuple(state.get("play_stages", ())), stop, why, running, notes=notes, last=last)
-        if not stop.is_set():
-            tell(play)
+def _game_for(concept, state: dict) -> LessonGame:
+    """The game already being made for this idea, or a new one."""
+    game = _early.get()
+    if game is not None and game.concept.concept_id == concept.concept_id:
+        _early.set(None)  # its lesson looks after it from here
+        return game
+    _drop_early()
+    return LessonGame(concept, state["learner"], state["graph"], state.get("store"), state)
 
-    thread = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
-    thread.start()
 
-    def finish(wait: float) -> None:
-        thread.join(wait)
-        if thread.is_alive():
-            stop.set()
-            play = running.ready if wait else None  # no wait means the lesson itself failed
-            why.append(f"{'shown before its review ended' if play else 'not ready'} {wait} s after the lesson")
-            log.warning("this lesson's game: %s", why[-1])
-            tell(play)
-        if missing and wait:  # a lesson that failed itself has its own row
-            events.record("game", "fallback", "NoGame", "; ".join(why))
-        for model, most in running.open():  # also the writer that lost to a game already on the page
-            cost.reserve(model, most)
+def _first_meeting(concept_id: str, state: dict) -> bool:
+    learner, last = state["learner"], state.get("current_step")
+    met = {*learner.mastered_concepts, *learner.struggling_concepts, *(t.concept_id for t in learner.session_history)}
+    return concept_id not in met and not (last is not None and last.concept_id == concept_id)
 
-    return finish
+
+def _just_played(plan) -> str:
+    """The first scene as its plan has it, for the explanation that follows it."""
+    if plan is None:
+        return ""
+    first = plan.beats[0]
+    return (f"The idea: {plan.idea}\nWhat most people do wrong: {plan.usual_mistake}\nWhat they had to decide: {first.question}\n"
+            f"After the right choice: {first.after_right}\nAfter the wrong one: {first.after_wrong}")
 
 
 def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], None]) -> Any:
@@ -306,6 +286,9 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
         gap = diagnose_learner(learner, graph)
         state["last_gap"] = gap
         emit("gap", {"gap": gap.model_dump(mode="json")})
+        _drop_early()
+        if (concept := graph.node_by_id(gap.target_concept_id)) is not None:  # nearly always what is taught next, and the learner is waiting
+            _early.set(LessonGame(concept, learner, graph, store, state))
         return gap.model_dump(mode="json")
 
     if name == "plan_lessons":
@@ -326,25 +309,26 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
         step = WorkflowStep(
             step_number=state.get("steps_taught", 0) + 1,
             concept_id=concept.concept_id,
-            modality=Modality(args["modality"]),
+            # The first time, playing comes before and after, and between them they read why.
+            modality=Modality.READING if _first_meeting(concept.concept_id, state) else Modality(args["modality"]),
             objective=args["objective"],
             pedagogy_principle=args["pedagogy_principle"],
         )
-        source = ground_context(concept, graph, store, learner=learner)
-        notes = course_graph.for_concept(concept.name, concept.description)  # private: for prompts only
-        # The game is written beside the lesson, so it can be played while the lesson is still being written.
-        finish_play = _start_play(step, concept, learner, source, state, emit, notes)
+        game = _game_for(concept, state)
+        game.claim(step.step_number, emit)
         try:
-            artifact = generate_artifact(step, concept, learner, source_context=source, notes=notes,
+            plan = game.plan()  # also has the source and the private notes ready
+            artifact = generate_artifact(step, concept, learner, source_context=game.source, notes=game.notes, played=_just_played(plan),
                                          learned=learner_graph.told(learner.user_id, [learner_idea(graph, concept)]))
         except BaseException:
-            finish_play(0)
+            game.finish(0)
             raise
         state["steps_taught"] = step.step_number
         state["current_step"] = step
         emit("artifact", {
             "step": step.model_dump(mode="json"),
             "artifact": artifact.model_dump(mode="json"),
+            "play_first": game.comes_first(),  # the page keeps the explanation back until the first scene is played
         })
         # Teaching chart (model-written code, hosted sandbox), emitted after the lesson.
         if artifact.type == "reading":
@@ -353,7 +337,7 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
             durl = chart_data_url(concept, artifact.title, step.objective)
             if durl:
                 emit("chart", {"step_number": step.step_number, "chart": durl})
-        finish_play(PLAY_WAIT_SECONDS)
+        game.finish(lesson_game.PLAY_WAIT_SECONDS)
         return {
             "status": "delivered_to_learner",
             "artifact_type": artifact.type,
@@ -414,8 +398,16 @@ def _prime_cache(messages: list) -> list:
     return out
 
 
-@tracing.agent_loop("lesson_build")
 def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], None]) -> str:
+    """`_turn`, and a game started for a lesson that never came is given up."""
+    try:
+        return _turn(state, user_message, emit)
+    finally:
+        _drop_early()
+
+
+@tracing.agent_loop("lesson_build")
+def _turn(state: dict, user_message: str, emit: Callable[[str, dict], None]) -> str:
     """
     One learner-visible turn: append the user message, then let the model run
     its tool loop until it stops talking to tools and talks to the learner.
