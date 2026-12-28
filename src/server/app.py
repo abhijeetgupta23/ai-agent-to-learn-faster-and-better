@@ -70,6 +70,7 @@ from src.memory.store import MemoryStore
 from src.server.errors import ERRORS
 from src.server.shift import make_router as make_shift_router
 from src.server.street import make_router as make_street_router
+from src.server.window import make_router as make_window_router
 from src.server.session_store import SessionStore, StoreUnavailable, store_from_env
 from src.tools import play_memory, update_learner_model
 from src.server import admin, alerts
@@ -364,6 +365,7 @@ def session_lock(session_id: str):
 
 app.include_router(make_shift_router(_record_failure, lambda: STORE, session_lock))  # /shift/...: "Night shift" (#305)
 app.include_router(make_street_router(_record_failure, lambda: STORE, session_lock))  # /street/...: one story, five places (#315)
+app.include_router(make_window_router(session_lock))  # /window/...: three games on one topic (#323)
 
 
 def _load_session(session_id: str) -> dict | None:

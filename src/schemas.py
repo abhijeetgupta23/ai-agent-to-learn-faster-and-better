@@ -1676,6 +1676,25 @@ class ShiftPlay(BaseModel):
     marks: dict = Field(default_factory=dict)
 
 
+# ---- three games on what an AI can see (#323) ------------------------------
+
+class GamePlay(_Strict):
+    """One finished play. The board comes from `game`, `level` and `seed`, so with `moves` it can be played back."""
+
+    id: str = Field(pattern=r"^[A-Za-z0-9-]{8,60}$")  # made by the page, so that sending twice saves once
+    at: UtcTime
+    topic: str = Id
+    game: Literal["slots", "spot", "push"]
+    level: int = Field(ge=1, le=3)
+    seed: int = Field(ge=0, lt=2**32)
+    moves: list[Annotated[str, Field(pattern=r"^[a-z]{1,3}\d{0,3}$")]] = Field(max_length=400)
+    won: bool
+    score: int = Field(ge=0, le=20)
+    mistakes: list[str] = Field(default_factory=list, max_length=8)  # ids, the most frequent first
+    seconds: int = Field(default=0, ge=0, le=86400)
+    again: bool = False  # the same board as the play before
+
+
 # ---- the street (#315): one world for the whole subject ----------------------
 
 class StreetItem(BaseModel):

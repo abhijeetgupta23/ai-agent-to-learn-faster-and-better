@@ -52,6 +52,8 @@ ACTIONS = {
     "/street/walk": "Walked down the street",
     "/street/day": "Opened the shop on the street",
     "/street/teacher": "Talked to the teacher on the street",
+    "/window/seen": "Opened the AI window games",
+    "/window/play": "Finished an AI window game",
     "/gateway/v1/chat/completions": "Project code asked a model",
 }
 
