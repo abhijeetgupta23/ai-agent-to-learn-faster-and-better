@@ -14,7 +14,18 @@ from pydantic import ValidationError
 
 from src.harness.retry import ExternalCallError, refusal
 from src.llm import complete_json
-from src.schemas import ConceptNode, LearnerModel, PlainPlay, Play, PlayPlan, WorkflowStep
+from src.schemas import (
+    ConceptNode,
+    FirstTry,
+    LearnerModel,
+    NextRound,
+    PlainFirstTry,
+    PlainNextRound,
+    PlainPlay,
+    Play,
+    PlayPlan,
+    WorkflowStep,
+)
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +38,19 @@ links for what a step or a result rests on. A sum or a proof still gets no gate 
 When two results are close, such as 5 and 10 cents, give the difference a bar of its own, "Too much": 0 when the sum is
 right and at least 4 when it is wrong. True amounts that differ by one step look the same.
 """
+# A lesson's game comes in two parts (#321): what this one is, and the forms for the two tries. None is a whole game.
+FIRST_TRY = """
+Write ONLY the first scene this time: exactly 1 beat. The learner plays it before anything has been explained, and reads why
+right after it. It is a real challenge: every fact they need is there, and at least one wrong option is what the usual
+mistake makes a sensible newcomer pick, so it looks as good as the right one. Never hint that something is a trap.
+"happens" says what the choice caused and what made it so, and leaves the general rule for the explanation.
+"""
+NEXT_ROUND = """
+Write ONLY the scenes after the explanation this time: 1 or 2 beats, one for each scene of the plan after scene 1. The learner has
+played scene 1 and read why it came out that way. These are new situations where the same idea decides, never scene 1
+again. "role" says in one sentence where they are now. The last scene is the harder one.
+"""
+PARTS = {None: ("", Play, PlainPlay), 1: (FIRST_TRY, FirstTry, PlainFirstTry), 2: (NEXT_ROUND, NextRound, PlainNextRound)}
 MAX_TOKENS = 20_000  # thinking counts toward this, and a drawing takes more of it
 EFFORT = "low"  # every game is checked by code, and a quick one is ready before the lesson
 # The most one try can cost, a call and its repair: what a session pays when a game outlives its turn.
@@ -198,18 +222,19 @@ def brief(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, sourc
 def write_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
                source_context: str | None = None, seen: tuple[str, ...] = (),
                stop: threading.Event | None = None, why: list[str] | None = None,
-               plan: PlayPlan | None = None) -> Play | None:
-    """The game for this lesson, or None. A bad one is repaired once (complete_json); then the model gets
+               plan: PlayPlan | None = None, part: int | None = None) -> Play | None:
+    """The game for this lesson, or one part of it (PARTS), or None. A bad one is repaired once (complete_json); then the model gets
     one fresh try with the ready-made stages only, because a drawing of its own is what usually fails. No new try starts once `stop` is set.
     `why` collects a short reason for each try that gave no game."""
     why = [] if why is None else why
-    user = brief(step, concept, learner, source_context)
+    ask, full, plain = PARTS[part]
+    user = brief(step, concept, learner, source_context) + ask
     if plan is not None:
         user += f"\nThe plan for this game. Follow it, use the stage it names for each beat, and make each picture show exactly what it says:\n{plan.model_dump_json(indent=1)}\n"
     if seen:
         user += (f"The learner's last game moved like this: {'; '.join(seen)}. If this lesson's idea "
                  "is a different kind of change, it must move differently.\n")
-    for label, extra, form in (("generate:play", "", Play), ("generate:play_simple", NO_DRAWING, PlainPlay)):
+    for label, extra, form in (("generate:play", "", full), ("generate:play_simple", NO_DRAWING, plain)):
         if stop is not None and stop.is_set():
             return None
         try:

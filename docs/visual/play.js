@@ -49,7 +49,9 @@
   function readSound(fallback) { try { const kept = localStorage.getItem(SOUND_KEY); return kept ? kept === "on" : fallback; } catch (e) { return fallback; } }
 
   // Draws `play` into `host`. `onPick(scene, choice)` hears every pick, by position in `play`. Returns { stop, lessonReady } for the page.
-  function mount(host, play, { sound: soundFirst = false, onPick = () => {} } = {}) {
+  // With `onWhy`, this is the one scene before the explanation (#321): once a choice has played out, "See why" asks the page for it.
+  // `onWhy` returns false while the explanation is still being written.
+  function mount(host, play, { sound: soundFirst = false, onPick = () => {}, onWhy = null } = {}) {
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
     const kept = readOwner();
     let owner = kept || { who: 0, name: "" }, beat = 0, now = 0, queue = [], alive = true, busy = false, tries = 0, firstTry = 0;
@@ -124,7 +126,7 @@
     function arrive() {
       const b = play.beats[beat], near = b.stage.kind === "bond" ? Stages.near(b.stage.start.distance) : GUEST;
       tries = 0; busy = true; choices.textContent = ""; reset();
-      step.textContent = `${beat + 1} of ${play.beats.length}`;
+      step.textContent = onWhy ? "Try it first" : `${beat + 1} of ${play.beats.length}`;
       them.pose("ask"); them.put(DOOR, 1); them.go(near, now, 1.2);
       me.pose("watch"); say.textContent = `${b.name} walks in.`;
       at(1.3, ask); go();
@@ -168,8 +170,10 @@
         if (kind !== "bond") them.pose(o.right ? "idle" : "shrug", o.right ? { smile: 1, head: 8 } : {});
         if (!fall) me.pose(o.right ? "watch" : "shrug", o.right ? { smile: 1 } : {});
         say.textContent = o.happens;
-        const next = el("button", "play-do play-next", !o.right ? "Try again" : beat + 1 < play.beats.length ? "Next" : "Finish");
-        next.type = "button"; next.addEventListener("click", o.right ? leave : again); choices.appendChild(next);
+        const next = el("button", "play-do play-next", onWhy ? "See why" : !o.right ? "Try again" : beat + 1 < play.beats.length ? "Next" : "Finish");
+        next.type = "button"; choices.appendChild(next);
+        next.addEventListener("click", onWhy ? () => { hush(); if (!onWhy()) { next.textContent = "Writing down why"; next.disabled = true; } } : o.right ? leave : again);
+        if (onWhy && !o.right) { const retry = el("button", "play-do", "Try again"); retry.type = "button"; retry.addEventListener("click", again); choices.appendChild(retry); }
         if (!still()) { const more = el("button", "play-do", "Watch again"); more.type = "button"; more.addEventListener("click", () => watch(o)); choices.appendChild(more); }
         if (host.contains(document.activeElement)) next.focus({ preventScroll: true });
       });
@@ -220,6 +224,7 @@
     return {
       stop() { alive = false; queue = []; if (voice) { voice.removeEventListener("voiceschanged", haveVoice); hush(); } },
       quiet() { playing = false; mine = null; }, // the lesson is being read aloud: silent until they press something here
+      whyReady() { const b = choices.querySelector(".play-next:disabled"); if (b) { b.textContent = "See why"; b.disabled = false; } },
       lessonReady(open) { toLesson.hidden = false; toLesson.onclick = open; },
     };
   }

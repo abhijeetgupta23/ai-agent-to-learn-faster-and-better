@@ -37,6 +37,7 @@ class El {
   remove() { if (!this.parentNode) return; this.parentNode.kids.splice(this.parentNode.kids.indexOf(this), 1); this.parentNode = null; }
   removeChild(c) { c.remove(); return c; }
   replaceChildren(...cs) { this.kids.slice().forEach(c => c.remove()); this.append(...cs); }
+  before(c) { if (this.parentNode) this.parentNode.insertBefore(c, this); }
   replaceWith(c) { if (this.parentNode) { this.parentNode.insertBefore(c, this); this.remove(); } }
   get children() { return this.kids.filter(k => k.tagName !== "#TEXT"); }
   get childNodes() { return this.kids; }

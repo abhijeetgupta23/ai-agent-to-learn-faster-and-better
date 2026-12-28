@@ -522,3 +522,9 @@ How to use it:
 - replaces: nothing; extends D-066h
 - affects: `src/tools/play_review.py`
 - why: In plain words: four drafts are written, and only the first good one was ever looked at. When its picture was false and the fix was refused, the lesson had no game, while other finished drafts were thrown away unread. Now the fix and a review of the next finished draft start together, and the first good result is shown. The second review is bought only when the first draft was called false. A game with a false picture is still never shown.
+
+## D-077 · A lesson is played first, explained second, and played again
+- date: 2026-12-28 · status: active · source: owner ("ok" to "you'd play first, then read a short explanation, then play again"), story #321
+- replaces: the game beside the lesson in D-065 and the number of writers in D-066h; the checks and the review stay as they are
+- affects: `src/agent/lesson_game.py`, `src/agent/autonomous.py`, `src/tools/play.py`, `src/tools/play_review.py`, `src/tools/generate.py`, `docs/visual/index.html`, `docs/visual/play.js`
+- why: In plain words: a page of text answers a question nobody has asked yet. Now the learner plays one scene that most people get wrong, presses "See why", reads about 100 words on that scene, and then plays new scenes on the same idea. Code holds the order, on the server and on the page, because a prompt is only a request. One plan covers all scenes, and the first scene and the later ones are written at the same time, three drafts each, so the learner waits for one scene and not for a whole game. The game starts as soon as the tutor knows the idea. The explanation is never locked away: without a first scene, after an error, or at the end of the turn it shows by itself. "Try again" stays next to "See why", so nobody has to leave a scene they want to get right.

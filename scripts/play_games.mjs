@@ -3,11 +3,12 @@
 //   node scripts/play_games.mjs https://adaptive-learning-2.fly.dev ai psychology saved:training
 //
 // A topic (an id from the home page) starts ONE real lesson, which costs a few cents, and plays the
-// game that comes with it. "saved:<name>" plays evals/golden/scenes/<name>.json and costs nothing.
-// "then:<topic>" also picks wrong in the first scene of that lesson's game, asks the tutor about it, and goes on to
+// game that comes with it, in the lesson's own order (#321): the first scene, picked wrong, then "See why" and the
+// explanation, then the new scenes. "saved:<name>" plays evals/golden/scenes/<name>.json and costs nothing.
+// "then:<topic>" also asks the tutor about that wrong pick, and goes on to
 // the next lesson, so its log shows whether the tutor and the next game know what was picked (#298). Two lessons, two costs.
 // In every scene it takes each wrong choice, tries again, then takes the right one, to the end.
-// Fails on: no game, a button that doesn't work, two choices that end in the same picture with the
+// Fails on: no game, an explanation shown before the first scene, no new scenes after it, a button that doesn't work, two choices that end in the same picture with the
 // words hidden, words over words or outside the frame, sideways scroll, or an error on the page.
 // Screenshots and the games go to PLAY_OUT (default played-games/); each game is printed too.
 
@@ -47,13 +48,17 @@ async function writtenFor(browser, topic, problems, goOn = false) {
     if (!(await page.evaluate((t) => DOMAINS.some((d) => d.id === t), topic))) throw new Error(`no topic called ${topic} on the home page`);
     // The page hands every event of the lesson to dispatch(); listen there.
     await page.evaluate(() => {
-      window.seen = { play: null, playAt: 0, lessonAt: 0, cost: null, error: "", why: "", took: [], tools: [] };
+      window.seen = { play: null, playAt: 0, nextAt: 0, noNext: "", lessonAt: 0, cost: null, error: "", why: "", took: [], tools: [] };
       const t0 = Date.now(), before = window.dispatch;
       window.dispatch = (event, p) => {
-        if (event === "play" && !seen.play) { seen.play = p.play; seen.why = (p.refused || []).join("; ").slice(0, 900); seen.fromMap = !!p.from_map; seen.took = p.took || []; seen.playAt = Date.now() - t0; }
+        if (event === "play") {
+          seen.why = [seen.why, ...(p.refused || [])].filter(Boolean).join("; ").slice(0, 900); seen.fromMap = !!p.from_map; seen.took.push(...(p.took || []));
+          if (!seen.play) { seen.play = p.play; seen.first = p.part === 1; seen.playAt = Date.now() - t0; }
+          else { seen.play = { ...seen.play, beats: [...seen.play.beats, ...p.play.beats] }; seen.nextAt = Date.now() - t0; } // both parts as one game
+        }
         if (event === "error") seen.error = `${p.type || "Error"}: ${p.message || p.detail || "no reason given"}`.slice(0, 200); // after a game, this changes nothing else on the page
         if (event === "tool_result" && p.ok === false) seen.tools.push(`${p.tool}: ${p.error}`.slice(0, 400));
-        if (event === "no_play") { seen.why = (p.why || []).join("; ").slice(0, 900); seen.took = p.took || []; }
+        if (event === "no_play") { const why = (p.why || []).join("; ").slice(0, 900); if (p.part === 2) seen.noNext = why || "no reason given"; else seen.why = why; seen.took.push(...(p.took || [])); }
         if (p && p.cost) seen.cost = p.cost.session_usd;
         if (event === "artifact" && !seen.lessonAt) seen.lessonAt = Date.now() - t0;
         return before(event, p);
@@ -61,12 +66,13 @@ async function writtenFor(browser, topic, problems, goOn = false) {
     });
     await page.evaluate((t) => { document.getElementById("domain").value = t; startSession(); }, topic);
     const t0 = Date.now();
-    let seen = null;
+    let seen = null, tried = false;
     while (Date.now() - t0 < LESSON_MS) {
       seen = await page.evaluate(() => {
         const refused = /^error/.test(document.getElementById("status").textContent); // the request itself failed
         return { ...window.seen, over: !document.getElementById("start").disabled, error: window.seen.error || (refused ? document.querySelector("#feed .note-line.err")?.textContent.trim().slice(0, 200) || "no reason given" : "") };
       });
+      if (seen.first && !tried) { tried = true; await inOrder(page, topic, seen.play, problems); }
       if (seen.over || seen.error) break; // not at the first cost: that comes with the lesson, and its game can take another minute
       await page.waitForTimeout(1000);
     }
@@ -74,10 +80,28 @@ async function writtenFor(browser, topic, problems, goOn = false) {
     if (seen.error) problems.push(`the lesson failed: ${seen.error}`);
     else if (!seen.over) problems.push(`the lesson did not finish in ${LESSON_MS / 60_000} minutes`);
     else if (!seen.lessonAt) problems.push(`the turn ended without a lesson on the page: ${seen.tools.join("; ") || "no reason given"}`);
+    if (seen.first && !seen.error && !seen.nextAt) problems.push(`no new scenes after the explanation: ${seen.noNext || "no reason given"}`);
+    if (seen.nextAt && !(await page.locator("#feed .lesson section.play[data-part='2']").count())) problems.push("the new scenes are not on the page after the explanation");
     await page.screenshot({ path: `${OUT}/${topic}-lesson.png`, fullPage: true });
     if (goOn && seen.play && !seen.error) seen.after = await wentOn(page, topic, seen.play, problems);
     return seen;
   } finally { await page.context().close(); }
+}
+
+// The lesson's own order, as its learner meets it: the first scene, a wrong pick, "See why", the explanation.
+async function inOrder(page, topic, play, problems) {
+  const box = page.locator("#feed section.play[data-part='1']"), lesson = page.locator("#feed .lesson[data-step]");
+  try {
+    await page.waitForTimeout(2000);
+    await page.screenshot({ path: `${OUT}/${topic}-first-scene.png` });
+    await box.getByRole("button", { name: play.beats[0].options.find((o) => !o.right).text, exact: true }).click({ timeout: STEP_MS });
+    await box.locator(".play-next").waitFor({ timeout: STEP_MS });
+    if (await lesson.count()) problems.push("the explanation was on the page before the first scene was over");
+    await box.locator(".play-next").click(); // "See why"
+    await lesson.first().waitFor({ timeout: 120_000 }); // it may still be being written
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${OUT}/${topic}-explanation.png` });
+  } catch (e) { problems.push(`the first scene: ${e.message.split("\n")[0]}`); }
 }
 
 const IN_MY_WORDS = {
@@ -91,7 +115,7 @@ async function wentOn(page, topic, play, problems) {
   const first = play.beats[0], wrong = first.options.find((o) => !o.right), said = [];
   await page.evaluate(() => { const before = window.dispatch; window.turn = null; window.dispatch = (event, p) => {
     if (event === "teacher_turn") turn.said.push(p.text);
-    if (event === "play") turn.play = p.play;
+    if (event === "play") turn.play = turn.play ? { ...turn.play, beats: [...turn.play.beats, ...p.play.beats] } : p.play;
     if (event === "artifact") turn.lesson = p.artifact;
     if (event === "turn_done" || event === "error") Object.assign(turn, { done: true, cost: p.cost?.session_usd ?? null, error: event === "error" ? p.message : "" });
     return before(event, p);
@@ -105,9 +129,6 @@ async function wentOn(page, topic, play, problems) {
     return turn;
   };
   try {
-    const box = page.locator("#feed section.play");
-    await box.getByRole("button", { name: wrong.text, exact: true }).click({ timeout: STEP_MS });
-    await box.locator(".play-next").waitFor({ timeout: STEP_MS });
     said.push(`PICKED, wrong: ${wrong.text}`);
     await answer(false, "I picked wrong in the first scene of the game. What did I miss?");
     const asked = await answer(true, "");
@@ -202,14 +223,14 @@ await Promise.all(topics.map(async (topic, i) => {
       await Promise.all(SIZES.map((size) => playAt(browser, size, name, play, problems)));
     } else problems.push(`no game came with the lesson: ${seen.why || "no reason given"}`);
   } catch (e) { problems.push(e.message.split("\n")[0]); }
-  rows.push({ topic, play, why: seen.why || "", took: seen.took || [], after: seen.after ?? null, fromMap: !!seen.fromMap, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
+  rows.push({ topic, play, why: seen.why || "", took: seen.took || [], after: seen.after ?? null, fromMap: !!seen.fromMap, problems: [...new Set(problems)], game: seen.playAt ? seen.playAt / 1000 : null, next: seen.nextAt ? seen.nextAt / 1000 : null, lesson: seen.lessonAt ? seen.lessonAt / 1000 : null, cost: seen.cost ?? null });
 }));
 await browser.close();
 
 rows.sort((a, b) => topics.indexOf(a.topic) - topics.indexOf(b.topic));
 const or = (v, unit) => v === null ? "–" : unit === "$" ? `$${v.toFixed(4)}` : `${v.toFixed(0)} s`;
-const table = ["| Topic | Game | Stages | Game after | Lesson after | Cost, before the game's last steps | Problems |", "|---|---|---|---|---|---|---|",
-  ...rows.map((r) => `| ${r.topic} | ${r.play ? r.play.title : "none"} | ${r.play ? r.play.beats.map((b) => b.stage.kind).join(", ") : "–"} | ${or(r.game)} | ${or(r.lesson)} | ${or(r.cost, "$")} | ${r.problems.length} |`)].join("\n");
+const table = ["| Topic | Game | Stages | First scene after | Explanation ready after | New scenes after | Cost, before the game's last steps | Problems |", "|---|---|---|---|---|---|---|---|",
+  ...rows.map((r) => `| ${r.topic} | ${r.play ? r.play.title : "none"} | ${r.play ? r.play.beats.map((b) => b.stage.kind).join(", ") : "–"} | ${or(r.game)} | ${or(r.lesson)} | ${or(r.next)} | ${or(r.cost, "$")} | ${r.problems.length} |`)].join("\n");
 for (const r of rows) {
   if (r.play && !r.topic.startsWith("saved:")) console.log(`GAME ${r.topic} ${JSON.stringify(r.play)}`);
   if (r.play && r.fromMap) console.log(`NOTE ${r.topic}: planned with the course map`);

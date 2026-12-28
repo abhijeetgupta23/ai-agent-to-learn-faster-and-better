@@ -2,12 +2,13 @@
 
 import json
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from src.schemas import LearnerModel, Play
-from src.agent import autonomous
+from src.agent import autonomous, lesson_game
 from src.server.session_store import loads
 from src.tools import play_memory
 from test_answer_the_tutor_175 import _client, _env, _session, _teacher  # noqa: F401  (_env is autouse)
@@ -121,27 +122,22 @@ def test_picks_that_no_page_would_send_are_refused(monkeypatch, picks):
 def test_a_new_lesson_plans_from_the_last_game_and_forgets_it(monkeypatch):
     asked, during = [], []
 
-    def write(*a, last, **_):
+    def plan(about, notes, last, *_):
         asked.append(last)
+
+    def write(*a, **_):
+        while state["game"] is not None:  # it may start before the lesson does
+            time.sleep(0.01)
         during.append(state["game"])
         return GAME
-    monkeypatch.setattr(autonomous, "make_play", write)
+    monkeypatch.setattr(lesson_game.play_review, "make_plan", plan)
+    monkeypatch.setattr(lesson_game, "make_play", write)
     monkeypatch.setattr(autonomous, "generate_artifact", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no lesson")))
     state = {"learner": LEARNER, "graph": GRAPH, "game": saved((0, WRONG)), "steps_taught": 1}
     with pytest.raises(RuntimeError):
         autonomous._run_tool("teach", ARGS, state, lambda t, p: None)
-    assert "First pick (wrong)" in asked[0] and during == [None]
+    assert "First pick (wrong)" in asked[0] and set(during) <= {None}
     assert isinstance(LEARNER, LearnerModel)
-
-
-def test_the_game_shown_is_the_one_kept(monkeypatch):
-    monkeypatch.setattr(autonomous, "make_play", lambda *a, **_: GAME)
-    state, sent = {}, []
-    step = type("S", (), {"step_number": 3})()
-    finish = autonomous._start_play(step, None, None, None, state, lambda t, p: sent.append(t))
-    finish(5)
-    assert sent == ["play"] and state["game"] == play_memory.kept(GAME, 3)
-    assert json.loads(json.dumps(state["game"])) == state["game"]  # it can be saved
 
 
 def test_only_the_planner_reads_about_the_last_game(monkeypatch, make):  # noqa: F811
@@ -162,7 +158,7 @@ def test_every_pick_goes_along_with_the_next_answer():
     dispatch("play", {{ step_number: 1, play: {game} }});
     const none = gamePicks();
     const wait = async done => {{ for (let i = 0; i < 1500 && !done(); i++) await page.tick(); }};
-    const box = playing.box; box.isConnected = true;
+    const box = playing.games[0].box; box.isConnected = true;
     const options = () => [...box.querySelectorAll(".play-choices")[0].children];
     await wait(() => options().length);
     const text = options()[0].textContent;

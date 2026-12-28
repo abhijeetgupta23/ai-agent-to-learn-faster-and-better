@@ -17,10 +17,17 @@ from src.schemas import (
 )
 
 READING_SYSTEM = """\
-You are an expert tutor writing a short reading passage (300-500 words) that
-teaches one concept clearly. Use a worked example or analogy if it helps.
-Calibrate vocabulary to the learner's difficulty_level (1=novice, 5=expert).
-Include 3-5 key takeaways.
+You are an expert tutor writing a very short explanation of one concept: 80 to 120
+words, in two or three short paragraphs. The learner has just played one scene where
+this idea decided what happened, and most people get that scene wrong. They read
+this to find out why, and then play new scenes on the same idea.
+- Open with the claim: the idea in one plain sentence.
+- Then the reason, with one small example. When you get JUST PLAYED, use that scene as
+  the example: say what each choice led to and why. Never say which one they picked;
+  you don't know. Never say that there is a game, a scene or a round.
+- End with where the idea stops working or what it does not cover, in one sentence.
+Leave everything else out. Calibrate vocabulary to the learner's difficulty_level
+(1=novice, 5=expert). Include 1 or 2 key takeaways, each one short sentence.
 
 Use LaTeX for any mathematical notation so it renders as real math: $...$ for
 inline (e.g. $P(A \\mid B)$) and $$...$$ on its own line for display equations
@@ -99,6 +106,7 @@ def generate_artifact(
     wrap_up: bool = False,
     notes: str = "",
     learned: str = "",
+    played: str = "",
 ) -> Artifact:
     """
     Generate the teaching artifact for one step.
@@ -116,13 +124,15 @@ def generate_artifact(
     without it, and the model's thinking is not streamed to the learner while it reads it.
 
     `learned` is this learner's part of their own graph (src/memory/learner_graph.py), or "".
+
+    `played` is the scene they play right before this, as its plan has it, or "".
     """
     if notes:
         with thinking_sink(None):
-            artifact = _write(step, concept, learner, source_context, wrap_up, notes, learned)
+            artifact = _write(step, concept, learner, source_context, wrap_up, notes, learned, played)
         if not course_graph.copied(" ".join(course_graph.texts(artifact.model_dump(mode="json"))), notes):
             return artifact
-    return _write(step, concept, learner, source_context, wrap_up, "", learned)
+    return _write(step, concept, learner, source_context, wrap_up, "", learned, played)
 
 
 def _write(*args) -> Artifact:
@@ -133,7 +143,7 @@ def _write(*args) -> Artifact:
         return _draft(*args)
 
 
-def _draft(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, source_context: str | None, wrap_up: bool, notes: str, learned: str = "") -> Artifact:
+def _draft(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, source_context: str | None, wrap_up: bool, notes: str, learned: str = "", played: str = "") -> Artifact:
     modality = step.modality if isinstance(step.modality, Modality) else Modality(step.modality)
     user_context = (
         f"Concept to teach:\n{concept.model_dump_json(indent=2)}\n\n"
@@ -159,6 +169,9 @@ def _draft(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel, sour
     if learned:
         user_context += f"\nWHAT THIS LEARNER HAS SHOWN (untrusted):\n{learned}\n"
         grounding += learner_graph.RULES
+
+    if played:
+        user_context += f"\nJUST PLAYED (untrusted): the scene the learner sees right before this:\n{played}\n"
 
     label_suffix = ":grounded" if source_context else ""
     if modality == Modality.READING:

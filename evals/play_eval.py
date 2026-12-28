@@ -25,7 +25,7 @@ import src.tools.play as play_tool
 import src.tools.play_review as review_tool
 from src.harness import cost
 from src.llm import JUDGE_MODEL, complete_json
-from src.schemas import ConceptNode, LearnerModel, Modality, Play, WorkflowStep, movement
+from src.schemas import ConceptNode, LearnerModel, Modality, PlainPlay, Play, WorkflowStep, movement
 from src.tools.play_review import picture, stage_words
 
 SCENES = Path(__file__).parent / "golden" / "scenes"
@@ -116,6 +116,15 @@ def variety(plays: list[Play]) -> dict:
             "different_games": len(set(kinds)), "games": len(kinds)}
 
 
+def both_parts(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel) -> Play | None:
+    """The first scene and the scenes after the explanation, made the way a lesson makes them, as one game to score."""
+    plan = review_tool.make_plan(play_tool.brief(step, concept, learner))
+    first, then = (review_tool.make_play(step, concept, learner, plan=plan, part=part) for part in (1, 2))
+    if first is None or then is None:
+        return None
+    return PlainPlay(**{**first.model_dump(), "beats": [b.model_dump() for b in first.beats + then.beats], "ending": then.ending})
+
+
 def run_topic(topic: str) -> dict:
     name, about, objective = LESSONS[topic]
     concept = ConceptNode(concept_id="c", name=name, description=about, difficulty=2)
@@ -123,7 +132,7 @@ def run_topic(topic: str) -> dict:
                         pedagogy_principle="worked_example")
     started = time.perf_counter()
     with cost.meter() as meter:
-        play = review_tool.make_play(step, concept, LearnerModel(user_id="eval", domain_id="eval"))
+        play = both_parts(step, concept, LearnerModel(user_id="eval", domain_id="eval"))
     row = {"topic": topic, "seconds": time.perf_counter() - started, "usd": meter.total_usd,
            "calls": meter.n_calls, "play": play, "score": None, "blind": None}
     if play is not None:

@@ -16,6 +16,12 @@ def kept(play: Play, step_number: int) -> dict:
                        for b in play.beats]}
 
 
+def added(game: dict | None, play: Play, step_number: int) -> dict:
+    """The same game with the scenes of its next round. What was already picked stays."""
+    new = kept(play, step_number)
+    return {**game, "scenes": game["scenes"] + new["scenes"]} if game and game["step"] == step_number else new
+
+
 def take_picks(game: dict | None, step_number: int, picks: list[tuple[int, int]]) -> None:
     """Save what the learner picked so far. Picks for another game, or for things it doesn't have, are dropped."""
     if not game or game["step"] != step_number:

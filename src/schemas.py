@@ -1404,6 +1404,26 @@ class PlainPlay(Play):
     may_repeat: ClassVar[bool] = True
 
 
+class FirstTry(Play):
+    """The one scene a learner plays before anything is explained (#321)."""
+
+    beats: list[PlayBeat] = Field(min_length=1, max_length=1)
+
+
+class PlainFirstTry(FirstTry):
+    may_repeat: ClassVar[bool] = True
+
+
+class NextRound(Play):
+    """New scenes on the same idea, played after the explanation (#321)."""
+
+    beats: list[PlayBeat] = Field(min_length=1, max_length=2)
+
+
+class PlainNextRound(NextRound):
+    may_repeat: ClassVar[bool] = True
+
+
 class TeacherTurn(_Strict):
     feedback: str
     action: TeacherAction

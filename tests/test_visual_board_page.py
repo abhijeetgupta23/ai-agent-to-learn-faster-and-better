@@ -817,7 +817,8 @@ def _event_branch(name):
 
 def test_status_reads_your_turn_after_artifact_and_session_ready():
     for ev in ("artifact", "session_ready"):
-        assert re.search(r'setStatus\(\s*"Your turn"\s*\)', _event_branch(ev)), ev
+        shown = _event_branch(ev) + (_fn_body("showLesson") if ev == "artifact" else "")  # it may wait for the first scene (#321)
+        assert re.search(r'setStatus\(\s*"Your turn"\s*\)', shown), ev
     assert "Writing your lesson" not in _event_branch("artifact")
 
 

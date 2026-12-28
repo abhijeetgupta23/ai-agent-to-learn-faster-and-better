@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src import llm
-from src.agent import autonomous, lab_tutor
+from src.agent import autonomous, lab_tutor, lesson_game
 from src.harness import cost, timing
 from src.harness import events as real_events
 from src.harness import tracing as tracing_module
@@ -76,8 +76,9 @@ def test_a_robot_tutor_that_fails_is_the_teachers_failure_not_the_pages(admin, m
 # ---- lessons without a game --------------------------------------------------------
 
 def lesson(monkeypatch, game, *, broken=False):
-    monkeypatch.setattr(autonomous, "make_play", game)
-    monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(lesson_game, "make_play", game)
+    monkeypatch.setattr(lesson_game.play_review, "make_plan", lambda *a: None)
+    monkeypatch.setattr(lesson_game, "PLAY_WAIT_SECONDS", 0.2)
     monkeypatch.setattr("src.tools.charts.chart_data_url", lambda *a, **k: None)
 
     def write(*a, **k):
@@ -87,6 +88,7 @@ def lesson(monkeypatch, game, *, broken=False):
 
     monkeypatch.setattr(autonomous, "generate_artifact", write)
     _fake_lesson_models(monkeypatch)
+    monkeypatch.setattr(autonomous, "LessonGame", lesson_game.LessonGame)  # the real one again
     usage = SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0)
     replies = [
         SimpleNamespace(stop_reason="tool_use", usage=usage, content=[ToolUseBlock(

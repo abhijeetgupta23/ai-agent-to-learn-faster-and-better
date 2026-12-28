@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 import src.agent.autonomous as autonomous
 from src import llm, schemas
+from src.agent import lesson_game
 from src.harness import cost
 from src.harness.retry import ExternalCallError
 from src.schemas import (
@@ -446,6 +447,7 @@ def test_the_reason_for_a_missing_scene_is_logged(monkeypatch, caplog):
 @pytest.fixture
 def teach(monkeypatch):
     def go(play_wait=0.0, lesson_wait=0.0, play=ML, lesson_error=None, write=None):
+        """Teach one lesson. These tests follow the game's first part; tests/test_play_first_321.py has both."""
         def slow(*a, **kw):
             with a[-1].step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE):
                 time.sleep(play_wait)
@@ -459,11 +461,12 @@ def teach(monkeypatch):
             if lesson_error:
                 raise lesson_error
             return ReadingArtifact(title="T", body="B", key_takeaways=[])
-        monkeypatch.setattr(autonomous, "make_play", write or slow)
+        monkeypatch.setattr(lesson_game, "make_play", lambda *a, part, **kw: (write or slow)(*a, **kw) if part == 1 else None)
+        monkeypatch.setattr(lesson_game.play_review, "make_plan", lambda *a: None)
         monkeypatch.setattr(autonomous, "generate_artifact", lesson)
         monkeypatch.setattr("src.tools.charts.chart_data_url", lambda *a, **k: None)
         events, state = [], {"learner": LEARNER, "graph": GRAPH}
-        autonomous._run_tool("teach", ARGS, state, lambda t, p: events.append((t, p)))
+        autonomous._run_tool("teach", ARGS, state, lambda t, p: p.get("part") == 2 or events.append((t, p)))
         return events
     return go
 
@@ -471,7 +474,7 @@ def teach(monkeypatch):
 def test_the_game_is_sent_first_when_it_is_ready_first(teach):
     events = teach(lesson_wait=0.3)
     assert [t for t, _ in events] == ["play", "artifact"]
-    assert events[0][1] == {"step_number": 1, "play": Play.model_validate(ML).model_dump(mode="json"), "took": ["step 0-0"]}
+    assert events[0][1] == {"step_number": 1, "part": 1, "first_scene": 0, "play": Play.model_validate(ML).model_dump(mode="json"), "took": ["step 0-0"]}
 
 
 def test_a_slow_game_never_holds_the_lesson_back(teach):
@@ -479,18 +482,18 @@ def test_a_slow_game_never_holds_the_lesson_back(teach):
 
 
 def test_a_game_that_never_comes_does_not_hold_the_turn_open(teach, monkeypatch):
-    monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(lesson_game, "PLAY_WAIT_SECONDS", 0.05)
     assert [t for t, _ in teach(play_wait=0.5)] == ["artifact", "no_play"]
 
 
 def test_no_game_means_a_lesson_without_one_and_a_reason_why(teach):
     events = teach(play=None, lesson_wait=0.1)
     assert [t for t, _ in events] == ["no_play", "artifact"]
-    assert events[0][1] == {"step_number": 1, "why": ["refused: too long"], "took": ["step 0-0"]}
+    assert events[0][1] == {"step_number": 1, "part": 1, "why": ["refused: too long"], "took": ["step 0-0"]}
 
 
 def test_a_late_game_says_it_was_late(teach, monkeypatch):
-    monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(lesson_game, "PLAY_WAIT_SECONDS", 0.05)
     assert teach(play_wait=0.5)[-1][1]["why"] == ["not ready 0.05 s after the lesson"]
 
 
@@ -506,7 +509,7 @@ def test_a_failed_lesson_still_reports_its_own_error(teach):
 
 
 def test_a_game_that_outlives_its_turn_is_charged_to_the_session_and_given_up(teach, monkeypatch):
-    monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(lesson_game, "PLAY_WAIT_SECONDS", 0.05)
     worst = cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)
     with cost.meter() as meter:
         events = teach(play_wait=0.4)
@@ -548,7 +551,7 @@ def _still_reviewing(ready):
 
 def test_a_finished_game_is_shown_when_its_review_takes_too_long(teach, monkeypatch):
     """Twelfth live run, #266: two of four topics lost their game to the clock."""
-    monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.1)
+    monkeypatch.setattr(lesson_game, "PLAY_WAIT_SECONDS", 0.1)
     events = teach(write=_still_reviewing(Play.model_validate(ML)))
     time.sleep(0.8)  # the reviewed one comes too late and is not sent as well
     assert [t for t, _ in events] == ["artifact", "play"]
@@ -556,7 +559,7 @@ def test_a_finished_game_is_shown_when_its_review_takes_too_long(teach, monkeypa
 
 
 def test_a_game_that_is_not_ready_or_was_called_false_is_not_shown_late(teach, monkeypatch):
-    monkeypatch.setattr(autonomous, "PLAY_WAIT_SECONDS", 0.1)
+    monkeypatch.setattr(lesson_game, "PLAY_WAIT_SECONDS", 0.1)
     events = teach(write=_still_reviewing(None))
     assert [t for t, _ in events] == ["artifact", "no_play"] and "not ready" in events[1][1]["why"][-1]
 
@@ -653,7 +656,8 @@ def test_the_page_plays_the_event_and_loads_the_files_in_order():
 # ---- the eval ----
 def test_the_eval_reports_a_dropped_game_instead_of_a_score(monkeypatch):
     from evals import play_eval
-    monkeypatch.setattr(play_review, "make_play", lambda *a: None)
+    monkeypatch.setattr(play_review, "make_play", lambda *a, **kw: None)
+    monkeypatch.setattr(play_review, "make_plan", lambda *a: None)
     row = play_eval.run_topic("attention")
     assert row["score"] is None
     assert "| attention | dropped |" in play_eval.table([row])

@@ -334,6 +334,8 @@ def _fake_lesson_models(monkeypatch):
     under = SimpleNamespace(messages=SimpleNamespace(stream=lambda **kw: _Stream(asked)))
     monkeypatch.setattr(llm, "get_client", lambda: under)
     monkeypatch.setattr(app_mod, "extract_learning_graph", lambda *a, **k: GRAPH)
+    # This turn teaches nothing, so its early game is given up. Its threads would still add calls while the test counts.
+    monkeypatch.setattr(autonomous_mod, "LessonGame", lambda *a: SimpleNamespace(abandon=lambda: None))
 
 
 def test_building_a_lesson_traces_each_model_call_and_tool_call_in_both(traces, monkeypatch):

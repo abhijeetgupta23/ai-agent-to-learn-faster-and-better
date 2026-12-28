@@ -36,7 +36,7 @@ from src.schemas import (
 
 log = logging.getLogger(__name__)
 
-WRITERS = 4  # drafts at once: with 2, about one lesson in four had no game (#301)
+WRITERS = 3  # drafts at once of each part. A part is a third to two thirds of a game, so fewer are refused than of a whole one (#301, #321)
 REVIEW_TOKENS = 8000  # its thinking counts toward this
 REVIEW_EFFORT = "low"  # the learner is waiting: it compares pictures with words, it solves nothing
 # The most a review can cost, a call and its repair.
@@ -50,7 +50,11 @@ learner is the main character: they decide something, and a simple moving pictur
 - real_thing: what the picture shows. The lesson's own thing, made simpler: its data, text, code, graph,
   sum, timeline or conversation. Not a stand-in such as a ball on a hill or a shop.
 - usual_mistake: what a sensible person who hasn't learned this yet would do.
-- beats: 2 or 3 scenes of one story, in order. Each starts from what the right choice before it changed.
+- beats: 2 or 3 scenes, in the order they are played.
+  Scene 1 is played BEFORE anything is explained. Most newcomers should get it wrong, because the usual mistake looks
+  sensible there. It is still fair: every fact is given, and only the idea is missing. Then the learner reads why.
+  Scenes 2 and 3 are played after that: the same idea in new situations, so that remembering scene 1's answer is not enough.
+  Each stands on its own, and the last is harder than the one before it.
   - question: what the learner must decide, with every fact and number needed to decide it.
   - stage: how it is shown. drawn: the thing itself, from simple shapes, when it can be put on paper (a text cut
     into pieces, a table, a graph, a sum). piles: things move between places. links: how strongly one thing
@@ -239,7 +243,7 @@ class _Either:
 
 
 def drafts(stop: threading.Event, why: list[str], running: Running, step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
-                source_context: str | None, seen: tuple[str, ...], plan: PlayPlan | None) -> Iterator[Play]:
+                source_context: str | None, seen: tuple[str, ...], plan: PlayPlan | None, part: int | None = None) -> Iterator[Play]:
     """Several writers on the same game at once: each good draft as it is done. After the first, nobody starts a new try,
     but a draft already being written is still handed over, for when the first one turns out to be false.
 
@@ -253,7 +257,7 @@ def drafts(stop: threading.Event, why: list[str], running: Running, step: Workfl
         play = None
         try:
             with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "draft"):
-                play = play_tool.write_play(step, concept, learner, source_context, seen, _Either(stop, won), reasons, plan)
+                play = play_tool.write_play(step, concept, learner, source_context, seen, _Either(stop, won), reasons, plan, part)
         finally:
             done.put((play, reasons))
 
@@ -324,15 +328,32 @@ def _instead(about: str, play: Play, problems: list[PlayProblem], others: Iterat
     return None, f"reviewed, not fixed ({'; '.join(reasons)})"
 
 
+def make_plan(about: str, notes: str = "", last: str = "", stop: threading.Event | None = None, running: Running | None = None) -> PlayPlan | None:
+    """The plan for a lesson's game, or None. One that repeats the private notes is made again without them."""
+    running = running or Running()
+    with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "plan"):
+        plan = plan_play(about, notes, last)
+    if plan is not None and copies(plan, notes) and not (stop and stop.is_set()):
+        log.warning("a game's plan repeated the course map: planned again without it")
+        with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "plan again"):
+            plan = plan_play(about, last=last)
+    return plan
+
+
+_NOT_PLANNED = object()
+
+
 def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
               source_context: str | None = None, seen: tuple[str, ...] = (),
               stop: threading.Event | None = None, why: list[str] | None = None,
-              running: Running | None = None, notes: str = "", last: str = "") -> Play | None:
+              running: Running | None = None, notes: str = "", last: str = "",
+              plan=_NOT_PLANNED, part: int | None = None) -> Play | None:
     """The game for this lesson, planned and reviewed, or None. No new step starts once `stop` is set.
 
     `notes` is the private course map's part for this topic, or "". Only the planner reads it, and a plan that
     repeats it is made again without it, so its words can't travel on to the writer, the page or a log.
     `last` is the learner's last game and what they picked in it, or "". Only the planner reads that too.
+    With `plan` (None: planning failed) nothing is planned here. `part` is one part of the game (play.PARTS), or the whole.
 
     A plan or a review that can't be made never costs the lesson its game. A picture that would teach
     something false does, if it can't be put right and no other finished draft is free of that. `running` holds the paid steps still open
@@ -342,13 +363,10 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
     if stop.is_set():
         return None
     about = play_tool.brief(step, concept, learner, source_context)
-    with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "plan"):
-        plan = plan_play(about, notes, last)
-    if plan is not None and copies(plan, notes) and not stop.is_set():
-        log.warning("a game's plan repeated the course map: planned again without it")
-        with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "plan again"):
-            plan = plan_play(about, last=last)
-    others = drafts(stop, why, running, step, concept, learner, source_context, seen, plan)
+    if plan is _NOT_PLANNED:
+        plan = make_plan(about, notes, last, stop, running)
+    about += play_tool.PARTS[part][0]
+    others = drafts(stop, why, running, step, concept, learner, source_context, seen, plan, part)
     play = next(others, None)
     if play is None or stop.is_set():
         return play

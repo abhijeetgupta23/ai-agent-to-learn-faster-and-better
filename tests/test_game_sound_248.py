@@ -136,7 +136,7 @@ def test_a_lesson_that_arrives_mid_game_waits_and_the_button_always_reads_it(mid
     globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
     spokenText = () => "the lesson"; currentFormat = "listen";
     const box = document.createElement("section"); box.isConnected = true; box.dataset.step = 1;
-    playing = { box, busy: BUSY, stage: { stop() {}, quiet: () => quiet++, lessonReady: f => { open = f; } } };
+    playing = { step: 1, games: [{ box, stage: { stop() {}, quiet: () => quiet++, lessonReady: f => { open = f; } } }], busy: BUSY };
     renderLesson({ type: "reading", title: "T", body: "B", key_takeaways: [] }, { step_number: 1 });
     const arrived = [...heard];
     open();
