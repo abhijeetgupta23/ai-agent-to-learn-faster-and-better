@@ -54,7 +54,8 @@ class LessonGame:
         self._ground, self._plan, self.source, self.notes = (graph, store), None, None, ""
         self._kept = self._kept_from_map = False
         self._last, self._seen = play_memory.told(state.get("game")), tuple(state.get("play_stages", ()))
-        self._new = not self._last and first_meeting(concept.concept_id, state)  # nothing about them to write a first scene from
+        # Nothing known about them, so nothing of them in a first scene: what they mastered would be in the material it is written from.
+        self._new = not (self._last or state.get("current_step") or learner.mastered_concepts or learner.struggling_concepts or learner.session_history)
         self._go(self._begin)
 
     @staticmethod

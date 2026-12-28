@@ -1,4 +1,4 @@
-"""First scenes that passed every check, kept for the next learner who is new to the same idea (#325).
+"""First scenes that passed every check, kept for the next new learner who starts with the same idea (#325).
 
 A new learner waits for the first scene, and nothing in it is about them: it is written from the topic's own material, the
 idea and the level. So the first good one is used again, and only the later scenes are written fresh. The key holds the

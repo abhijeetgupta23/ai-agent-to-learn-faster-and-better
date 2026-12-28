@@ -71,12 +71,19 @@ def test_a_kept_scene_does_not_wait_for_the_material_or_the_map(lessons, monkeyp
 
 @pytest.mark.parametrize("state", [
     {"learner": LEARNER.model_copy(update={"struggling_concepts": [CONCEPT.concept_id]})},
+    {"learner": LEARNER.model_copy(update={"mastered_concepts": ["another"]})},  # it would be in the material the scene is written from
     {"game": {"step": 0, "title": "t", "role": "r", "picks": [], "scenes": []}},
-], ids=["met the idea before", "just played a game"])
+], ids=["met the idea before", "mastered something else", "just played a game"])
 def test_someone_we_know_something_about_gets_their_own_scene(lessons, state):
     lessons.lesson()
     got = lessons.lesson(**state)
     assert 1 in lessons.written and "kept" not in got[("play", 1)]
+
+
+def test_a_scene_written_for_someone_we_know_is_not_kept(lessons):
+    lessons.lesson(learner=LEARNER.model_copy(update={"mastered_concepts": ["another"]}))
+    lessons.lesson()
+    assert 1 in lessons.written
 
 
 def test_a_scene_with_something_found_is_shown_and_not_kept(lessons):
