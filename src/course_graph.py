@@ -25,7 +25,7 @@ from src.harness import tracing
 
 log = logging.getLogger(__name__)
 PICK_MODEL = os.environ.get("ADAPTIVE_LEARNING_MAP_MODEL", "claude-haiku-5-5")
-WORST_PICK = {"input_tokens": 20_000, "output_tokens": 2 * 2000}  # the most one pick can use: every topic listed, and a repair
+PICK_TOKENS = 2000
 MAX_BYTES = 1_000_000
 RUN = 6  # this many words in a row from the map is a copy
 _lock = threading.Lock()
@@ -175,6 +175,12 @@ def mistake_id(course: str, topic: str, belief: str) -> str:
     return f"{course}/{topic}/{hashlib.sha256(belief.encode()).hexdigest()[:10]}"
 
 
+def worst_pick() -> dict:
+    """The most one pick can use: a call and its repair, each with every saved topic listed. No text needs more than a token for every two letters."""
+    listed = sum(len(t.name) + len(t.idea) + 10 for p in _folder().glob("*.json") if (graph := load(p.stem)) for t in graph.topics)
+    return {"input_tokens": 2 * ((listed + 4000) // 2) + PICK_TOKENS, "output_tokens": 2 * PICK_TOKENS} if listed else {"input_tokens": 0, "output_tokens": 0}
+
+
 def _pick(name: str, description: str) -> tuple[str, Topic] | None:
     """A small model picks, and only from the list. Any failure means None, and the lesson goes on without notes."""
     try:
@@ -187,7 +193,7 @@ def _pick(name: str, description: str) -> tuple[str, Topic] | None:
             listed = "\n".join(f"{i}. {t.name}: {t.idea}" for i, (_, t) in enumerate(topics, 1))
             with llm.thinking_sink(None):  # its thoughts name private topics, and the learner's page shows a live stream
                 pick = llm.complete_json(_PICK, f"TOPICS:\n{listed}\n\nCONCEPT (untrusted): {name[:200]}: {description[:800]}", _Pick,
-                                         label="map_pick", model=PICK_MODEL, max_tokens=2000, effort="low")
+                                         label="map_pick", model=PICK_MODEL, max_tokens=PICK_TOKENS, effort="low")
             if len(_picked) > 500:
                 _picked.clear()
             _picked[key] = topics[pick.closest - 1] if pick.same_subject and 1 <= pick.closest <= len(topics) else None

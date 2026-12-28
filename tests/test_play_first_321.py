@@ -156,12 +156,14 @@ def test_a_game_for_another_idea_is_never_shown_and_is_paid_for(world, monkeypat
 def test_a_topic_still_being_looked_up_is_paid_for_too(world, monkeypatch):
     go, asked = threading.Event(), threading.Event()
     monkeypatch.setattr(lesson_game.course_graph, "for_concept", lambda *a: asked.set() or go.wait(5) and "")
+    most = {"input_tokens": 90_000, "output_tokens": 4000}
+    monkeypatch.setattr(lesson_game.course_graph, "worst_pick", lambda: most)
     gap(monkeypatch, ARGS["concept_id"])
     with cost.meter() as meter:
         world.run("diagnose", {})
         assert asked.wait(5)
         autonomous._drop_early()
-        assert meter.total_usd == pytest.approx(cost.usd_for(lesson_game.course_graph.WORST_PICK, lesson_game.course_graph.PICK_MODEL))
+        assert meter.total_usd == pytest.approx(cost.usd_for(most, lesson_game.course_graph.PICK_MODEL))
     go.set()
 
 
