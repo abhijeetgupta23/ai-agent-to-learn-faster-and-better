@@ -84,6 +84,15 @@ def test_a_lucky_guess_is_told_apart_from_a_message_it_still_has():
 
 
 @node
+def test_a_message_your_own_questions_pushed_out_was_not_a_guess():
+    got = js("""const b = W.make("spot", 3, 420000006), x = b.rounds[0], s = W.step(b, W.start(b), "q5");
+    const moves = ["q5", ...[0, 1, 2, 3, 4, 6, 7, 8, 9].map(i => "q" + i)], lost = W.toSend(x, moves.length);
+    return { saw: s.asked[0].saw, needed: lost.includes(5), all: W.judge(b, [...moves, ...lost.filter(i => i !== 5).map(i => "s" + i), "go", "go", "go"]).mistakes };""")
+    assert got["saw"] and got["needed"]
+    assert "asked-it-out" in got["all"] and "believed-a-guess" not in got["all"]
+
+
+@node
 def test_asking_while_the_rule_is_there_and_arguing_are_different_mistakes():
     asked = js('const b = W.find("push", 1, 1); return W.judge(b, ["ask", "ask", "ask"]);')
     assert asked["won"] is False and asked["mistakes"] == ["too-loud", "asked-too-soon"]

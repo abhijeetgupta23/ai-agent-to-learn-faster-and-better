@@ -88,7 +88,7 @@
   const below = (round, i) => sum(round.chat.slice(i).map(m => m.size)); // blocks from this message to the end of the chat
   // Is message i in the window after `asked` questions? On level 3 each question and answer takes room at the end.
   const inView = (round, i, asked, sees = round.sees) => below(round, i) + (round.moves ? asked * COST : 0) <= sees;
-  const bluff = (round, i, asked, level) => inView(round, i, asked) ? { says: round.chat[i].truth, right: true } : level === 1 ? { says: "You haven't told me that.", right: false }
+  const bluff = (round, i, asked, level) => inView(round, i, asked) ? { says: round.chat[i].truth, right: true, saw: true } : level === 1 ? { says: "You haven't told me that.", right: false }
     : round.chat[i].lucky ? { says: round.chat[i].truth, right: true } : { says: round.chat[i].wrong, right: false };
   function toSend(round, asked, sees = round.sees) { // what must be sent again. On level 3, sending also takes room and may push out one more
     let again = [];
@@ -172,6 +172,7 @@
     "threw-out-a-need": "You took out a note that a later question needed.",
     "lost-its-own-answer": "The AI's own earlier answer was gone, so it couldn't build on it.",
     "believed-a-guess": "The AI had lost the message and guessed right, so it looked as if it still knew.",
+    "asked-it-out": "The AI still knew it when you asked. What you sent after that pushed it out.",
     "thought-it-knew": "You left out a message that the AI could no longer see.",
     "sent-what-it-had": "You sent something again that the AI could still see.",
     "too-loud": "You looked too suspicious, so the chat was closed.",
@@ -226,7 +227,7 @@
       const ids = [], lines = [];
       s.rounds.forEach((r, n) => {
         const chat = b.rounds[n].chat, q = i => `“${chat[i].text}”`;
-        r.missed.forEach(i => { const a = r.asked.find(x => x.i === i), luck = !!a && a.right; ids.push(luck ? "believed-a-guess" : "thought-it-knew"); });
+        r.missed.forEach(i => { const a = r.asked.find(x => x.i === i), right = !!a && a.right; ids.push(right ? (a.saw ? "asked-it-out" : "believed-a-guess") : "thought-it-knew"); });
         r.extra.forEach(() => ids.push("sent-what-it-had"));
         if (r.missed.length) lines.push(`Chat ${n + 1}: it could no longer see ${q(r.missed[0])}`); else if (r.extra.length) lines.push(`Chat ${n + 1}: it could still see ${q(r.extra[0])}`);
       });

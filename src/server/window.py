@@ -23,6 +23,7 @@ WHY = {  # the same words as WHY in docs/visual/window-engine.js; a test compare
     "threw-out-a-need": "You took out a note that a later question needed.",
     "lost-its-own-answer": "The AI's own earlier answer was gone, so it couldn't build on it.",
     "believed-a-guess": "The AI had lost the message and guessed right, so it looked as if it still knew.",
+    "asked-it-out": "The AI still knew it when you asked. What you sent after that pushed it out.",
     "thought-it-knew": "You left out a message that the AI could no longer see.",
     "sent-what-it-had": "You sent something again that the AI could still see.",
     "too-loud": "You looked too suspicious, so the chat was closed.",
