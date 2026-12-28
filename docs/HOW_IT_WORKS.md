@@ -58,6 +58,8 @@ diagnose ──> the idea is known ──> plan the game ──┬──> scene 
 | Scene 1 is told to the page before the new scenes | `LessonGame._write` |
 | The explanation stays back until scene 1 was played; no scene 1, an error or the end of the turn lets it out | `holdLesson`, `releaseLesson` (`docs/visual/index.html`) |
 | An idea met for the first time gets a short reading, 80 to 120 words, about that scene | `_first_meeting`, `READING_SYSTEM` |
+| A first scene its review found nothing wrong with is kept, and is the next new learner's first scene at once. Same material, idea, level, rules and course map, or it is written fresh | `src/tools/kept_scenes.py` |
+| A review of a first scene gets 25 seconds, and only a false picture is put right | `play_review.make_play` |
 | Both parts count as one game for the tutor and for the next game | `play_memory.added` |
 
 The LLM never touches difficulty clamping or learner-model bookkeeping — those

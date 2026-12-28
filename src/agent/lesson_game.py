@@ -18,7 +18,7 @@ from src.graph.retriever import ground_context
 from src.harness import cost, events
 from src.llm import _thinking_sink
 from src.schemas import ConceptNode, LearnerModel, Modality, PlayPlan, WorkflowStep, movement
-from src.tools import make_play, play_memory, play_review
+from src.tools import kept_scenes, make_play, play_memory, play_review
 from src.tools import play as play_tool
 
 log = logging.getLogger(__name__)
@@ -27,6 +27,12 @@ FIRST, NEXT = 1, 2  # the parts (src/tools/play.py PARTS)
 # Once the explanation is out, how long the turn stays open for a part that isn't ready. The learner is playing meanwhile.
 PLAY_WAIT_SECONDS = 60
 PLAN_WAIT_SECONDS = 25  # the explanation is about the first scene, so it waits this long for the plan
+
+
+def first_meeting(concept_id: str, state: dict) -> bool:
+    learner, last = state["learner"], state.get("current_step")
+    met = {*learner.mastered_concepts, *learner.struggling_concepts, *(t.concept_id for t in learner.session_history)}
+    return concept_id not in met and not (last is not None and last.concept_id == concept_id)
 
 
 class _Part:
@@ -46,7 +52,9 @@ class LessonGame:
         self._stop, self._claimed, self._planned = threading.Event(), threading.Event(), threading.Event()
         self._parts, self._planning = [_Part(FIRST), _Part(NEXT)], play_review.Running()
         self._ground, self._plan, self.source, self.notes = (graph, store), None, None, ""
+        self._kept = self._kept_from_map = False
         self._last, self._seen = play_memory.told(state.get("game")), tuple(state.get("play_stages", ()))
+        self._new = not self._last and first_meeting(concept.concept_id, state)  # nothing about them to write a first scene from
         self._go(self._begin)
 
     @staticmethod
@@ -59,18 +67,22 @@ class LessonGame:
         _thinking_sink.set(None)  # its reasoning would mix with the lesson's in the learner's stream, private notes included
         step = WorkflowStep(step_number=1, concept_id=self.concept.concept_id, modality=Modality.READING, pedagogy_principle="desirable_difficulty",
                             objective=f"Understand {self.concept.name} well enough to decide with it in a new situation")
+        graph, store = self._ground
+        kept = kept_scenes.find(graph.source_hash, self.concept, self.learner.difficulty_level) if self._new else None
+        if kept:  # it passed its review for an earlier learner: this one doesn't wait
+            self._plan, self._kept, self._kept_from_map = kept.plan, True, kept.from_map
+            self._parts[0].thread = self._go(self._hand_over, self._parts[0], kept.play)
         try:
-            graph, store = self._ground
             self.source = ground_context(self.concept, graph, store, learner=self.learner)
             with self._planning.step(course_graph.PICK_MODEL, course_graph.worst_pick(), "topic"):
                 self.notes = course_graph.for_concept(self.concept.name, self.concept.description)  # private: for prompts only
-            if not self._stop.is_set():
+            if not kept and not self._stop.is_set():
                 about = play_tool.brief(step, self.concept, self.learner, self.source)
                 self._plan = play_review.make_plan(about, self.notes, self._last, self._stop, self._planning)
         except Exception as e:  # a game can still be written without a plan, and a lesson without a game
             log.warning("a game's plan failed: %s: %s", type(e).__name__, str(e)[-300:])
         finally:
-            for part in self._parts:
+            for part in self._parts[1 if kept else 0:]:
                 part.thread = self._go(self._write, step, part)
             self._planned.set()
 
@@ -83,6 +95,11 @@ class LessonGame:
         except Exception as e:
             log.warning("a part of a game failed: %s: %s", type(e).__name__, str(e)[-300:])
             part.why.append(f"failed: {type(e).__name__}")
+        if part.number == FIRST and self._new and part.running.clean and self._plan and not play_review.copies(play, self.notes):
+            kept_scenes.keep(self._ground[0].source_hash, self.concept, self.learner.difficulty_level, self._plan, play, bool(self.notes))
+        self._hand_over(part, play)
+
+    def _hand_over(self, part: _Part, play) -> None:
         while not self._claimed.wait(0.2):
             if self._stop.is_set():
                 return
@@ -110,7 +127,7 @@ class LessonGame:
             state["play_stages"] = sorted({*(state.get("play_stages", ()) if before else ()), *(movement(b) for b in play.beats)})  # the next game moves differently
             state["game"] = play_memory.added(game, play, number)  # for the tutor, and for the next game's plan
             self._emit("play", {"step_number": number, "part": part.number, "first_scene": before, "play": play.model_dump(mode="json"), "took": took,
-                                **({"refused": list(part.why)} if part.why else {}), **({"from_map": True} if self.notes else {})})
+                                **({"refused": list(part.why)} if part.why else {}), **({"from_map": True} if self.notes or self._kept_from_map else {}), **({"kept": True} if self._kept and part.number == FIRST else {})})
         finally:
             part.told.set()
 

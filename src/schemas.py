@@ -1414,6 +1414,14 @@ class PlainFirstTry(FirstTry):
     may_repeat: ClassVar[bool] = True
 
 
+class KeptScene(_Strict):
+    """A first scene that passed its review, with the plan the later scenes follow, for the next new learner (#325)."""
+
+    plan: PlayPlan
+    play: PlainFirstTry
+    from_map: bool = False
+
+
 class NextRound(Play):
     """New scenes on the same idea, played after the explanation (#321)."""
 

@@ -534,3 +534,9 @@ How to use it:
 - replaces: the street (D-076) on the home page; the street's own page still opens
 - affects: `docs/visual/window.html`, `docs/visual/window.js`, `docs/visual/window-engine.js`, `src/server/window.py`, `src/memory/plays.py`, `src/schemas.py`, `docs/visual/index.html`
 - why: In plain words: one idea, what an AI can see, gets three games in which the player does different things: choose what stays, find out what is gone, or push a rule out. What is on the screen is the AI's window itself, with no shop, street or characters. A game starts easy and the player raises the level. Code makes each board from a number and tries it first: it can be won, and doing nothing loses. The player plays, reads one reason, and plays again. A finished play is saved as its board number and its moves, with the mistakes, so it can be judged again and one game can be compared with another later. No model is asked, so a play is free.
+
+## D-079 · A checked first scene is used again for the next new learner
+- date: 2026-12-28 · status: active · source: live runs (first scene after 63, 69 and 199 seconds), story #325
+- replaces: nothing; extends D-077
+- affects: `src/tools/kept_scenes.py`, `src/tools/play_review.py`, `src/agent/lesson_game.py`, `src/schemas.py`
+- why: In plain words: a new learner waited one to three minutes for a scene that says nothing about them. It is written from the topic, the idea and the level only, so a good one can be used again. Only a scene whose review found nothing wrong is kept. The later scenes are still written fresh, and anyone we know something about gets their own first scene. The material's hash is in the key, so a scene from someone's own text never reaches anyone without that text. New rules or a new course map start over. When a scene does have to be written, its review gets 25 seconds, and small flaws are left as they are: one review took 84 seconds and the fix of a small flaw another 40.

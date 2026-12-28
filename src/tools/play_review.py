@@ -41,6 +41,7 @@ REVIEW_TOKENS = 8000  # its thinking counts toward this
 REVIEW_EFFORT = "low"  # the learner is waiting: it compares pictures with words, it solves nothing
 # The most a review can cost, a call and its repair.
 WORST_REVIEW = {"input_tokens": 20_000, "output_tokens": 2 * REVIEW_TOKENS}
+FIRST_REVIEW_SECONDS = 25  # nearly every review is done by then; one took 84 s with a learner waiting for the first scene (#325)
 
 PLAN_SYSTEM = """\
 You plan a short learning game for one lesson. Someone else writes and draws it from your plan. The
@@ -180,6 +181,7 @@ class Running:
         self._lock, self._open, self._closed = threading.Lock(), {}, False
         self._began, self._spans = time.monotonic(), []  # [name, start, end or None], in seconds
         self.ready: Play | None = None  # passed our own checks, and no reviewer has called it false
+        self.clean = False  # a reviewer looked at the game that was handed over and found nothing
 
     @contextmanager
     def step(self, model: str, most: dict, name: str = "step"):
@@ -338,6 +340,30 @@ def _instead(about: str, play: Play, problems: list[PlayProblem], others: Iterat
     return None, f"reviewed, not fixed ({'; '.join(reasons)})"
 
 
+def _in_time(review, running: Running, seconds: float | None) -> list[PlayProblem]:
+    """The review, or TimeoutError when it takes too long. A late one runs on, and is still a step to pay for."""
+    done = queue.SimpleQueue()
+
+    def run():
+        try:
+            with running.step(JUDGE_MODEL, WORST_REVIEW, "review"):
+                done.put((review(), None))
+        except Exception as e:
+            done.put((None, e))
+
+    if seconds is None:
+        run()
+    else:
+        threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True).start()
+    try:
+        problems, failed = done.get(timeout=seconds)
+    except queue.Empty:
+        raise TimeoutError from None
+    if failed:
+        raise failed
+    return problems
+
+
 def make_plan(about: str, notes: str = "", last: str = "", stop: threading.Event | None = None, running: Running | None = None) -> PlayPlan | None:
     """The plan for a lesson's game, or None. One that repeats the private notes is made again without them."""
     running = running or Running()
@@ -382,20 +408,28 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
         return play
     running.ready = play
     try:
-        with running.step(JUDGE_MODEL, WORST_REVIEW, "review"):
-            problems = [p for p in review_play(about, play) if p.beat <= len(play.beats)]
+        found_by = _in_time(lambda: review_play(about, play), running, FIRST_REVIEW_SECONDS if part == 1 else None)
+        problems = [p for p in found_by if p.beat <= len(play.beats)]
+    except TimeoutError:
+        log.warning("the review of a first scene took too long")
+        why.append(f"shown before its review ended, after {FIRST_REVIEW_SECONDS} s")
+        return play
     except Exception as e:
         log.warning("this game was not reviewed: %s: %s", type(e).__name__, str(e)[-300:])
         why.append(f"not reviewed: {_reason(e)}")
         return play
     if any(p.misleads for p in problems):
         running.ready = None
+    running.clean = not problems
     if not problems or stop.is_set():
         return play
     found = " | ".join(f"scene {p.beat}{' (misleads)' if p.misleads else ''}: {p.problem}" for p in problems)[:600]
     if any(p.misleads for p in problems):
         play, how = _instead(about, play, problems, others, stop, running)
         why.append(f"{how}: {found}")
+        return play
+    if part == 1:  # nothing false, and the learner has nothing else to do yet: a nicer picture isn't worth 20 to 40 seconds
+        why.append(f"shown with small problems: {found}")
         return play
     try:
         with running.step(play_tool.PLAY_MODEL, play_tool.WORST_USAGE, "fix"):
