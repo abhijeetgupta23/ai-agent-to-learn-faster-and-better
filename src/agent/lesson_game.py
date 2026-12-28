@@ -62,7 +62,8 @@ class LessonGame:
         try:
             graph, store = self._ground
             self.source = ground_context(self.concept, graph, store, learner=self.learner)
-            self.notes = course_graph.for_concept(self.concept.name, self.concept.description)  # private: for prompts only
+            with self._planning.step(course_graph.PICK_MODEL, course_graph.WORST_PICK, "topic"):
+                self.notes = course_graph.for_concept(self.concept.name, self.concept.description)  # private: for prompts only
             if not self._stop.is_set():
                 about = play_tool.brief(step, self.concept, self.learner, self.source)
                 self._plan = play_review.make_plan(about, self.notes, self._last, self._stop, self._planning)

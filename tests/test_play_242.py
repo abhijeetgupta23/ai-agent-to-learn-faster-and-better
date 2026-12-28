@@ -474,7 +474,7 @@ def teach(monkeypatch):
 def test_the_game_is_sent_first_when_it_is_ready_first(teach):
     events = teach(lesson_wait=0.3)
     assert [t for t, _ in events] == ["play", "artifact"]
-    assert events[0][1] == {"step_number": 1, "part": 1, "first_scene": 0, "play": Play.model_validate(ML).model_dump(mode="json"), "took": ["step 0-0"]}
+    assert events[0][1] == {"step_number": 1, "part": 1, "first_scene": 0, "play": Play.model_validate(ML).model_dump(mode="json"), "took": ["topic 0-0", "step 0-0"]}
 
 
 def test_a_slow_game_never_holds_the_lesson_back(teach):
@@ -489,7 +489,7 @@ def test_a_game_that_never_comes_does_not_hold_the_turn_open(teach, monkeypatch)
 def test_no_game_means_a_lesson_without_one_and_a_reason_why(teach):
     events = teach(play=None, lesson_wait=0.1)
     assert [t for t, _ in events] == ["no_play", "artifact"]
-    assert events[0][1] == {"step_number": 1, "part": 1, "why": ["refused: too long"], "took": ["step 0-0"]}
+    assert events[0][1] == {"step_number": 1, "part": 1, "why": ["refused: too long"], "took": ["topic 0-0", "step 0-0"]}
 
 
 def test_a_late_game_says_it_was_late(teach, monkeypatch):

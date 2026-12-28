@@ -25,6 +25,7 @@ from src.harness import tracing
 
 log = logging.getLogger(__name__)
 PICK_MODEL = os.environ.get("ADAPTIVE_LEARNING_MAP_MODEL", "claude-haiku-5-5")
+WORST_PICK = {"input_tokens": 20_000, "output_tokens": 2 * 2000}  # the most one pick can use: every topic listed, and a repair
 MAX_BYTES = 1_000_000
 RUN = 6  # this many words in a row from the map is a copy
 _lock = threading.Lock()

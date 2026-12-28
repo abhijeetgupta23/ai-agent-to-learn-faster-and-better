@@ -1,6 +1,7 @@
 """Play first, then a short explanation, then play again (#321). Code holds the order, not the prompt."""
 
 import json
+import threading
 import time
 
 import pytest
@@ -150,6 +151,18 @@ def test_a_game_for_another_idea_is_never_shown_and_is_paid_for(world, monkeypat
         assert meter.total_usd >= 2 * cost.usd_for(play_tool.WORST_USAGE, play_tool.PLAY_MODEL)
     assert {c for c, *_ in world.calls} == {other, ARGS["concept_id"]}
     assert order(world.events).count(("play", 1)) == 1
+
+
+def test_a_topic_still_being_looked_up_is_paid_for_too(world, monkeypatch):
+    go, asked = threading.Event(), threading.Event()
+    monkeypatch.setattr(lesson_game.course_graph, "for_concept", lambda *a: asked.set() or go.wait(5) and "")
+    gap(monkeypatch, ARGS["concept_id"])
+    with cost.meter() as meter:
+        world.run("diagnose", {})
+        assert asked.wait(5)
+        autonomous._drop_early()
+        assert meter.total_usd == pytest.approx(cost.usd_for(lesson_game.course_graph.WORST_PICK, lesson_game.course_graph.PICK_MODEL))
+    go.set()
 
 
 def test_a_turn_that_never_teaches_gives_its_game_up(world, monkeypatch):
