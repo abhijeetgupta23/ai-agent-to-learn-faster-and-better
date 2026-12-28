@@ -1,0 +1,26 @@
+name: Play the AI window games
+
+# Plays the three games on what an AI can see (scripts/play_window.mjs) on the live site, in a browser.
+# Started by a person. It asks no model, so it costs nothing, and it gates nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-window
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Browser
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.0
+          npx playwright install --with-deps chromium
+      - name: Play
+        run: node scripts/play_window.mjs https://adaptive-learning-2.fly.dev
