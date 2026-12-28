@@ -61,6 +61,7 @@ diagnose ──> the idea is known ──> plan the game ──┬──> scene 
 | An idea met for the first time gets a short reading, 80 to 120 words, about that scene | `_first_meeting`, `READING_SYSTEM` |
 | A first scene its review found nothing wrong with is kept, and is the next new learner's first scene at once. Same material, idea, level, rules and course map, or it is written fresh. One whose plan gives no later scenes is dropped | `src/tools/kept_scenes.py` |
 | A review of a first scene gets 25 seconds, and only a false picture is put right | `play_review.make_play` |
+| An explanation that fails is tried again beside the same game. An answer cut off in the middle is written once more first | `teach` in `_run_tool`, `_write` (`src/tools/generate.py`) |
 | Both parts count as one game for the tutor and for the next game | `play_memory.added` |
 
 The LLM never touches difficulty clamping or learner-model bookkeeping — those

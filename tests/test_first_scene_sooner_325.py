@@ -12,12 +12,13 @@ import pytest
 from src import course_graph
 from src.agent import autonomous, lesson_game
 from src.harness import cost
+from src.harness.retry import ExternalCallError
 from src.schemas import KeptScene, PlayPlan, PlayProblem
-from src.tools import kept_scenes, play_review
+from src.tools import generate, kept_scenes, play_review
 from src.tools import play as play_tool
 from src.tools.diagnose import first_idea
 from test_judge_gate_189_page import node
-from test_play_242 import ARGS, LEARNER
+from test_play_242 import ARGS, LEARNER, STEP
 from test_play_first_321 import FIRST, GRAPH, PLAN, THEN, order, page, world  # noqa: F401  (world is a fixture)
 
 CONCEPT = GRAPH.nodes[0]
@@ -188,6 +189,35 @@ def test_someone_who_played_always_gets_their_explanation(lessons, monkeypatch):
     assert lessons.state["current_step"].concept_id == CONCEPT.concept_id
 
 
+def test_a_lesson_tried_again_keeps_the_game_they_are_playing(lessons, monkeypatch):
+    """Live, 28 Dec: the explanation failed once, and a second first scene took the place of the one on the page."""
+    real, tries = autonomous.generate_artifact, []
+
+    def once(*a, **kw):
+        tries.append(1)
+        if len(tries) == 1:
+            time.sleep(0.3)  # they are playing by now
+            raise RuntimeError("cut off")
+        return real(*a, **kw)
+    monkeypatch.setattr(autonomous, "generate_artifact", once)
+    turn(lessons, monkeypatch, ("teach", ARGS), ("teach", ARGS))
+    assert len(tries) == 2 and sorted(lessons.written) == [1, 2]
+    assert seen(lessons.events, "play", "no_play") == [("play", 1), ("play", 2)] and "artifact" in order(lessons.events)
+
+
+@pytest.mark.parametrize("cause, calls", [(ValueError("LLM output truncated at max_tokens"), 2), (ConnectionError("down"), 1)])
+def test_an_explanation_cut_off_in_the_middle_is_written_once_more(monkeypatch, cause, calls):
+    asked = []
+
+    def fail(*a, **kw):
+        asked.append(1)
+        raise ExternalCallError("llm:generate:reading", 1, False, cause)
+    monkeypatch.setattr(generate, "complete_json", fail)
+    with pytest.raises(ExternalCallError):
+        generate.generate_artifact(STEP, CONCEPT, LEARNER)
+    assert len(asked) == calls
+
+
 def test_someone_we_know_is_still_diagnosed_by_the_tutor(lessons, monkeypatch):
     known = LEARNER.model_copy(update={"mastered_concepts": ["another"]})
     asked = turn(lessons, monkeypatch, ("teach", {**ARGS, "concept_id": OTHER}), state={"learner": known})
@@ -226,7 +256,6 @@ def test_the_page_stays_with_the_game_while_the_tutor_works_on():
 
 # ---- the review of a first scene ----
 def reviewed(monkeypatch, review, part=1):
-    from test_play_242 import STEP
     monkeypatch.setattr(play_tool, "write_play", lambda *a: FIRST if part == 1 else THEN)
     monkeypatch.setattr(play_review, "review_play", review)
     fixed = []
