@@ -2,8 +2,10 @@
 
 import inspect
 import json
+import queue
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,8 +15,10 @@ from src.harness import cost
 from src.schemas import KeptScene, PlayPlan, PlayProblem
 from src.tools import kept_scenes, play_review
 from src.tools import play as play_tool
+from src.tools.diagnose import first_idea
+from test_judge_gate_189_page import node
 from test_play_242 import ARGS, LEARNER
-from test_play_first_321 import FIRST, GRAPH, PLAN, THEN, order, world  # noqa: F401  (world is a fixture)
+from test_play_first_321 import FIRST, GRAPH, PLAN, THEN, order, page, world  # noqa: F401  (world is a fixture)
 
 CONCEPT = GRAPH.nodes[0]
 THE_PLAN = PlayPlan.model_validate(PLAN)
@@ -32,7 +36,8 @@ def lessons(world, monkeypatch):  # noqa: F811
 
     def write(step, concept, *a, plan, part):
         world.written.append(part)
-        a[-1].clean = world.clean
+        if part == 1 and world.clean and a[-1].when_clean:
+            a[-1].when_clean(world.first)
         return world.first if part == 1 else world.then
     monkeypatch.setattr(lesson_game, "make_play", write)
 
@@ -124,6 +129,101 @@ def test_a_kept_file_says_nothing_about_a_learner():
     assert not {"learner", "user", "state"} & set(inspect.signature(kept_scenes.keep).parameters)
 
 
+# ---- the first scene doesn't wait for the lesson ----
+OTHER = GRAPH.nodes[1].concept_id
+
+
+def turn(lessons, monkeypatch, *calls, state=None):
+    """A whole first turn. `calls` are the tutor's own steps; the last one ends the turn when it doesn't teach."""
+    from test_site_dead_ends_282 import _client, _reply, _text
+    tools = [SimpleNamespace(type="tool_use", id=f"t{i}", name=name, input=args) for i, (name, args) in enumerate(calls)]
+    replies, asked = [*(_reply(t) for t in tools), _reply(_text("Done."), stop="end_turn")], []
+    client = _client(replies)
+
+    def stream(**kw):
+        asked.append((str(kw["messages"][0]["content"]), order(lessons.events)))
+        return plain(**kw)
+    plain, client.messages.stream = client.messages.stream, staticmethod(stream)
+    monkeypatch.setattr(autonomous, "get_client", lambda: client)
+    lessons.events, lessons.written = [], []
+    lessons.state = {"learner": LEARNER, "graph": GRAPH, "messages": [], **(state or {})}
+    autonomous.run_agent_turn(lessons.state, "Begin.", lambda t, p: lessons.events.append((t, p)))
+    return asked
+
+
+def seen(events, *kinds):
+    return [e for e in order(events) if (e[0] if isinstance(e, tuple) else e) in kinds]
+
+
+def test_a_new_learner_plays_before_the_tutor_has_decided_anything_else(lessons, monkeypatch):
+    lessons.lesson()  # the learner before them
+    never = lambda *a: pytest.fail("a model was asked what to teach someone nothing is known about")  # noqa: E731
+    monkeypatch.setattr(autonomous, "diagnose_learner", never)
+    shown = threading.Event()
+    real = lesson_game.LessonGame._tell
+    monkeypatch.setattr(lesson_game.LessonGame, "_tell", lambda *a: (real(*a), shown.set()))
+    lessons.waits["why"] = 0.5
+    asked = turn(lessons, monkeypatch, ("teach", ARGS))
+    assert shown.is_set() and seen(lessons.events, "play", "artifact")[0] == ("play", 1) and len(seen(lessons.events, "play", "artifact")) == 3
+    assert "RESULT OF `diagnose`" in asked[0][0] and CONCEPT.concept_id in asked[0][0]
+    assert lessons.state["steps_taught"] == 1 and {p["step_number"] for t, p in lessons.events if t == "play"} == {1}
+
+
+def test_the_lesson_keeps_to_the_idea_they_are_playing(lessons, monkeypatch):
+    turn(lessons, monkeypatch, ("teach", {**ARGS, "concept_id": OTHER}), ("teach", ARGS))
+    [no, yes] = [p for t, p in lessons.events if t == "tool_result" and p["tool"] == "teach"]
+    assert not no["ok"] and "already playing" in no["error"] and yes["ok"]
+    assert seen(lessons.events, "play") == [("play", 1), ("play", 2)] and sorted(lessons.written) == [1, 2]
+
+
+def test_asked_again_what_to_teach_the_answer_stays_the_same(lessons, monkeypatch):
+    turn(lessons, monkeypatch, ("diagnose", {}), ("teach", ARGS))
+    assert sorted(lessons.written) == [1, 2], "a second game was started"
+    assert len(seen(lessons.events, "gap")) == 1
+
+
+def test_someone_who_played_always_gets_their_explanation(lessons, monkeypatch):
+    turn(lessons, monkeypatch)  # the tutor stops without teaching
+    assert "artifact" in order(lessons.events) and ("play", 2) in order(lessons.events)
+    assert lessons.state["current_step"].concept_id == CONCEPT.concept_id
+
+
+def test_someone_we_know_is_still_diagnosed_by_the_tutor(lessons, monkeypatch):
+    known = LEARNER.model_copy(update={"mastered_concepts": ["another"]})
+    asked = turn(lessons, monkeypatch, ("teach", {**ARGS, "concept_id": OTHER}), state={"learner": known})
+    assert "RESULT OF" not in asked[0][0] and "gap" not in order(lessons.events)
+    assert lessons.state["current_step"].concept_id == OTHER
+
+
+def test_the_first_idea_is_the_easiest_that_needs_nothing_before_it():
+    def node(i, difficulty, *needs):
+        return CONCEPT.model_copy(update={"concept_id": i, "difficulty": difficulty, "prerequisites": list(needs)})
+    graph = GRAPH.model_copy(update={"nodes": [node("a", 1, "b"), node("b", 3), node("c", 2, "not in this map"), node("d", 2)]})
+    assert first_idea(LEARNER, graph).target_concept_id == "c"
+    assert first_idea(LEARNER, GRAPH.model_copy(update={"nodes": [node("a", 1, "b"), node("b", 1, "a")]})) is None
+
+
+def test_a_kept_scene_whose_plan_gave_no_later_scenes_is_dropped(lessons):
+    lessons.lesson()
+    lessons.then = None
+    assert ("no_play", 2) in lessons.lesson()
+    lessons.lesson()
+    assert 1 in lessons.written
+
+
+@node
+def test_the_page_stays_with_the_game_while_the_tutor_works_on():
+    assert page("""
+    window.Play = { mount: () => ({ stop() {}, quiet() {}, lessonReady() {}, whyReady() {} }) };
+    const busy = () => document.getElementById("thinking").classList.contains("show");
+    dispatch("tool_call", { tool: "plan_lessons", args: {} });
+    const before = busy();
+    dispatch("play", first);
+    dispatch("tool_call", { tool: "teach", args: {} });
+    return { before, playing: busy(), status: document.getElementById("status").textContent };
+    """) == {"before": True, "playing": False, "status": "Your turn"}
+
+
 # ---- the review of a first scene ----
 def reviewed(monkeypatch, review, part=1):
     from test_play_242 import STEP
@@ -152,6 +252,17 @@ def test_a_slow_review_does_not_hold_the_first_scene_and_is_still_to_be_paid(mon
     assert (play_review.JUDGE_MODEL, play_review.WORST_REVIEW) in running.open()
     assert cost.usd_for(play_review.WORST_REVIEW, play_review.JUDGE_MODEL) > 0
     go.set()
+
+
+def test_a_scene_whose_late_review_finds_nothing_is_kept_after_all(monkeypatch):
+    go, kept = threading.Event(), queue.Queue()
+    monkeypatch.setattr(play_review, "FIRST_REVIEW_SECONDS", 0.1)
+    real = play_review.Running.__init__
+    monkeypatch.setattr(play_review.Running, "__init__", lambda self: (real(self), setattr(self, "when_clean", kept.put))[0])
+    play, *_ = reviewed(monkeypatch, lambda *a: go.wait(5) and [])
+    assert kept.empty()
+    go.set()
+    assert kept.get(timeout=5) == play
 
 
 def test_the_later_scenes_still_wait_for_their_review(monkeypatch):

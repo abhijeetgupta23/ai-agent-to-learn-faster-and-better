@@ -120,13 +120,15 @@ def test_an_idea_met_for_the_first_time_is_explained_whatever_the_model_asked_fo
 
 
 # ---- the early start ----
-def gap(monkeypatch, concept_id):
+def gap(monkeypatch, concept_id, world=None):
+    if world:  # someone we know something about: their lesson decides what is shown
+        world.state["learner"] = LEARNER.model_copy(update={"mastered_concepts": ["another"]})
     monkeypatch.setattr(autonomous, "diagnose_learner", lambda *a: GapEstimate(
         target_concept_id=concept_id, suggested_difficulty=2, confidence=0.9, rationale="r"))
 
 
 def test_the_game_starts_when_the_idea_is_known_and_waits_for_its_lesson(world, monkeypatch):
-    gap(monkeypatch, ARGS["concept_id"])
+    gap(monkeypatch, ARGS["concept_id"], world)
     world.run("diagnose", {})
     until = time.monotonic() + 5
     while len(world.calls) < 2 and time.monotonic() < until:
@@ -140,7 +142,7 @@ def test_the_game_starts_when_the_idea_is_known_and_waits_for_its_lesson(world, 
 
 def test_a_game_for_another_idea_is_never_shown_and_is_paid_for(world, monkeypatch):
     other = next(n.concept_id for n in GRAPH.nodes if n.concept_id != ARGS["concept_id"])
-    gap(monkeypatch, other)
+    gap(monkeypatch, other, world)
     world.waits[1] = world.waits[2] = 0.4
     with cost.meter() as meter:
         world.run("diagnose", {})
@@ -158,7 +160,7 @@ def test_a_topic_still_being_looked_up_is_paid_for_too(world, monkeypatch):
     monkeypatch.setattr(lesson_game.course_graph, "for_concept", lambda *a: asked.set() or go.wait(5) and "")
     most = {"input_tokens": 90_000, "output_tokens": 4000}
     monkeypatch.setattr(lesson_game.course_graph, "worst_pick", lambda: most)
-    gap(monkeypatch, ARGS["concept_id"])
+    gap(monkeypatch, ARGS["concept_id"], world)
     with cost.meter() as meter:
         world.run("diagnose", {})
         assert asked.wait(5)
@@ -172,7 +174,7 @@ def test_no_look_up_starts_once_the_game_was_given_up(world, monkeypatch):
     go, finding, asked = threading.Event(), threading.Event(), []
     monkeypatch.setattr(lesson_game, "ground_context", lambda *a, **k: finding.set() or go.wait(5) and None)
     monkeypatch.setattr(lesson_game.course_graph, "for_concept", lambda *a: asked.append(a) or "")
-    gap(monkeypatch, ARGS["concept_id"])
+    gap(monkeypatch, ARGS["concept_id"], world)
     world.run("diagnose", {})
     game = autonomous._early.get()
     assert finding.wait(5)
@@ -182,7 +184,7 @@ def test_no_look_up_starts_once_the_game_was_given_up(world, monkeypatch):
 
 
 def test_a_turn_that_never_teaches_gives_its_game_up(world, monkeypatch):
-    gap(monkeypatch, ARGS["concept_id"])
+    gap(monkeypatch, ARGS["concept_id"], world)
 
     def turn(state, message, emit):
         autonomous._run_tool("diagnose", {}, state, emit)
@@ -196,7 +198,7 @@ def test_a_turn_that_never_teaches_gives_its_game_up(world, monkeypatch):
 
 def test_what_is_saved_holds_no_running_game(world, monkeypatch):
     from src.server.session_store import dumps
-    gap(monkeypatch, ARGS["concept_id"])
+    gap(monkeypatch, ARGS["concept_id"], world)
     world.run("diagnose", {})
     dumps({"state": world.state})
 

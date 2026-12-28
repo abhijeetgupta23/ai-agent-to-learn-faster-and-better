@@ -1771,6 +1771,7 @@ function flowDone(stage) {
 }
 let thinkingBuf = "", writingChars = 0;
 function setThinking(text) {
+  if (text !== null && !turnOver && playing?.games[1] && !playing.met && !playing.seen) return; // they are playing: the tutor works on in the background
   const t = document.getElementById("thinking");
   const live = document.getElementById("thinking-text");
   live.setAttribute("aria-busy", text === null ? "false" : "true");
