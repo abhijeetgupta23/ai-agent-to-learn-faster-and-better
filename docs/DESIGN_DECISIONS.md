@@ -522,3 +522,9 @@ How to use it:
 - replaces: nothing; extends D-066h
 - affects: `src/tools/play_review.py`
 - why: In plain words: four drafts are written, and only the first good one was ever looked at. When its picture was false and the fix was refused, the lesson had no game, while other finished drafts were thrown away unread. Now the fix and a review of the next finished draft start together, and the first good result is shown. The second review is bought only when the first draft was called false. A game with a false picture is still never shown.
+
+## D-078 · Three games with different rules on one idea, and no setting around them
+- date: 2026-12-28 · status: active · source: owner ("a world of learning through games"; "challenging games"; "different games for same topics"; the street was "something I didn't sign up for"), story #323
+- replaces: the street (D-076) on the home page; the street's own page still opens
+- affects: `docs/visual/window.html`, `docs/visual/window.js`, `docs/visual/window-engine.js`, `src/server/window.py`, `src/memory/plays.py`, `src/schemas.py`, `docs/visual/index.html`
+- why: In plain words: one idea, what an AI can see, gets three games in which the player does different things: choose what stays, find out what is gone, or push a rule out. What is on the screen is the AI's window itself, with no shop, street or characters. A game starts easy and the player raises the level. Code makes each board from a number and tries it first: it can be won, and doing nothing loses. The player plays, reads one reason, and plays again. A finished play is saved as its board number and its moves, with the mistakes, so it can be judged again and one game can be compared with another later. No model is asked, so a play is free.

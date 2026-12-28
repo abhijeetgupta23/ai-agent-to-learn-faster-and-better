@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What can an AI see? · Learn Faster</title>
+<meta name="theme-color" content="#0e1920">
+<meta name="description" content="Three games on one idea: an AI only knows what fits in its window. Choose what it keeps, find what it lost, or push its rule out.">
+<link rel="preload" href="fonts/fraunces-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="fonts/source-sans-3-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin="">
+<style>
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/source-sans-3-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/source-sans-3-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/source-sans-3-latin-700-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Fraunces"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/fraunces-latin-700-normal.woff2") format("woff2"); }
+  :root { --night: #14212a; --wall: #22343f; --tile: #2b414d; --ink: #f3ede1; --ink-2: #c9d3d6; --lamp: #f3b561; --green: #7fcf9f; --bad: #ff9c86; --paper: #f6f1e6; --dark: #1c2523; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--night); color: var(--ink); font: 400 18px/1.45 "Source Sans 3", system-ui, sans-serif; }
+  button, textarea, select { font: inherit; color: inherit; touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--lamp); outline-offset: 2px; }
+  h1:focus, h2:focus { outline: 0; }
+  /* the site's top bar, same size and place as index.html (D-072) */
+  body { --gutter: clamp(16px, 4vw, 48px); --edge: max(var(--gutter), calc((100vw - 1512px) / 2 + var(--gutter))); }
+  header { display: flex; align-items: center; gap: 0 28px; min-height: 64px; margin-bottom: 12px; padding: 0 var(--edge); background: #0e1920; }
+  header a { color: var(--ink-2); font-size: 16px; line-height: 1.55; min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; } header a:hover { color: var(--ink); }
+  header .mark { margin-right: auto; font: 700 22px/1 Fraunces, Georgia, serif; color: var(--ink); }
+  .site { display: flex; gap: 24px; }
+  main { padding: 0 var(--edge) 48px; max-width: calc(1160px + 2 * var(--edge)); }
+  h1 { font: 700 30px/1.15 "Fraunces", Georgia, serif; margin: 2px 0 4px; text-wrap: balance; }
+  h2 { font: 700 18px/1.3 "Source Sans 3", sans-serif; margin: 0 0 6px; } p { margin: 0; }
+  .lead { color: var(--ink-2); max-width: 64ch; margin-bottom: 16px; }
+  .games { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; list-style: none; margin: 0 0 18px; padding: 0; }
+  .games button { width: 100%; height: 100%; display: flex; flex-direction: column; text-align: left; padding: 10px 14px; background: var(--wall); border: 2px solid transparent; cursor: pointer; } .games button:hover { border-color: var(--ink-2); } .games [aria-pressed="true"] { border-color: var(--lamp); }
+  .games b { display: block; font-size: 20px; line-height: 1.25; } .games span { display: block; color: var(--ink-2); font-size: 16px; line-height: 1.35; } .games .won { color: var(--green); font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin-bottom: 12px; } .levels { display: flex; } .levels button { min-height: 44px; padding: 0 16px; background: var(--wall); border: 0; cursor: pointer; } .levels button:not([aria-pressed="true"]):hover { background: var(--tile); } .levels [aria-pressed="true"] { background: var(--ink); color: var(--dark); font-weight: 700; }
+  .rule { max-width: 70ch; } .rule b { color: var(--lamp); }
+  .play { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 32px; align-items: start; margin-top: 14px; } .play.wide-left { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .go { background: var(--lamp); color: #14212a; border: 0; font-weight: 700; padding: 0 22px; min-height: 52px; cursor: pointer; } .go:hover:enabled { background: #ffc97c; }
+  .plain { background: none; border: 0; padding: 0; min-height: 44px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } .plain:hover { color: var(--ink); }
+  .row { display: flex; gap: 8px 20px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  .said { font-size: 20px; line-height: 1.35; font-weight: 600; min-height: 54px; } .said.ok { color: var(--green); } .said.bad { color: var(--bad); }
+  .small { font-size: 16px; color: var(--ink-2); line-height: 1.4; }
+  /* the window: a frame that holds a fixed number of blocks. What is above it, the AI can't see. */
+  .frame { position: relative; border: 3px solid var(--lamp); background: #0e1920; display: flex; flex-direction: column; justify-content: flex-end; }
+  .above { display: flex; flex-direction: column; justify-content: flex-end; }
+  .cap { display: flex; justify-content: space-between; gap: 12px; font-size: 16px; color: var(--ink-2); margin: 0 0 4px; } .cap b { color: var(--lamp); }
+  .note { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 0 12px; border: 0; border-top: 2px solid #0e1920; text-align: left; line-height: 1.2; cursor: pointer; background: #f6f1e6; color: var(--dark); } .note:hover:enabled { background: #fff; } .note small { flex: none; font-size: 15px; color: #3f4a47; }
+  .note.answer { background: #bfe3cf; } .note.answer:hover:enabled { background: #d3efdf; } .above .note { background: none; color: var(--bad); border: 2px dashed var(--bad); margin-bottom: 3px; } .above .note small { color: var(--bad); }
+  .outs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .outs button { min-height: 44px; padding: 0 12px; background: var(--wall); border: 0; color: var(--ink-2); text-decoration: line-through; cursor: pointer; font-size: 16px; } .outs button:hover { color: var(--ink); }
+  .asks { list-style: none; margin: 0; padding: 0; } .asks li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; padding: 7px 10px; line-height: 1.3; border-left: 4px solid transparent; } .asks .now { background: var(--tile); border-color: var(--lamp); font-weight: 600; } .asks .ok i { color: var(--green); } .asks .bad i { color: var(--bad); } .asks i { font-style: normal; font-weight: 700; } .asks .past { color: var(--ink-2); }
+  .chat { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .chat li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 8px; align-items: center; background: var(--wall); padding: 4px 6px 4px 12px; border-left: 4px solid transparent; } .chat .need { border-color: var(--lamp); } .chat .size { color: var(--ink-2); font-size: 15px; }
+  .chat .text { line-height: 1.25; padding: 6px 0; } .chat .reply { grid-column: 1 / -1; padding: 0 0 6px; color: #bfe3cf; line-height: 1.3; }
+  .chat button { min-height: 44px; padding: 0 12px; background: var(--tile); border: 0; cursor: pointer; font-size: 16px; } .chat button:hover:enabled { background: #3a5563; } .chat button:disabled { background: none; color: var(--ink-2); cursor: default; } .chat .send[aria-pressed="true"] { background: var(--lamp); color: #14212a; font-weight: 700; }
+  .chat .gone { background: none; border-color: transparent; color: var(--ink-2); outline: 1px dashed #6d7f88; outline-offset: -1px; } .chat .edge { display: block; background: var(--lamp); color: #14212a; font-weight: 700; font-size: 16px; padding: 4px 12px; } .chat .tag { font-size: 16px; font-weight: 600; padding: 0 8px; } .chat .tag.ok { color: var(--green); } .chat .tag.bad { color: var(--bad); }
+  .dots { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 12px; } .dots i { width: 18px; height: 18px; background: #0e1920; border: 1px solid #6d7f88; } .dots .on { background: var(--lamp); border-color: var(--lamp); } .dots.alarm .on { background: var(--bad); border-color: var(--bad); }
+  .past { overflow: hidden; } .bit { padding: 0 10px; font-size: 15px; line-height: 1.1; display: flex; align-items: center; overflow: hidden; border-top: 1px solid #0e1920; flex: none; } .bit.rule-bit { background: var(--lamp); color: #14212a; font-weight: 700; } .bit.you { background: #5b7583; color: #fff; } .bit.ai { background: #bfe3cf; color: var(--dark); } .past .bit { background: none; color: var(--ink-2); outline: 1px dashed #6d7f88; outline-offset: -1px; } .past .bit.rule-bit { color: var(--bad); outline-color: var(--bad); }
+  .tower { height: 74px; overflow: hidden; } .tall { overflow: hidden; } .bit.new { animation: grow .45s ease-out; } @keyframes grow { from { height: 0; } }
+  .hand { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; list-style: none; margin: 0; padding: 0; } .hand button { width: 100%; height: 100%; min-height: 92px; text-align: left; padding: 10px 12px; background: var(--paper); color: var(--dark); border: 0; cursor: pointer; } .hand button:hover:enabled { background: #fff; } .hand button:disabled { opacity: .6; cursor: default; } .hand b { display: block; line-height: 1.2; margin-bottom: 4px; } .hand span { display: block; font-size: 16px; line-height: 1.3; color: #3f4a47; }
+  .end { background: var(--wall); padding: 16px 18px 18px; margin-top: 14px; max-width: 760px; } .end h2 { font-size: 24px; } .end h2:focus { outline: 0; } .end h2.ok { color: var(--green); } .end h2.bad { color: var(--bad); } .end ul { margin: 6px 0; padding-left: 20px; } .end p { margin-top: 8px; max-width: 66ch; }
+  @media (max-width: 600px) { .wide { display: none !important; } }
+  @media (max-width: 900px) {
+    header { min-height: 56px; gap: 0 16px; margin-bottom: 8px; } .site { gap: 16px; } h1 { font-size: 26px; } .play, .play.wide-left { grid-template-columns: minmax(0, 1fr); }
+    .games { gap: 4px; } .games button { padding: 8px 10px; } .games b { font-size: 17px; } .games span { font-size: 15px; } .levels { width: 100%; } .levels button { flex: 1; }
+    .asks .past { display: none; } .first { order: -1; }
+  }
+  @media (prefers-reduced-motion: reduce) { .bit.new { animation: none; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="mark" href="./">Learn Faster</a>
+  <nav class="site" aria-label="Main">
+    <a href="./">Learn</a>
+    <a class="wide" href="./#replays">Watch a lesson</a>
+    <a href="./#evals">How we test it</a>
+  </nav>
+</header>
+<main>
+  <h1 id="title">What can an AI see?</h1>
+  <p class="lead">Every chat with an AI has a window. The AI knows what is in it and nothing else. Three games, one idea.</p>
+  <ul class="games" id="games" aria-label="Games"></ul>
+  <div class="bar"><div class="levels" id="levels" role="group" aria-label="Difficulty"></div><p class="rule" id="rule"></p></div>
+  <p class="said" id="said" role="status"></p>
+  <div id="end"></div>
+  <div class="play" id="play"></div>
+  <p class="small" id="saved" role="status"></p>
+</main>
+<script src="window-engine.js"></script>
+<script src="window.js"></script>
+</body>
+</html>
