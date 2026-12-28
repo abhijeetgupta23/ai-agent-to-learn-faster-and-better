@@ -38,6 +38,14 @@ def find(source_hash: str, concept: ConceptNode, level: int) -> KeptScene | None
         return None
 
 
+def drop(source_hash: str, concept: ConceptNode, level: int) -> None:
+    """Its plan gave the last learner no later scenes: the next one gets a new game."""
+    try:
+        _path(source_hash, concept, level).unlink(missing_ok=True)
+    except OSError:
+        log.warning("a kept first scene could not be dropped", exc_info=True)
+
+
 def keep(source_hash: str, concept: ConceptNode, level: int, plan: PlayPlan, play: FirstTry, from_map: bool) -> None:
     """Never an error for the lesson. The file appears whole or not at all."""
     try:

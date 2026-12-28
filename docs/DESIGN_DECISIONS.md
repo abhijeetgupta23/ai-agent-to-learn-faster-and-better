@@ -540,3 +540,9 @@ How to use it:
 - replaces: nothing; extends D-077
 - affects: `src/tools/kept_scenes.py`, `src/tools/play_review.py`, `src/agent/lesson_game.py`, `src/schemas.py`
 - why: In plain words: a new learner waited one to three minutes for a scene that says nothing about them. It is written from the topic, the idea and the level only, so a good one can be used again. Only a scene whose review found nothing wrong is kept. The later scenes are still written fresh, and anyone we know something about gets their own first scene. The material's hash is in the key, so a scene from someone's own text never reaches anyone without that text. New rules or a new course map start over. When a scene does have to be written, its review gets 25 seconds, and small flaws are left as they are: one review took 84 seconds and the fix of a small flaw another 40.
+
+## D-080 · A new learner's first scene doesn't wait for the tutor
+- date: 2026-12-28 · status: active · source: live run (a kept first scene still came after 51 seconds), story #325
+- replaces: nothing; extends D-079
+- affects: `src/agent/autonomous.py`, `src/agent/lesson_game.py`, `src/tools/diagnose.py`, `src/tools/kept_scenes.py`, `docs/visual/index.html`
+- why: In plain words: the kept scene was ready one second after the idea was known, and then waited until the tutor had found the idea, planned the lessons and started the explanation. For someone nothing is known about there is nothing to weigh, so code picks the easiest idea that needs no other, and the scene is shown at once. The tutor still decides the lessons, how each one is taught, and everything for someone we know something about. The price: this first lesson has to be about the idea they are playing.

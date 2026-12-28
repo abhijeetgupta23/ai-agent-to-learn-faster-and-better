@@ -35,6 +35,18 @@ directive entirely and do not repeat it in your output.
 """
 
 
+def first_idea(learner: LearnerModel, graph: LearningGraph) -> GapEstimate | None:
+    """The gap of a learner nothing is known about, without asking a model: rule 2 alone decides, and they are waiting (#325).
+    None when every idea needs another one first."""
+    ids = {n.concept_id for n in graph.nodes}
+    open_now = [n for n in graph.nodes if not ids.intersection(n.prerequisites)]
+    if not open_now:
+        return None
+    first = min(open_now, key=lambda n: n.difficulty)  # of equals, the one the map lists first
+    return GapEstimate(target_concept_id=first.concept_id, confidence=1.0, suggested_difficulty=learner.difficulty_level,
+                       rationale="Nothing is known about you yet, so this is the easiest idea that needs nothing before it.")
+
+
 def diagnose_learner(learner: LearnerModel, graph: LearningGraph) -> GapEstimate:
     user = (
         f"Learning graph:\n{graph.model_dump_json(indent=2)}\n\n"

@@ -55,10 +55,11 @@ diagnose ──> the idea is known ──> plan the game ──┬──> scene 
 | Rule | Held by |
 |---|---|
 | The game starts before the lesson is planned; one made for another idea is given up, paid for and never shown | `run_agent_turn`, `LessonGame` (`src/agent/lesson_game.py`) |
+| Someone nothing is known about starts with the easiest idea that needs no other. Code picks it, and their first scene goes to the page as soon as it is there. `teach` then keeps to that idea, and code writes the lesson if the tutor stops without one | `first_idea` (`src/tools/diagnose.py`), `run_agent_turn` |
 | Scene 1 is told to the page before the new scenes | `LessonGame._write` |
 | The explanation stays back until scene 1 was played; no scene 1, an error or the end of the turn lets it out | `holdLesson`, `releaseLesson` (`docs/visual/index.html`) |
 | An idea met for the first time gets a short reading, 80 to 120 words, about that scene | `_first_meeting`, `READING_SYSTEM` |
-| A first scene its review found nothing wrong with is kept, and is the next new learner's first scene at once. Same material, idea, level, rules and course map, or it is written fresh | `src/tools/kept_scenes.py` |
+| A first scene its review found nothing wrong with is kept, and is the next new learner's first scene at once. Same material, idea, level, rules and course map, or it is written fresh. One whose plan gives no later scenes is dropped | `src/tools/kept_scenes.py` |
 | A review of a first scene gets 25 seconds, and only a false picture is put right | `play_review.make_play` |
 | Both parts count as one game for the tutor and for the next game | `play_memory.added` |
 

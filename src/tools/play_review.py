@@ -13,7 +13,7 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 import src.tools.play as play_tool
@@ -182,6 +182,7 @@ class Running:
         self._began, self._spans = time.monotonic(), []  # [name, start, end or None], in seconds
         self.ready: Play | None = None  # passed our own checks, and no reviewer has called it false
         self.clean = False  # a reviewer looked at the game that was handed over and found nothing
+        self.when_clean: Callable[[Play], None] | None = None  # told then, also when the game didn't wait for its reviewer
 
     @contextmanager
     def step(self, model: str, most: dict, name: str = "step"):
@@ -407,9 +408,16 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
     if play is None or stop.is_set():
         return play
     running.ready = play
+
+    def look(shown=play) -> list[PlayProblem]:
+        found_by = [p for p in review_play(about, shown) if p.beat <= len(shown.beats)]
+        running.clean = not found_by
+        if running.clean and running.when_clean:
+            running.when_clean(shown)
+        return found_by
+
     try:
-        found_by = _in_time(lambda: review_play(about, play), running, FIRST_REVIEW_SECONDS if part == 1 else None)
-        problems = [p for p in found_by if p.beat <= len(play.beats)]
+        problems = _in_time(look, running, FIRST_REVIEW_SECONDS if part == 1 else None)
     except TimeoutError:
         log.warning("the review of a first scene took too long")
         why.append(f"shown before its review ended, after {FIRST_REVIEW_SECONDS} s")
@@ -420,7 +428,6 @@ def make_play(step: WorkflowStep, concept: ConceptNode, learner: LearnerModel,
         return play
     if any(p.misleads for p in problems):
         running.ready = None
-    running.clean = not problems
     if not problems or stop.is_set():
         return play
     found = " | ".join(f"scene {p.beat}{' (misleads)' if p.misleads else ''}: {p.problem}" for p in problems)[:600]

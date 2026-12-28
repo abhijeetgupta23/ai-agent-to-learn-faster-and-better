@@ -335,7 +335,8 @@ def _fake_lesson_models(monkeypatch):
     monkeypatch.setattr(llm, "get_client", lambda: under)
     monkeypatch.setattr(app_mod, "extract_learning_graph", lambda *a, **k: GRAPH)
     # This turn teaches nothing, so its early game is given up. Its threads would still add calls while the test counts.
-    monkeypatch.setattr(autonomous_mod, "LessonGame", lambda *a: SimpleNamespace(abandon=lambda: None))
+    monkeypatch.setattr(autonomous_mod, "LessonGame", lambda *a: SimpleNamespace(abandon=lambda: None, claimed=False))
+    monkeypatch.setattr(autonomous_mod.lesson_game, "nothing_known", lambda state: False)  # the tutor's own steps, not the short way in
 
 
 def test_building_a_lesson_traces_each_model_call_and_tool_call_in_both(traces, monkeypatch):

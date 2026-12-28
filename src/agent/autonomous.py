@@ -36,6 +36,7 @@ from src.schemas import (
     SessionTurn,
     WorkflowStep,
 )
+from src.tools.diagnose import first_idea
 from src.tools import diagnose_learner, generate_artifact, plan_workflow, update_learner_model
 
 log = logging.getLogger(__name__)
@@ -54,7 +55,8 @@ stop. But owning the loop means owning the RIGOR, not skipping it. On a fresh
 session a strong turn is almost always: `diagnose` → `plan_lessons` → `teach`
 the key step → end your turn.
 
-- Fresh session: ALWAYS `diagnose` first. You need the GapEstimate (target
+- Fresh session: ALWAYS `diagnose` first, unless its result is already given below the
+  learner profile; then go on with `plan_lessons`. You need the GapEstimate (target
   concept + suggested difficulty) before you can teach or plan well — don't
   teach from your gut. Then call `plan_lessons`: it authors a 3-5 step sequence
   and, crucially, reasons out the MODALITY and pedagogy principle per step from
@@ -277,12 +279,18 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
     store: MemoryStore | None = state.get("store")
 
     if name == "diagnose":
-        gap = diagnose_learner(learner, graph)
+        early = _early.get()
+        if early is not None and early.claimed:  # they are playing on this idea already
+            return state["last_gap"].model_dump(mode="json")
+        fresh = lesson_game.nothing_known(state)
+        gap = (first_idea(learner, graph) if fresh else None) or diagnose_learner(learner, graph)
         state["last_gap"] = gap
         emit("gap", {"gap": gap.model_dump(mode="json")})
         _drop_early()
         if (concept := graph.node_by_id(gap.target_concept_id)) is not None:  # nearly always what is taught next, and the learner is waiting
-            _early.set(LessonGame(concept, learner, graph, store, state))
+            _early.set(game := LessonGame(concept, learner, graph, store, state))
+            if fresh:  # their first scene doesn't wait for the lesson: `teach` keeps to this idea instead
+                game.claim(state.get("steps_taught", 0) + 1, emit)
         return gap.model_dump(mode="json")
 
     if name == "plan_lessons":
@@ -300,6 +308,9 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
             raise ValueError(
                 f"Unknown concept_id '{args['concept_id']}' — use an id from the subject map."
             )
+        early = _early.get()
+        if early is not None and early.claimed and early.concept.concept_id != concept.concept_id:
+            raise ValueError(f"The learner is already playing a scene on '{early.concept.concept_id}': teach that idea now, and another one next time.")
         step = WorkflowStep(
             step_number=state.get("steps_taught", 0) + 1,
             concept_id=concept.concept_id,
@@ -309,7 +320,8 @@ def _run_tool(name: str, args: dict, state: dict, emit: Callable[[str, dict], No
             pedagogy_principle=args["pedagogy_principle"],
         )
         game = _game_for(concept, state)
-        game.claim(step.step_number, emit)
+        if not game.claimed:
+            game.claim(step.step_number, emit)
         try:
             plan = game.plan()  # also has the source and the private notes ready
             artifact = generate_artifact(step, concept, learner, source_context=game.source, notes=game.notes, played=_just_played(plan),
@@ -393,9 +405,13 @@ def _prime_cache(messages: list) -> list:
 
 
 def run_agent_turn(state: dict, user_message: str, emit: Callable[[str, dict], None]) -> str:
-    """`_turn`, and a game started for a lesson that never came is given up."""
+    """`_turn`, and a game started for a lesson that never came is given up. One the learner is already playing gets its lesson."""
     try:
-        return _turn(state, user_message, emit)
+        text = _turn(state, user_message, emit)
+        if (game := _early.get()) is not None and game.claimed:  # the tutor stopped, and they were promised why
+            _execute_tool("teach", {"concept_id": game.concept.concept_id, "modality": Modality.READING.value, "pedagogy_principle": "desirable_difficulty",
+                                    "objective": f"Understand {game.concept.name}: {game.concept.description}"}, state, emit)
+        return text
     finally:
         _drop_early()
 
@@ -415,7 +431,15 @@ def _turn(state: dict, user_message: str, emit: Callable[[str, dict], None]) -> 
     red = redact(user_message)  # keys, emails, phones, cards, IPs never reach the model or history
     if red.counts:
         emit("redacted", {"counts": dict(red.counts)})
-    messages.append({"role": "user", "content": red.text})
+    text = red.text
+    if not messages and lesson_game.nothing_known(state):  # nothing to weigh, so the tutor isn't asked for this step
+        emit("tool_call", {"tool": "diagnose", "args": {}})
+        try:
+            text += f"\n\nRESULT OF `diagnose`, already run:\n{json.dumps(_execute_tool('diagnose', {}, state, emit))}"
+            emit("tool_result", {"tool": "diagnose", "ok": True})
+        except Exception as e:  # the tutor runs it, as it does for everyone else
+            emit("tool_result", {"tool": "diagnose", "ok": False, "error": str(e)[:200]})
+    messages.append({"role": "user", "content": text})
     sink = _thinking_sink.get()
 
     tool_calls = 0

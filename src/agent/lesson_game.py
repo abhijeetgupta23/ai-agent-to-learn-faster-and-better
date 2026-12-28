@@ -35,6 +35,12 @@ def first_meeting(concept_id: str, state: dict) -> bool:
     return concept_id not in met and not (last is not None and last.concept_id == concept_id)
 
 
+def nothing_known(state: dict) -> bool:
+    """A first session, before its first lesson, of someone who never answered anything on this subject."""
+    learner = state.get("learner")
+    return learner is not None and not (state.get("game") or state.get("current_step") or learner.mastered_concepts or learner.struggling_concepts or learner.session_history)
+
+
 class _Part:
     def __init__(self, number: int):
         self.number, self.why, self.running = number, [], play_review.Running()
@@ -55,7 +61,9 @@ class LessonGame:
         self._kept = self._kept_from_map = False
         self._last, self._seen = play_memory.told(state.get("game")), tuple(state.get("play_stages", ()))
         # Nothing known about them, so nothing of them in a first scene: what they mastered would be in the material it is written from.
-        self._new = not (self._last or state.get("current_step") or learner.mastered_concepts or learner.struggling_concepts or learner.session_history)
+        self._new = nothing_known(state)
+        if self._new:
+            self._parts[0].running.when_clean = self._keep
         self._go(self._begin)
 
     @staticmethod
@@ -96,9 +104,13 @@ class LessonGame:
         except Exception as e:
             log.warning("a part of a game failed: %s: %s", type(e).__name__, str(e)[-300:])
             part.why.append(f"failed: {type(e).__name__}")
-        if part.number == FIRST and self._new and part.running.clean and self._plan and not play_review.copies(play, self.notes):
-            kept_scenes.keep(self._ground[0].source_hash, self.concept, self.learner.difficulty_level, self._plan, play, bool(self.notes))
+        if part.number == NEXT and play is None and self._kept:
+            kept_scenes.drop(self._ground[0].source_hash, self.concept, self.learner.difficulty_level)
         self._hand_over(part, play)
+
+    def _keep(self, play) -> None:
+        if self._plan and not play_review.copies(play, self.notes):
+            kept_scenes.keep(self._ground[0].source_hash, self.concept, self.learner.difficulty_level, self._plan, play, bool(self.notes))
 
     def _hand_over(self, part: _Part, play) -> None:
         while not self._claimed.wait(0.2):
@@ -133,10 +145,14 @@ class LessonGame:
             part.told.set()
 
     def claim(self, step_number: int, emit: Callable[[str, dict], None]) -> None:
-        """This lesson is the one it was made for: from here on, a finished part goes to the page."""
+        """The next lesson is on this idea: from here on, a finished part goes to the page."""
         self._state["game"] = None  # until this lesson's own game is ready, the tutor is told of none
         self._number, self._emit = step_number, emit
         self._claimed.set()
+
+    @property
+    def claimed(self) -> bool:
+        return self._claimed.is_set()
 
     def plan(self) -> PlayPlan | None:
         """What the first scene will be about, for whoever writes the explanation. None after a while, or without a plan."""
